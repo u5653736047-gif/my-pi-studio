@@ -1,0 +1,274 @@
+import readline from "node:readline";
+import { mkdir, stat } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxThinking,
+  fauxToolCall,
+} from "@earendil-works/pi-ai";
+
+type Command = {
+  id?: string;
+  type?: string;
+  cwd?: string;
+  agentDir?: string;
+  message?: string;
+  scriptedText?: string;
+  tokensPerSecond?: number;
+};
+
+let session: any;
+let unsubscribe: (() => void) | undefined;
+let activePrompt: Promise<void> | undefined;
+
+function sanitize(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "function") return `[function ${value.name || "anonymous"}]`;
+  if (value instanceof Error) {
+    return {
+      name: value.name,
+      message: value.message,
+      stack: value.stack,
+    };
+  }
+  if (typeof value !== "object") return value;
+  if (seen.has(value)) return "[Circular]";
+  seen.add(value);
+  if (Array.isArray(value)) {
+    const result = value.map((item) => sanitize(item, seen));
+    seen.delete(value);
+    return result;
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (entry === undefined) continue;
+    result[key] = sanitize(entry, seen);
+  }
+  seen.delete(value);
+  return result;
+}
+
+function send(record: Record<string, unknown>) {
+  process.stdout.write(`${JSON.stringify(sanitize(record))}\n`);
+}
+
+function respond(id: string | undefined, success: boolean, data?: unknown, error?: unknown) {
+  send({
+    type: "response",
+    id: id ?? "",
+    success,
+    ...(success ? { data } : { error: error instanceof Error ? error.message : String(error) }),
+  });
+}
+
+function hostEvent(name: string, data?: unknown) {
+  send({ type: "host_event", name, data });
+}
+
+function runtimeName() {
+  return process.versions.bun ? "bun" : "node";
+}
+
+async function createSession(command: Command) {
+  if (session) throw new Error("Session already exists");
+  if (!command.cwd) throw new Error("create requires cwd");
+  if (!command.agentDir) throw new Error("create requires agentDir");
+
+  const cwdStat = await stat(command.cwd).catch(() => undefined);
+  if (!cwdStat?.isDirectory()) throw new Error(`cwd is not a directory: ${command.cwd}`);
+  await mkdir(command.agentDir, { recursive: true });
+
+  const faux = fauxProvider({
+    tokensPerSecond: command.tokensPerSecond ?? 160,
+    models: [
+      {
+        id: "faux-1",
+        name: "Faux Test Model",
+        reasoning: true,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 128000,
+        maxTokens: 16384,
+      },
+    ],
+  });
+
+  const finalText = command.scriptedText ?? "Pi Studio SDK 试验完成。";
+  faux.setResponses([
+    fauxAssistantMessage([
+      fauxThinking("我需要先查看项目目录。"),
+      fauxToolCall("ls", { path: "." }),
+    ]),
+    fauxAssistantMessage([fauxText(finalText)]),
+  ]);
+
+  const modelRuntime = await ModelRuntime.create({
+    authPath: join(command.agentDir, "auth.json"),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
+  modelRuntime.registerNativeProvider(faux.provider);
+
+  const settingsManager = SettingsManager.inMemory({
+    cacheWarming: "off",
+    defaultTools: ["ls"],
+  });
+
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: command.cwd,
+    agentDir: command.agentDir,
+    settingsManager,
+    noExtensions: true,
+    noSkills: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    noContextFiles: true,
+  });
+  await resourceLoader.reload();
+
+  const result = await createAgentSession({
+    cwd: command.cwd,
+    model: faux.getModel(),
+    modelRuntime,
+    settingsManager,
+    sessionManager: SessionManager.inMemory(command.cwd),
+    resourceLoader,
+    tools: ["ls"],
+    thinkingLevel: "medium",
+  });
+
+  session = result.session;
+  unsubscribe = session.subscribe((event: unknown) => {
+    send({ type: "event", event });
+  });
+
+  return {
+    cwd: command.cwd,
+    agentDir: command.agentDir,
+    runtime: runtimeName(),
+    runtimeVersion: process.version,
+    sessionId: session.sessionId,
+    model: `${faux.getModel().provider}/${faux.getModel().id}`,
+  };
+}
+
+async function startPrompt(command: Command) {
+  if (!session) throw new Error("Session does not exist");
+  if (activePrompt) throw new Error("A prompt is already active");
+  const message = command.message ?? "请完成测试。";
+
+  activePrompt = (async () => {
+    try {
+      await session.prompt(message);
+      hostEvent("prompt_done", { success: true });
+    } catch (error) {
+      hostEvent("prompt_done", {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      activePrompt = undefined;
+    }
+  })();
+
+  return { disposition: "started" };
+}
+
+async function disposeSession() {
+  unsubscribe?.();
+  unsubscribe = undefined;
+  if (session) {
+    session.dispose();
+    session = undefined;
+  }
+  return { disposed: true };
+}
+
+async function handleCommand(command: Command) {
+  switch (command.type) {
+    case "ping":
+      respond(command.id, true, {
+        runtime: runtimeName(),
+        runtimeVersion: process.version,
+        pid: process.pid,
+      });
+      return;
+    case "create":
+      respond(command.id, true, await createSession(command));
+      return;
+    case "prompt":
+      respond(command.id, true, await startPrompt(command));
+      return;
+    case "abort":
+      if (!session) throw new Error("Session does not exist");
+      await session.abort();
+      respond(command.id, true, { aborted: true });
+      return;
+    case "dispose":
+      respond(command.id, true, await disposeSession());
+      return;
+    case "shutdown": {
+      const data = await disposeSession();
+      respond(command.id, true, data);
+      setTimeout(() => process.exit(0), 20);
+      return;
+    }
+    default:
+      throw new Error(`Unknown command type: ${command.type ?? "(missing)"}`);
+  }
+}
+
+async function handleLine(line: string) {
+  let command: Command;
+  try {
+    command = JSON.parse(line) as Command;
+  } catch (error) {
+    respond("", false, undefined, error);
+    return;
+  }
+
+  try {
+    await handleCommand(command);
+  } catch (error) {
+    respond(command.id, false, undefined, error);
+  }
+}
+
+hostEvent("ready", {
+  runtime: runtimeName(),
+  runtimeVersion: process.version,
+  pid: process.pid,
+});
+
+const lines = readline.createInterface({
+  input: process.stdin,
+  crlfDelay: Infinity,
+});
+
+let commandChain = Promise.resolve();
+
+lines.on("line", (line) => {
+  if (!line.trim()) return;
+  commandChain = commandChain.then(() => handleLine(line)).catch((error) => {
+    console.error(error);
+  });
+});
+
+process.on("unhandledRejection", (error) => {
+  console.error(error);
+});
+
+process.on("uncaughtException", (error) => {
+  console.error(error);
+  process.exit(1);
+});

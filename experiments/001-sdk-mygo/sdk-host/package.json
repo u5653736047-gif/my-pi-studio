@@ -1,0 +1,13 @@
+{
+  "name": "pi-sdk-host-experiment",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun src/host.ts",
+    "build": "bun build --compile --outfile dist/pi-sdk-host.exe src/host.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.5.2",
+    "@earendil-works/pi-coding-agent": "1.5.2"
+  }
+}
