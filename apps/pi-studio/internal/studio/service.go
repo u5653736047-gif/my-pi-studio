@@ -1,0 +1,511 @@
+package studio
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+)
+
+type Service struct {
+	mu       sync.Mutex
+	sessions map[string]*sessionState
+	order    []string
+	events   map[string][]SessionEvent
+	sequence int64
+
+	OnSessionInfo  func(SessionInfo)
+	OnSessionEvent func(SessionEvent)
+}
+
+type sessionState struct {
+	info SessionInfo
+	host *hostProcess
+}
+
+func NewService() *Service {
+	return &Service{
+		sessions: map[string]*sessionState{},
+		events:   map[string][]SessionEvent{},
+	}
+}
+
+func (s *Service) ListSessions() []SessionInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result := make([]SessionInfo, 0, len(s.order))
+	for _, id := range s.order {
+		if state, ok := s.sessions[id]; ok {
+			result = append(result, state.info)
+		}
+	}
+	return result
+}
+
+func (s *Service) ProjectSessions(projectPath string) []SessionInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result := []SessionInfo{}
+	for _, state := range s.sessions {
+		if samePath(state.info.ProjectPath, projectPath) && isActive(state.info.State) {
+			result = append(result, state.info)
+		}
+	}
+	return result
+}
+
+func (s *Service) SessionEvents(sessionID string) []SessionEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items := s.events[sessionID]
+	return append([]SessionEvent(nil), items...)
+}
+
+func (s *Service) PickProject(ctx context.Context) (string, error) {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent:    mygo.CallerWindow(ctx),
+		Title:     "选择项目目录",
+		Directory: true,
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(paths) == 0 {
+		return "", nil
+	}
+	return paths[0], nil
+}
+
+func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
+	projectPath, err := cleanDirectory(input.ProjectPath)
+	if err != nil {
+		return SessionInfo{}, err
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		name = filepath.Base(projectPath)
+	}
+	if len(s.ProjectSessions(projectPath)) > 0 && !input.AllowDuplicate {
+		return SessionInfo{}, errors.New("这个项目已经有正在运行的会话")
+	}
+
+	program, err := hostExecutable()
+	if err != nil {
+		return SessionInfo{}, err
+	}
+	userData, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil {
+		return SessionInfo{}, err
+	}
+	logsDir, err := mygo.App.Path(mygo.PathLogs)
+	if err != nil {
+		return SessionInfo{}, err
+	}
+
+	id := s.newSessionID()
+	now := time.Now().Format(time.RFC3339)
+	state := &sessionState{
+		info: SessionInfo{
+			ID:          id,
+			Name:        name,
+			ProjectPath: projectPath,
+			State:       SessionStarting,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		},
+	}
+
+	s.mu.Lock()
+	s.sessions[id] = state
+	s.order = append(s.order, id)
+	s.mu.Unlock()
+	s.emitInfo(state.info)
+	s.recordEvent(id, "system", "create_start", map[string]any{"projectPath": projectPath})
+
+	agentDir := filepath.Join(userData, "sessions", id, "agent")
+	stderrPath := filepath.Join(logsDir, "sdk-host-"+id+".log")
+	host, err := startHostProcess(program, projectPath, stderrPath,
+		func(message wireMessage) { s.handleHostMessage(id, message) },
+		func(err error) { s.handleHostExit(id, err) },
+	)
+	if err != nil {
+		s.setSessionError(id, "启动 SDK 辅助进程失败", err)
+		return SessionInfo{}, err
+	}
+
+	s.mu.Lock()
+	state.host = host
+	s.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":              id + "-create",
+		"type":            "create",
+		"cwd":             projectPath,
+		"agentDir":        agentDir,
+		"scriptedText":    "Pi Studio 框架运行成功。",
+		"tokensPerSecond": 80,
+	})
+	cancel()
+	if err != nil {
+		host.kill()
+		s.setSessionError(id, "创建 Pi 会话失败", err)
+		return SessionInfo{}, err
+	}
+	if response.Success == nil || !*response.Success {
+		err := errors.New(response.Error)
+		host.kill()
+		s.setSessionError(id, "创建 Pi 会话失败", err)
+		return SessionInfo{}, err
+	}
+
+	var created struct {
+		Runtime   string `json:"runtime"`
+		Model     string `json:"model"`
+		SessionID string `json:"sessionId"`
+	}
+	if err := json.Unmarshal(response.Data, &created); err != nil {
+		host.kill()
+		s.setSessionError(id, "读取 Pi 会话结果失败", err)
+		return SessionInfo{}, err
+	}
+
+	info, _ := s.mutateSession(id, func(state *sessionState) {
+		state.info.State = SessionRunning
+		state.info.Runtime = created.Runtime
+		state.info.Model = created.Model
+		state.info.LastError = ""
+	})
+	s.recordEvent(id, "system", "created", map[string]any{
+		"model":       created.Model,
+		"runtime":     created.Runtime,
+		"piSessionId": created.SessionID,
+	})
+	return info, nil
+}
+
+func (s *Service) SendPrompt(sessionID, message string) error {
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return errors.New("消息不能为空")
+	}
+	info, host, ok := s.sessionSnapshot(sessionID)
+	if !ok {
+		return errors.New("会话不存在")
+	}
+	if info.State != SessionRunning {
+		return errors.New("会话当前不能接收消息")
+	}
+	if host == nil {
+		return errors.New("SDK 辅助进程不存在")
+	}
+
+	s.recordEvent(sessionID, "user", "prompt", map[string]any{"text": message})
+	s.mutateSession(sessionID, func(state *sessionState) {
+		state.info.State = SessionBusy
+		state.info.LastError = ""
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":      sessionID + "-prompt-" + fmt.Sprint(time.Now().UnixNano()),
+		"type":    "prompt",
+		"message": message,
+	})
+	cancel()
+	if err != nil {
+		s.setSessionError(sessionID, "发送消息失败", err)
+		return err
+	}
+	if response.Success == nil || !*response.Success {
+		err := errors.New(response.Error)
+		s.setSessionError(sessionID, "发送消息失败", err)
+		return err
+	}
+	return nil
+}
+
+func (s *Service) StopSession(sessionID string) error {
+	info, host, ok := s.sessionSnapshot(sessionID)
+	if !ok {
+		return errors.New("会话不存在")
+	}
+	if host == nil {
+		return errors.New("SDK 辅助进程不存在")
+	}
+	if info.State != SessionBusy {
+		return nil
+	}
+
+	s.mutateSession(sessionID, func(state *sessionState) {
+		state.info.State = SessionStopping
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":   sessionID + "-abort-" + fmt.Sprint(time.Now().UnixNano()),
+		"type": "abort",
+	})
+	cancel()
+	if err != nil {
+		s.setSessionError(sessionID, "停止会话失败", err)
+		return err
+	}
+	if response.Success == nil || !*response.Success {
+		err := errors.New(response.Error)
+		s.setSessionError(sessionID, "停止会话失败", err)
+		return err
+	}
+	return nil
+}
+
+func (s *Service) CloseSession(sessionID string) error {
+	info, host, ok := s.sessionSnapshot(sessionID)
+	if !ok {
+		return nil
+	}
+	if info.State == SessionStopped {
+		return nil
+	}
+
+	s.mutateSession(sessionID, func(state *sessionState) {
+		state.info.State = SessionStopping
+	})
+	if host != nil {
+		if err := host.shutdown(5 * time.Second); err != nil {
+			host.kill()
+		}
+	}
+	s.mutateSession(sessionID, func(state *sessionState) {
+		state.info.State = SessionStopped
+		state.host = nil
+	})
+	s.recordEvent(sessionID, "system", "closed", nil)
+	return nil
+}
+
+func (s *Service) ShutdownAll() {
+	for _, info := range s.ListSessions() {
+		_ = s.CloseSession(info.ID)
+	}
+}
+
+func (s *Service) sessionSnapshot(id string) (SessionInfo, *hostProcess, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state, ok := s.sessions[id]
+	if !ok {
+		return SessionInfo{}, nil, false
+	}
+	return state.info, state.host, true
+}
+
+func (s *Service) mutateSession(id string, update func(*sessionState)) (SessionInfo, bool) {
+	s.mu.Lock()
+	state, ok := s.sessions[id]
+	if !ok {
+		s.mu.Unlock()
+		return SessionInfo{}, false
+	}
+	update(state)
+	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
+	info := state.info
+	s.mu.Unlock()
+	s.emitInfo(info)
+	return info, true
+}
+
+func (s *Service) setSessionError(id, prefix string, err error) {
+	message := prefix + ": " + err.Error()
+	s.mutateSession(id, func(state *sessionState) {
+		state.info.State = SessionError
+		state.info.LastError = message
+	})
+	s.recordEvent(id, "error", "session_error", map[string]any{"message": message})
+}
+
+func (s *Service) handleHostMessage(sessionID string, message wireMessage) {
+	switch message.Type {
+	case "event":
+		name, _ := message.Event["type"].(string)
+		if name == "" {
+			name = "unknown"
+		}
+		s.recordEvent(sessionID, "pi", name, message.Event)
+		switch name {
+		case "agent_start":
+			s.mutateSession(sessionID, func(state *sessionState) {
+				state.info.State = SessionBusy
+			})
+		case "agent_settled":
+			s.mutateSession(sessionID, func(state *sessionState) {
+				if state.info.State == SessionBusy || state.info.State == SessionStopping {
+					state.info.State = SessionRunning
+				}
+			})
+		}
+	case "host_event":
+		data := decodeRawJSON(message.Data)
+		s.recordEvent(sessionID, "host", message.Name, data)
+		if message.Name == "prompt_done" {
+			s.mutateSession(sessionID, func(state *sessionState) {
+				if state.info.State == SessionBusy || state.info.State == SessionStopping {
+					state.info.State = SessionRunning
+				}
+				if values, ok := data.(map[string]any); ok {
+					if success, _ := values["success"].(bool); !success {
+						if text, _ := values["error"].(string); text != "" {
+							state.info.LastError = text
+						}
+					}
+				}
+			})
+		}
+	case "invalid":
+		s.recordEvent(sessionID, "error", "invalid_host_output", map[string]any{
+			"error": message.Error,
+			"raw":   message.Raw,
+		})
+	}
+}
+
+func (s *Service) handleHostExit(sessionID string, err error) {
+	s.mutateSession(sessionID, func(state *sessionState) {
+		if state.info.State == SessionStopped {
+			return
+		}
+		if err != nil {
+			state.info.State = SessionError
+			state.info.LastError = "SDK 辅助进程退出: " + err.Error()
+		} else {
+			state.info.State = SessionStopped
+		}
+	})
+	data := map[string]any{}
+	if err != nil {
+		data["error"] = err.Error()
+	}
+	s.recordEvent(sessionID, "system", "host_exit", data)
+}
+
+func (s *Service) recordEvent(sessionID, kind, name string, data any) {
+	s.mu.Lock()
+	s.sequence++
+	event := SessionEvent{
+		Sequence:  s.sequence,
+		SessionID: sessionID,
+		Kind:      kind,
+		Name:      name,
+		Data:      data,
+		Time:      time.Now().Format(time.RFC3339),
+	}
+	items := append(s.events[sessionID], event)
+	if len(items) > 500 {
+		items = append([]SessionEvent(nil), items[len(items)-500:]...)
+	}
+	s.events[sessionID] = items
+	s.mu.Unlock()
+	if s.OnSessionEvent != nil {
+		s.OnSessionEvent(event)
+	}
+}
+
+func (s *Service) emitInfo(info SessionInfo) {
+	if s.OnSessionInfo != nil {
+		s.OnSessionInfo(info)
+	}
+}
+
+func (s *Service) newSessionID() string {
+	for {
+		buf := make([]byte, 4)
+		if _, err := rand.Read(buf); err != nil {
+			return fmt.Sprintf("s-%d", time.Now().UnixNano())
+		}
+		id := "s-" + hex.EncodeToString(buf)
+		s.mu.Lock()
+		_, exists := s.sessions[id]
+		s.mu.Unlock()
+		if !exists {
+			return id
+		}
+	}
+}
+
+func hostExecutable() (string, error) {
+	if override := strings.TrimSpace(os.Getenv("PI_STUDIO_SDK_HOST")); override != "" {
+		if _, err := os.Stat(override); err == nil {
+			return override, nil
+		}
+		return "", fmt.Errorf("PI_STUDIO_SDK_HOST 不存在: %s", override)
+	}
+	resources, err := mygo.App.Path(mygo.PathResources)
+	if err != nil {
+		return "", err
+	}
+	candidates := []string{
+		filepath.Join(resources, "bin", "pi-sdk-host.exe"),
+		filepath.Join(resources, "windows-amd64", "bin", "pi-sdk-host.exe"),
+	}
+	for _, candidate := range candidates {
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("找不到 SDK 辅助进程: %s", candidates[0])
+}
+
+func cleanDirectory(path string) (string, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", errors.New("项目目录不能为空")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", errors.New("项目路径不是目录")
+	}
+	return abs, nil
+}
+
+func samePath(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return a == b
+	}
+	return strings.EqualFold(filepath.Clean(absA), filepath.Clean(absB))
+}
+
+func isActive(state string) bool {
+	switch state {
+	case SessionStarting, SessionRunning, SessionBusy, SessionStopping:
+		return true
+	default:
+		return false
+	}
+}
+
+func decodeRawJSON(raw json.RawMessage) any {
+	if len(raw) == 0 {
+		return nil
+	}
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return string(raw)
+	}
+	return value
+}

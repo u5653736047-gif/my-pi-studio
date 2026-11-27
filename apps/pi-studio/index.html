@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pi Studio</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <strong>Pi Studio</strong>
+          <span>Pi Coding Agent</span>
+        </div>
+        <button id="toggle-create" class="button primary" type="button">新建会话</button>
+        <div id="session-list" class="session-list"></div>
+      </aside>
+
+      <main class="workspace">
+        <header class="workspace-header">
+          <div class="title-block">
+            <h1 id="session-title">创建会话</h1>
+            <p id="session-subtitle">选择一个项目目录开始使用。</p>
+          </div>
+          <span id="session-state" class="state-badge">未启动</span>
+        </header>
+
+        <section id="create-panel" class="create-panel">
+          <label class="field">
+            <span>项目目录</span>
+            <div class="input-row">
+              <input id="project-path" placeholder="例如 D:\CODE\my-project" autocomplete="off" />
+              <button id="pick-project" class="button secondary" type="button">选择</button>
+            </div>
+          </label>
+          <label class="field">
+            <span>会话名称</span>
+            <input id="session-name" placeholder="默认使用项目目录名" autocomplete="off" />
+          </label>
+          <p id="create-error" class="error-text"></p>
+          <div class="panel-actions">
+            <button id="create-session" class="button primary" type="button">创建会话</button>
+          </div>
+        </section>
+
+        <section id="timeline" class="timeline" aria-live="polite"></section>
+
+        <form id="prompt-form" class="prompt-form">
+          <textarea id="prompt-input" rows="3" placeholder="输入消息。Enter 发送，Shift+Enter 换行。" disabled></textarea>
+          <div class="prompt-actions">
+            <button id="close-session" class="button danger" type="button" disabled>关闭</button>
+            <button id="stop-session" class="button secondary" type="button" disabled>停止</button>
+            <button id="send-prompt" class="button primary" type="submit" disabled>发送</button>
+          </div>
+        </form>
+      </main>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

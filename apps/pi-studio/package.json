@@ -1,0 +1,24 @@
+{
+  "name": "pi-studio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run build:host && mygo dev",
+    "build": "bun run build:host && mygo build",
+    "build:host": "bun build --compile --outfile resources/windows-amd64/bin/pi-sdk-host.exe sdk-host/src/host.ts",
+    "generate": "mygo generate",
+    "dev:web": "vite",
+    "build:web": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.6.1",
+    "@earendil-works/pi-coding-agent": "1.6.1",
+    "mygo-runtime": "0.10.0"
+  },
+  "devDependencies": {
+    "mygo-cli": "0.10.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  }
+}
