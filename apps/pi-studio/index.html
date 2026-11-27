@@ -10,52 +10,111 @@
     <div class="app-shell">
       <aside class="sidebar">
         <div class="brand">
-          <strong>Pi Studio</strong>
-          <span>Pi Coding Agent</span>
+          <div class="brand-mark">π</div>
+          <div class="brand-text">
+            <strong>Pi Studio</strong>
+            <span>Pi Coding Agent</span>
+          </div>
         </div>
-        <button id="toggle-create" class="button primary" type="button">新建会话</button>
+
+        <button id="toggle-create" class="button primary new-session-button" type="button">
+          <span class="button-icon">+</span>
+          <span>新建会话</span>
+        </button>
+
+        <div class="sidebar-section">
+          <div class="section-heading">
+            <span>会话</span>
+            <span id="session-count" class="section-count">0</span>
+          </div>
+          <label class="search-box">
+            <span class="search-icon">⌕</span>
+            <input id="session-search" type="search" placeholder="搜索会话" autocomplete="off" />
+          </label>
+        </div>
+
         <div id="session-list" class="session-list"></div>
+
+        <div class="sidebar-footer">
+          <span class="runtime-dot"></span>
+          <span>SDK 1.6.1</span>
+        </div>
       </aside>
 
       <main class="workspace">
         <header class="workspace-header">
-          <div class="title-block">
-            <h1 id="session-title">创建会话</h1>
-            <p id="session-subtitle">选择一个项目目录开始使用。</p>
+          <div class="workspace-title">
+            <span class="workspace-eyebrow">工作台</span>
+            <h1 id="workspace-name">未选择会话</h1>
+            <p id="workspace-path">创建或选择一个会话开始工作</p>
           </div>
-          <span id="session-state" class="state-badge">未启动</span>
+          <div class="workspace-actions">
+            <span id="session-state" class="session-state">空闲</span>
+          </div>
         </header>
 
-        <section id="create-panel" class="create-panel">
-          <label class="field">
-            <span>项目目录</span>
-            <div class="input-row">
-              <input id="project-path" placeholder="例如 D:\CODE\my-project" autocomplete="off" />
-              <button id="pick-project" class="button secondary" type="button">选择</button>
+        <div class="workspace-content">
+          <section id="timeline" class="timeline" aria-label="会话过程"></section>
+
+          <aside class="inspector" aria-label="会话信息">
+            <div class="inspector-header">
+              <span>会话信息</span>
             </div>
-          </label>
-          <label class="field">
-            <span>会话名称</span>
-            <input id="session-name" placeholder="默认使用项目目录名" autocomplete="off" />
-          </label>
-          <p id="create-error" class="error-text"></p>
-          <div class="panel-actions">
-            <button id="create-session" class="button primary" type="button">创建会话</button>
+            <div id="inspector-content" class="inspector-content"></div>
+          </aside>
+        </div>
+
+        <form id="prompt-form" class="composer">
+          <div class="composer-input-wrap">
+            <textarea id="prompt-input" rows="2" placeholder="给 Pi 分配一个任务" disabled></textarea>
           </div>
-        </section>
-
-        <section id="timeline" class="timeline" aria-live="polite"></section>
-
-        <form id="prompt-form" class="prompt-form">
-          <textarea id="prompt-input" rows="3" placeholder="输入消息。Enter 发送，Shift+Enter 换行。" disabled></textarea>
-          <div class="prompt-actions">
-            <button id="close-session" class="button danger" type="button" disabled>关闭</button>
-            <button id="stop-session" class="button secondary" type="button" disabled>停止</button>
-            <button id="send-prompt" class="button primary" type="submit" disabled>发送</button>
+          <div class="composer-footer">
+            <span id="composer-hint" class="composer-hint">选择一个会话后输入</span>
+            <div class="composer-actions">
+              <button id="stop-button" class="button danger subtle" type="button" disabled>停止</button>
+              <button id="close-session-button" class="button subtle" type="button" disabled>关闭会话</button>
+              <button id="send-button" class="button primary send-button" type="submit" disabled>发送</button>
+            </div>
           </div>
         </form>
       </main>
     </div>
-    <script type="module" src="./src/main.ts"></script>
+
+    <div id="create-modal" class="modal hidden" aria-hidden="true">
+      <div id="create-backdrop" class="modal-backdrop"></div>
+      <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="create-title">
+        <div class="modal-header">
+          <div>
+            <h2 id="create-title">新建会话</h2>
+            <p>选择一个项目目录，并为这个任务命名。</p>
+          </div>
+          <button id="close-create" class="icon-button" type="button" aria-label="关闭">×</button>
+        </div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>会话名称</span>
+            <input id="session-name" type="text" placeholder="例如：修复登录问题" autocomplete="off" />
+          </label>
+
+          <label class="field">
+            <span>项目目录</span>
+            <div class="path-picker">
+              <input id="project-path" type="text" placeholder="输入目录路径或选择目录" autocomplete="off" spellcheck="false" />
+              <button id="browse-directory" class="button subtle" type="button">选择</button>
+            </div>
+          </label>
+        </div>
+
+        <div id="create-error" class="create-error hidden"></div>
+
+        <div class="modal-footer">
+          <button id="cancel-create" class="button subtle" type="button">取消</button>
+          <button id="create-session" class="button primary" type="button">创建会话</button>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
