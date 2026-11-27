@@ -40,8 +40,8 @@ Pi SDK
 - Go 1.27.4。
 - Bun 1.4.5。
 - Node.js 24.12.0。
-- `@earendil-works/pi-ai` 1.5.2。
-- `@earendil-works/pi-coding-agent` 1.5.2。
+- `@earendil-works/pi-ai` 1.6.1。
+- `@earendil-works/pi-coding-agent` 1.6.1。
 
 ## 验证内容
 
@@ -95,8 +95,8 @@ Pi SDK
 
 编译结果如下。
 
-- `pi-sdk-host.exe` 是 127204864 bytes。
-- `pi-sdk-host.exe` 大约是 121.3 MiB。
+- `pi-sdk-host.exe` 是 127736832 bytes。
+- `pi-sdk-host.exe` 大约是 121.8 MiB。
 - `bun.exe` 是 115378776 bytes。
 - `bun.exe` 大约是 110.0 MiB。
 
@@ -107,10 +107,10 @@ Pi SDK 不是主要原因。
 
 ### Pi 版本
 
-当前 Pi SDK 依赖版本是 1.5.2。
+当前 Pi SDK 依赖版本是 1.6.1。
 本机 Pi CLI 版本是 1.6.1。
 试验明确固定了 SDK 依赖版本。
-正式项目需要选择一个明确的 SDK 版本。
+正式项目会使用这个版本。
 
 ### Bun 安装脚本
 
@@ -125,7 +125,7 @@ Bun 没有运行两个依赖安装脚本。
 
 ### 可执行文件体积
 
-一个编译后的 SDK 辅助进程大约是 121.3 MiB。
+一个编译后的 SDK 辅助进程大约是 121.8 MiB。
 文件体积不符合轻量安装目标。
 正式项目必须选择打包方式。
 
@@ -158,8 +158,7 @@ Bun 没有运行两个依赖安装脚本。
 2. 在 Go 后端中复用本试验的进程控制代码。
 3. 通过 MyGo typed IPC 把 Pi 事件发送到 Web 页面。
 4. 使用一个真实模型服务做小型测试。
-5. 决定正式项目的 Pi SDK 版本。
-6. 决定正式项目的打包方式。
+5. 决定正式项目的打包方式。
 
 ## 复现命令
 

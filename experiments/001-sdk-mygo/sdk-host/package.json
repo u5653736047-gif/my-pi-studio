@@ -7,7 +7,7 @@
     "build": "bun build --compile --outfile dist/pi-sdk-host.exe src/host.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.5.2",
-    "@earendil-works/pi-coding-agent": "1.5.2"
+    "@earendil-works/pi-ai": "1.6.1",
+    "@earendil-works/pi-coding-agent": "1.6.1"
   }
 }
