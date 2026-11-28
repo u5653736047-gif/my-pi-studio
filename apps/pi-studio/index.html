@@ -49,7 +49,9 @@
             <p id="workspace-path">创建或选择一个会话开始工作</p>
           </div>
           <div class="workspace-actions">
-            <span id="session-state" class="session-state">空闲</span>
+            <span id="session-state" class="session-state">就绪</span>
+            <button id="stop-button" class="button danger subtle" type="button" disabled hidden>停止</button>
+            <button id="close-session-button" class="button subtle" type="button" disabled hidden>关闭会话</button>
           </div>
         </header>
 
@@ -71,8 +73,6 @@
           <div class="composer-footer">
             <span id="composer-hint" class="composer-hint">选择一个会话后输入</span>
             <div class="composer-actions">
-              <button id="stop-button" class="button danger subtle" type="button" disabled>停止</button>
-              <button id="close-session-button" class="button subtle" type="button" disabled>关闭会话</button>
               <button id="send-button" class="button primary send-button" type="submit" disabled>发送</button>
             </div>
           </div>

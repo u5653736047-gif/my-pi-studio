@@ -10,6 +10,9 @@ type DisplayItem = {
   time: string;
   toolName?: string;
   toolState?: "running" | "done" | "error";
+  toolInput?: string;
+  toolOutput?: string;
+  duration?: string;
 };
 
 const sessions = new Map<string, SessionInfo>();
@@ -17,6 +20,7 @@ const timelines = new Map<string, SessionEvent[]>();
 let selectedSessionId: string | null = null;
 let createVisible = false;
 let renderQueued = false;
+let pendingPrompt = "";
 
 const sessionList = element<HTMLDivElement>("session-list");
 const sessionCount = element<HTMLSpanElement>("session-count");
@@ -36,6 +40,7 @@ const composerHint = element<HTMLSpanElement>("composer-hint");
 const sendButton = element<HTMLButtonElement>("send-button");
 const stopButton = element<HTMLButtonElement>("stop-button");
 const closeSessionButton = element<HTMLButtonElement>("close-session-button");
+const createButton = element<HTMLButtonElement>("create-session");
 
 function element<T extends HTMLElement>(id: string): T {
   const value = document.getElementById(id);
@@ -66,6 +71,7 @@ async function main() {
 }
 
 function bindActions() {
+  updateCreateButtonState();
   element<HTMLButtonElement>("toggle-create").addEventListener("click", openCreateModal);
   element<HTMLButtonElement>("close-create").addEventListener("click", closeCreateModal);
   element<HTMLButtonElement>("cancel-create").addEventListener("click", closeCreateModal);
@@ -76,12 +82,15 @@ function bindActions() {
       const path = await Studio.pickProject();
       if (path) projectPathInput.value = path;
       showCreateError("");
+      updateCreateButtonState();
     } catch (error) {
       showCreateError(errorText(error));
     }
   });
 
-  element<HTMLButtonElement>("create-session").addEventListener("click", createSession);
+  createButton.addEventListener("click", createSession);
+  projectPathInput.addEventListener("input", updateCreateButtonState);
+  sessionNameInput.addEventListener("input", updateCreateButtonState);
 
   sessionSearch.addEventListener("input", renderSessions);
 
@@ -118,22 +127,37 @@ function bindActions() {
   });
 
   document.addEventListener("keydown", (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
+    if (!(event.ctrlKey || event.metaKey)) {
+      if (event.key === "Escape" && createVisible) closeCreateModal();
+      return;
+    }
+    const key = event.key.toLowerCase();
+    if (key === "n") {
       event.preventDefault();
       openCreateModal();
     }
-    if (event.key === "Escape" && createVisible) closeCreateModal();
+    if (key === "k") {
+      event.preventDefault();
+      sessionSearch.focus();
+      sessionSearch.select();
+    }
+    if (key === "l" && !promptInput.disabled) {
+      event.preventDefault();
+      promptInput.focus();
+    }
   });
 }
 
 function openCreateModal() {
   createVisible = true;
+  updateCreateButtonState();
   renderCreateModal();
   requestAnimationFrame(() => projectPathInput.focus());
 }
 
 function closeCreateModal() {
   createVisible = false;
+  pendingPrompt = "";
   showCreateError("");
   renderCreateModal();
 }
@@ -142,8 +166,13 @@ async function createSession() {
   showCreateError("");
   const projectPath = projectPathInput.value.trim();
   const name = sessionNameInput.value.trim();
+  if (!projectPath) {
+    showCreateError("请选择或输入项目目录。");
+    updateCreateButtonState();
+    return;
+  }
   try {
-    const duplicates = projectPath ? await Studio.projectSessions(projectPath) : [];
+    const duplicates = await Studio.projectSessions(projectPath);
     let allowDuplicate = false;
     if (duplicates.length > 0) {
       allowDuplicate = window.confirm(`这个项目已经有 ${duplicates.length} 个正在运行的会话。继续创建吗？`);
@@ -155,7 +184,9 @@ async function createSession() {
     createVisible = false;
     projectPathInput.value = "";
     sessionNameInput.value = "";
-    promptInput.value = "";
+    promptInput.value = pendingPrompt;
+    pendingPrompt = "";
+    updateCreateButtonState();
     resizePromptInput();
     renderAll();
     promptInput.focus();
@@ -268,6 +299,7 @@ function renderSessions() {
     const path = document.createElement("div");
     path.className = "session-project";
     path.textContent = compactPath(info.projectPath);
+    path.title = info.projectPath;
     main.append(titleRow, path);
     button.append(status, main);
     sessionList.append(button);
@@ -280,24 +312,30 @@ function renderWorkspace() {
   if (!info) {
     workspaceName.textContent = "未选择会话";
     workspacePath.textContent = "创建或选择一个会话开始工作";
-    sessionState.textContent = "空闲";
+    workspacePath.removeAttribute("title");
+    sessionState.textContent = "就绪";
     sessionState.removeAttribute("data-state");
   } else {
     workspaceName.textContent = info.name || "未命名会话";
     workspacePath.textContent = info.projectPath;
+    workspacePath.title = info.projectPath;
     sessionState.textContent = stateLabel(info.state);
     sessionState.setAttribute("data-state", info.state);
   }
 
   const canSend = info?.state === "running";
+  const canStop = info?.state === "busy";
+  const canClose = Boolean(info && isActive(info.state));
   promptInput.disabled = !canSend;
   sendButton.disabled = !canSend;
-  stopButton.disabled = info?.state !== "busy";
-  closeSessionButton.disabled = !info || !isActive(info.state);
+  stopButton.disabled = !canStop;
+  stopButton.hidden = !canStop;
+  closeSessionButton.disabled = !canClose;
+  closeSessionButton.hidden = !canClose;
 
-  if (!info) composerHint.textContent = "选择一个会话后输入。按 Ctrl+N 新建会话。";
-  else if (info.state === "busy") composerHint.textContent = "Pi 正在运行。你可以停止当前任务。";
-  else if (info.state === "running") composerHint.textContent = "Enter 发送。Shift+Enter 换行。";
+  if (!info) composerHint.textContent = "Ctrl+N 新建会话。Ctrl+K 搜索会话。";
+  else if (info.state === "busy") composerHint.textContent = "Pi 正在运行。你可以从右上角停止当前任务。";
+  else if (info.state === "running") composerHint.textContent = "Enter 发送。Shift+Enter 换行。Ctrl+L 回到输入框。";
   else composerHint.textContent = "当前会话不能输入。";
 
   renderTimeline();
@@ -324,7 +362,7 @@ function renderTimeline() {
     title.textContent = "给 Pi 一个任务";
     const text = document.createElement("p");
     text.textContent = "描述你要修改的功能、要修复的问题或要检查的代码。Pi 会在这里展示每一步操作。";
-    empty.append(mark, title, text);
+    empty.append(mark, title, text, promptSuggestions());
     timeline.append(empty);
     return;
   }
@@ -360,16 +398,57 @@ function emptyWorkspace(): HTMLElement {
     empty.append(button);
 
     const hints = document.createElement("div");
-    hints.className = "empty-hints";
-    for (const item of ["检查项目结构", "修复一个错误", "实现一个功能"]) {
-      const hint = document.createElement("div");
-      hint.className = "empty-hint";
-      hint.textContent = item;
+    hints.className = "prompt-suggestions";
+    const suggestions: Array<[string, string]> = [
+      ["检查项目结构", "查看这个项目的结构，并说明主要入口。"],
+      ["修复一个错误", "检查这个项目中最值得修复的问题，并给出原因。"],
+      ["实现一个功能", "选择一个安全的小改进，完成修改并运行验证。"],
+    ];
+    for (const [label, prompt] of suggestions) {
+      const hint = document.createElement("button");
+      hint.type = "button";
+      hint.className = "prompt-suggestion";
+      const title = document.createElement("strong");
+      title.textContent = label;
+      const text = document.createElement("span");
+      text.textContent = prompt;
+      hint.append(title, text);
+      hint.addEventListener("click", () => {
+        pendingPrompt = prompt;
+        openCreateModal();
+      });
       hints.append(hint);
     }
     empty.append(hints);
   }
   return empty;
+}
+
+function promptSuggestions(): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "prompt-suggestions";
+  const suggestions: Array<[string, string]> = [
+    ["了解项目", "查看这个项目的结构，并说明主要入口。"],
+    ["检查问题", "检查这个项目中最值得修复的问题，并给出原因。"],
+    ["小步修改", "选择一个安全的小改进，完成修改并运行验证。"],
+  ];
+  for (const [label, prompt] of suggestions) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "prompt-suggestion";
+    const title = document.createElement("strong");
+    title.textContent = label;
+    const text = document.createElement("span");
+    text.textContent = prompt;
+    button.append(title, text);
+    button.addEventListener("click", () => {
+      promptInput.value = prompt;
+      resizePromptInput();
+      promptInput.focus();
+    });
+    wrap.append(button);
+  }
+  return wrap;
 }
 
 function renderItem(item: DisplayItem): HTMLElement {
@@ -396,8 +475,8 @@ function renderAssistantItem(item: DisplayItem): HTMLElement {
   box.append(renderEventHeader("π", item.title, item.time));
 
   const body = document.createElement("div");
-  body.className = "event-body";
-  body.textContent = item.text;
+  body.className = "event-body markdown-body";
+  renderMarkdown(body, item.text);
   box.append(body);
 
   if (item.detail) {
@@ -433,23 +512,35 @@ function renderToolItem(item: DisplayItem): HTMLElement {
 
   const state = document.createElement("span");
   state.className = "tool-state-label";
-  state.textContent = toolStateLabel(item.toolState);
+  state.textContent = `${toolStateLabel(item.toolState)}${item.duration ? ` · ${item.duration}` : ""}`;
 
   summary.append(dot, name, label, state);
   box.append(summary);
 
-  if (item.detail) {
+  if (item.toolInput || item.toolOutput) {
     const detail = document.createElement("details");
     detail.className = "tool-output";
     const summaryElement = document.createElement("summary");
     summaryElement.textContent = "查看输入和输出";
-    const pre = document.createElement("pre");
-    pre.className = "tool-detail";
-    pre.textContent = item.detail;
-    detail.append(summaryElement, pre);
+    detail.append(summaryElement);
+    if (item.toolInput) detail.append(toolDetailSection("输入", item.toolInput));
+    if (item.toolOutput) detail.append(toolDetailSection("输出", item.toolOutput));
     box.append(detail);
   }
   return box;
+}
+
+function toolDetailSection(title: string, text: string): HTMLElement {
+  const section = document.createElement("section");
+  section.className = "tool-detail-section";
+  const heading = document.createElement("div");
+  heading.className = "tool-detail-title";
+  heading.textContent = title;
+  const pre = document.createElement("pre");
+  pre.className = "tool-detail";
+  pre.textContent = text;
+  section.append(heading, pre);
+  return section;
 }
 
 function renderStatusItem(item: DisplayItem): HTMLElement {
@@ -488,6 +579,146 @@ function renderEventHeader(avatar: string, title: string, time: string): HTMLEle
   return head;
 }
 
+function renderMarkdown(container: HTMLElement, text: string) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index] ?? "";
+    const trimmed = line.trim();
+    if (!trimmed) {
+      index += 1;
+      continue;
+    }
+
+    if (trimmed.startsWith("```")) {
+      const language = trimmed.slice(3).trim();
+      const codeLines: string[] = [];
+      index += 1;
+      while (index < lines.length && !(lines[index] ?? "").trim().startsWith("```")) {
+        codeLines.push(lines[index] ?? "");
+        index += 1;
+      }
+      if (index < lines.length) index += 1;
+      const block = document.createElement("div");
+      block.className = "markdown-code";
+      const header = document.createElement("div");
+      header.className = "markdown-code-header";
+      const label = document.createElement("div");
+      label.className = "markdown-code-language";
+      label.textContent = language || "code";
+      const copyButton = document.createElement("button");
+      copyButton.type = "button";
+      copyButton.className = "markdown-copy-button";
+      copyButton.textContent = "复制";
+      copyButton.addEventListener("click", async () => {
+        await copyText(codeLines.join("\n"), copyButton);
+      });
+      header.append(label, copyButton);
+      const pre = document.createElement("pre");
+      pre.textContent = codeLines.join("\n");
+      block.append(header, pre);
+      container.append(block);
+      continue;
+    }
+
+    const heading = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+    if (heading) {
+      const element = document.createElement("div");
+      element.className = `markdown-heading markdown-heading-${heading[1]?.length ?? 1}`;
+      appendInlineMarkdown(element, heading[2] ?? "");
+      container.append(element);
+      index += 1;
+      continue;
+    }
+
+    if (/^[-*]\s+/.test(trimmed)) {
+      const list = document.createElement("ul");
+      while (index < lines.length) {
+        const itemLine = (lines[index] ?? "").trim();
+        const itemMatch = /^[-*]\s+(.+)$/.exec(itemLine);
+        if (!itemMatch) break;
+        const item = document.createElement("li");
+        appendInlineMarkdown(item, itemMatch[1] ?? "");
+        list.append(item);
+        index += 1;
+      }
+      container.append(list);
+      continue;
+    }
+
+    if (/^\d+[.)]\s+/.test(trimmed)) {
+      const list = document.createElement("ol");
+      while (index < lines.length) {
+        const itemLine = (lines[index] ?? "").trim();
+        const itemMatch = /^\d+[.)]\s+(.+)$/.exec(itemLine);
+        if (!itemMatch) break;
+        const item = document.createElement("li");
+        appendInlineMarkdown(item, itemMatch[1] ?? "");
+        list.append(item);
+        index += 1;
+      }
+      container.append(list);
+      continue;
+    }
+
+    if (trimmed.startsWith(">")) {
+      const quote = document.createElement("blockquote");
+      const quoteLines: string[] = [];
+      while (index < lines.length && (lines[index] ?? "").trim().startsWith(">")) {
+        quoteLines.push((lines[index] ?? "").trim().replace(/^>\s?/, ""));
+        index += 1;
+      }
+      appendInlineMarkdown(quote, quoteLines.join(" "));
+      container.append(quote);
+      continue;
+    }
+
+    const paragraphLines = [trimmed];
+    index += 1;
+    while (index < lines.length) {
+      const next = (lines[index] ?? "").trim();
+      if (!next || isMarkdownBlockStart(next)) break;
+      paragraphLines.push(next);
+      index += 1;
+    }
+    const paragraph = document.createElement("p");
+    appendInlineMarkdown(paragraph, paragraphLines.join(" "));
+    container.append(paragraph);
+  }
+}
+
+function isMarkdownBlockStart(line: string): boolean {
+  return (
+    line.startsWith("```") ||
+    /^#{1,4}\s+/.test(line) ||
+    /^[-*]\s+/.test(line) ||
+    /^\d+[.)]\s+/.test(line) ||
+    line.startsWith(">")
+  );
+}
+
+function appendInlineMarkdown(container: HTMLElement, text: string) {
+  const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)/g;
+  let position = 0;
+  for (const match of text.matchAll(pattern)) {
+    const index = match.index ?? 0;
+    if (index > position) container.append(document.createTextNode(text.slice(position, index)));
+    const token = match[0] ?? "";
+    if (token.startsWith("`")) {
+      const code = document.createElement("code");
+      code.textContent = token.slice(1, -1);
+      container.append(code);
+    } else {
+      const strong = document.createElement("strong");
+      strong.textContent = token.slice(2, -2);
+      container.append(strong);
+    }
+    position = index + token.length;
+  }
+  if (position < text.length) container.append(document.createTextNode(text.slice(position)));
+}
+
 function renderInspector(info: SessionInfo | undefined) {
   inspectorContent.replaceChildren();
   if (!info) {
@@ -505,6 +736,8 @@ function renderInspector(info: SessionInfo | undefined) {
     inspectorRow("运行方式", info.runtime || "未设置"),
     inspectorRow("项目", compactPath(info.projectPath), true),
     inspectorRow("创建时间", formatDateTime(info.createdAt)),
+    inspectorRow("最近活动", formatRelativeTime(info.updatedAt)),
+    inspectorRow("会话 ID", shortSessionId(info.id), true),
   );
 
   const rawEvents = timelines.get(info.id) ?? [];
@@ -626,7 +859,7 @@ function displayItems(events: SessionEvent[]): DisplayItem[] {
           toolName,
           toolState: "running",
           text: toolTarget(data.args) || "正在执行",
-          detail: truncate(compactJSON(data.args)),
+          toolInput: truncate(compactJSON(data.args)),
           time: event.time,
         };
         toolItems.set(key, item);
@@ -639,7 +872,8 @@ function displayItems(events: SessionEvent[]): DisplayItem[] {
         const result = toolResultText(data.result) || compactJSON(data.result);
         if (existing) {
           existing.toolState = data.isError === true ? "error" : "done";
-          existing.detail = truncate(joinNonEmpty(existing.detail, result));
+          existing.toolOutput = truncate(result);
+          existing.duration = formatDuration(existing.time, event.time);
           existing.time = event.time;
         } else {
           items.push({
@@ -648,7 +882,7 @@ function displayItems(events: SessionEvent[]): DisplayItem[] {
             toolName: stringValue(data.toolName) || "未知工具",
             toolState: data.isError === true ? "error" : "done",
             text: "执行完成",
-            detail: truncate(result),
+            toolOutput: truncate(result),
             time: event.time,
           });
         }
@@ -760,7 +994,7 @@ function sortedSessions(): SessionInfo[] {
 
 function compactPath(path: string): string {
   if (path.length <= 44) return path;
-  return `...${path.slice(-41)}`;
+  return `${path.slice(0, 18)}…${path.slice(-23)}`;
 }
 
 function singleLine(text: string, max: number): string {
@@ -769,13 +1003,25 @@ function singleLine(text: string, max: number): string {
   return `${value.slice(0, max - 1)}…`;
 }
 
-function joinNonEmpty(...parts: Array<string | undefined>): string {
-  return parts.filter((part): part is string => Boolean(part)).join("\n\n");
+async function copyText(text: string, button: HTMLButtonElement) {
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "已复制";
+  } catch {
+    button.textContent = "复制失败";
+  }
+  window.setTimeout(() => {
+    button.textContent = "复制";
+  }, 1400);
 }
 
 function resizePromptInput() {
   promptInput.style.height = "0px";
   promptInput.style.height = `${Math.min(promptInput.scrollHeight, 180)}px`;
+}
+
+function updateCreateButtonState() {
+  createButton.disabled = projectPathInput.value.trim().length === 0;
 }
 
 function showCreateError(text: string) {
@@ -811,7 +1057,7 @@ function stateLabel(state: string): string {
     case "starting":
       return "启动中";
     case "running":
-      return "空闲";
+      return "就绪";
     case "busy":
       return "运行中";
     case "stopping":
@@ -835,10 +1081,40 @@ function formatTime(value: string): string {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+function formatDuration(start: string, end: string): string {
+  const startTime = Date.parse(start);
+  const endTime = Date.parse(end);
+  if (Number.isNaN(startTime) || Number.isNaN(endTime) || endTime < startTime) return "";
+  const milliseconds = endTime - startTime;
+  if (milliseconds < 1000) return `${milliseconds} 毫秒`;
+  const seconds = milliseconds / 1000;
+  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)} 秒`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes} 分 ${Math.floor(seconds % 60)} 秒`;
+}
+
 function formatDateTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "未知";
   return date.toLocaleString([], { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function formatRelativeTime(value: string): string {
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) return "未知";
+  const seconds = Math.max(0, Math.floor((Date.now() - time) / 1000));
+  if (seconds < 10) return "刚刚";
+  if (seconds < 60) return `${seconds} 秒前`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  return formatDateTime(value);
+}
+
+function shortSessionId(id: string): string {
+  if (id.length <= 12) return id;
+  return `${id.slice(0, 6)}…${id.slice(-4)}`;
 }
 
 function errorText(error: unknown): string {
