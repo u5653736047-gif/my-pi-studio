@@ -31,7 +31,6 @@
   --radius-medium: 12px;
   --radius-large: 18px;
   --sidebar-width: 292px;
-  --inspector-width: 280px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -143,11 +142,6 @@ button {
   letter-spacing: -0.01em;
 }
 
-.brand-text span {
-  color: var(--muted);
-  font-size: 11px;
-}
-
 .button {
   display: inline-flex;
   align-items: center;
@@ -228,7 +222,7 @@ button {
   justify-content: space-between;
   margin-bottom: 9px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -244,7 +238,7 @@ button {
   border-radius: 9px;
   background: var(--surface-muted);
   color: var(--text-soft);
-  font-size: 10px;
+  font-size: 13px;
   letter-spacing: 0;
 }
 
@@ -301,7 +295,7 @@ button {
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-medium);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.55;
   text-align: center;
 }
@@ -309,8 +303,8 @@ button {
 .session-item {
   display: grid;
   width: 100%;
-  grid-template-columns: 12px minmax(0, 1fr) auto;
-  align-items: start;
+  grid-template-columns: 12px minmax(0, 1fr);
+  align-items: center;
   gap: 10px;
   margin: 2px 0;
   padding: 11px 10px;
@@ -335,7 +329,6 @@ button {
 .session-status {
   width: 8px;
   height: 8px;
-  margin-top: 7px;
   border-radius: 50%;
   background: var(--muted);
 }
@@ -363,12 +356,6 @@ button {
   min-width: 0;
 }
 
-.session-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 
 .session-title {
   overflow: hidden;
@@ -376,65 +363,6 @@ button {
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.session-state-label {
-  flex: 0 0 auto;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.session-project {
-  overflow: hidden;
-  margin-top: 2px;
-  color: var(--muted);
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.session-remove {
-  display: grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  padding: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 16px;
-  line-height: 1;
-  opacity: 0;
-}
-
-.session-item:hover .session-remove,
-.session-item.active .session-remove {
-  opacity: 1;
-}
-
-.session-remove:hover {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.sidebar-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 13px 20px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.runtime-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--success);
 }
 
 .workspace {
@@ -454,23 +382,13 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  min-height: 82px;
-  padding: 18px 28px 16px;
+  min-height: 68px;
+  padding: 14px 28px 13px;
   border-bottom: 1px solid var(--line);
 }
 
 .workspace-title {
   min-width: 0;
-}
-
-.workspace-eyebrow {
-  display: block;
-  margin-bottom: 1px;
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 720;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
 }
 
 .workspace-title h1 {
@@ -479,16 +397,6 @@ button {
   font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workspace-title p {
-  overflow: hidden;
-  margin: 2px 0 0;
-  color: var(--muted);
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -510,7 +418,7 @@ button {
   border-radius: 999px;
   background: var(--surface);
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 650;
 }
 
@@ -645,7 +553,7 @@ button {
   background: color-mix(in srgb, var(--surface) 78%, transparent);
   color: var(--text-soft);
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   text-align: left;
   transition:
@@ -695,13 +603,8 @@ button {
 }
 
 .event-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
-}
-
-.event-meta {
-  color: var(--muted);
-  font-size: 11px;
 }
 
 .event-body {
@@ -774,7 +677,7 @@ button {
   background: var(--surface-muted);
   color: var(--text);
   font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 0.88em;
+  font-size: 0.94em;
 }
 
 .markdown-code {
@@ -797,7 +700,7 @@ button {
 .markdown-code-language {
   color: var(--muted);
   font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -810,7 +713,7 @@ button {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 650;
 }
 
@@ -826,7 +729,7 @@ button {
   overflow: auto;
   color: var(--text-soft);
   font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.55;
   white-space: pre;
 }
@@ -894,7 +797,7 @@ button {
 
 .tool-name {
   font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -903,14 +806,14 @@ button {
   flex: 1;
   color: var(--text-soft);
   font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .tool-state-label {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 650;
 }
 
@@ -920,7 +823,7 @@ button {
   border-top: 1px solid var(--line);
   color: var(--muted);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 650;
   user-select: none;
 }
@@ -938,7 +841,7 @@ button {
   padding: 7px 12px 0;
   background: var(--surface-muted);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 720;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -954,7 +857,7 @@ button {
   background: var(--surface-muted);
   color: var(--text-soft);
   font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.55;
   white-space: pre-wrap;
 }
@@ -986,7 +889,7 @@ button {
   padding: 4px 10px;
   border-radius: 999px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .event-status::before {
@@ -1016,89 +919,9 @@ button {
   background: var(--surface-muted);
   color: var(--text-soft);
   font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
   white-space: pre-wrap;
-}
-
-.inspector {
-  display: flex;
-  flex: 0 0 var(--inspector-width);
-  flex-direction: column;
-  width: var(--inspector-width);
-  min-height: 0;
-  border-left: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface-muted) 72%, transparent);
-}
-
-.inspector-header {
-  padding: 16px 18px 12px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 720;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.inspector-content {
-  flex: 1;
-  min-height: 0;
-  padding: 0 18px 18px;
-  overflow-y: auto;
-}
-
-.inspector-empty {
-  padding: 16px 2px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.inspector-group {
-  margin-bottom: 18px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-medium);
-  background: var(--surface);
-}
-
-.inspector-group-title {
-  margin-bottom: 10px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 720;
-}
-
-.inspector-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 0;
-  font-size: 12px;
-}
-
-.inspector-row + .inspector-row {
-  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-}
-
-.inspector-label {
-  flex: 0 0 auto;
-  color: var(--muted);
-}
-
-.inspector-value {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--text);
-  font-weight: 600;
-  text-align: right;
-}
-
-.inspector-value.mono {
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
-  font-weight: 500;
 }
 
 .composer {
@@ -1149,19 +972,11 @@ button {
 .composer-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   margin-top: 8px;
   padding-top: 9px;
   border-top: 1px solid var(--line);
-}
-
-.composer-hint {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .composer-actions {
@@ -1256,7 +1071,7 @@ button {
 
 .field > span {
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 680;
 }
 
@@ -1296,7 +1111,7 @@ button {
   border-radius: 9px;
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -1314,17 +1129,12 @@ button {
 @media (max-width: 1180px) {
   :root {
     --sidebar-width: 262px;
-    --inspector-width: 250px;
   }
 }
 
 @media (max-width: 1040px) {
   .app-shell {
     min-width: 820px;
-  }
-
-  .inspector {
-    display: none;
   }
 }
 

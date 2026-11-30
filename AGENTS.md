@@ -32,7 +32,7 @@
 - `apps/pi-studio/internal/studio` 管理会话和 SDK 辅助进程。
 - `apps/pi-studio/sdk-host/src/host.ts` 运行 Pi SDK。
 - `apps/pi-studio/src` 是 Web 页面。
-- 当前页面使用左侧会话栏、中间过程列表、右侧会话信息和底部输入区。
+- 当前页面使用左侧会话栏、中间过程列表和底部输入区。
 - 当前页面使用对话框创建会话。
 - 当前页面可以搜索会话。
 - 当前页面可以创建会话。

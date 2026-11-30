@@ -13,7 +13,6 @@
           <div class="brand-mark">π</div>
           <div class="brand-text">
             <strong>Pi Studio</strong>
-            <span>Pi Coding Agent</span>
           </div>
         </div>
 
@@ -35,18 +34,12 @@
 
         <div id="session-list" class="session-list"></div>
 
-        <div class="sidebar-footer">
-          <span class="runtime-dot"></span>
-          <span>SDK 1.6.1</span>
-        </div>
       </aside>
 
       <main class="workspace">
         <header class="workspace-header">
           <div class="workspace-title">
-            <span class="workspace-eyebrow">工作台</span>
             <h1 id="workspace-name">未选择会话</h1>
-            <p id="workspace-path">创建或选择一个会话开始工作</p>
           </div>
           <div class="workspace-actions">
             <span id="session-state" class="session-state">就绪</span>
@@ -58,12 +51,6 @@
         <div class="workspace-content">
           <section id="timeline" class="timeline" aria-label="会话过程"></section>
 
-          <aside class="inspector" aria-label="会话信息">
-            <div class="inspector-header">
-              <span>会话信息</span>
-            </div>
-            <div id="inspector-content" class="inspector-content"></div>
-          </aside>
         </div>
 
         <form id="prompt-form" class="composer">
@@ -71,7 +58,6 @@
             <textarea id="prompt-input" rows="2" placeholder="给 Pi 分配一个任务" disabled></textarea>
           </div>
           <div class="composer-footer">
-            <span id="composer-hint" class="composer-hint">选择一个会话后输入</span>
             <div class="composer-actions">
               <button id="send-button" class="button primary send-button" type="submit" disabled>发送</button>
             </div>

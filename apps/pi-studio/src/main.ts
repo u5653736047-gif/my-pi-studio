@@ -26,9 +26,7 @@ const sessionList = element<HTMLDivElement>("session-list");
 const sessionCount = element<HTMLSpanElement>("session-count");
 const sessionSearch = element<HTMLInputElement>("session-search");
 const workspaceName = element<HTMLHeadingElement>("workspace-name");
-const workspacePath = element<HTMLParagraphElement>("workspace-path");
 const sessionState = element<HTMLSpanElement>("session-state");
-const inspectorContent = element<HTMLDivElement>("inspector-content");
 const createModal = element<HTMLDivElement>("create-modal");
 const projectPathInput = element<HTMLInputElement>("project-path");
 const sessionNameInput = element<HTMLInputElement>("session-name");
@@ -36,7 +34,6 @@ const createError = element<HTMLDivElement>("create-error");
 const timeline = element<HTMLElement>("timeline");
 const promptInput = element<HTMLTextAreaElement>("prompt-input");
 const promptForm = element<HTMLFormElement>("prompt-form");
-const composerHint = element<HTMLSpanElement>("composer-hint");
 const sendButton = element<HTMLButtonElement>("send-button");
 const stopButton = element<HTMLButtonElement>("stop-button");
 const closeSessionButton = element<HTMLButtonElement>("close-session-button");
@@ -286,21 +283,11 @@ function renderSessions() {
     const main = document.createElement("div");
     main.className = "session-main";
 
-    const titleRow = document.createElement("div");
-    titleRow.className = "session-title-row";
     const title = document.createElement("span");
     title.className = "session-title";
     title.textContent = info.name || "未命名会话";
-    const state = document.createElement("span");
-    state.className = "session-state-label";
-    state.textContent = stateLabel(info.state);
-    titleRow.append(title, state);
-
-    const path = document.createElement("div");
-    path.className = "session-project";
-    path.textContent = compactPath(info.projectPath);
-    path.title = info.projectPath;
-    main.append(titleRow, path);
+    main.append(title);
+    button.title = `${info.name || "未命名会话"}\n${info.projectPath}`;
     button.append(status, main);
     sessionList.append(button);
   }
@@ -311,14 +298,11 @@ function renderWorkspace() {
 
   if (!info) {
     workspaceName.textContent = "未选择会话";
-    workspacePath.textContent = "创建或选择一个会话开始工作";
-    workspacePath.removeAttribute("title");
     sessionState.textContent = "就绪";
     sessionState.removeAttribute("data-state");
   } else {
     workspaceName.textContent = info.name || "未命名会话";
-    workspacePath.textContent = info.projectPath;
-    workspacePath.title = info.projectPath;
+    workspaceName.title = info.projectPath;
     sessionState.textContent = stateLabel(info.state);
     sessionState.setAttribute("data-state", info.state);
   }
@@ -333,13 +317,7 @@ function renderWorkspace() {
   closeSessionButton.disabled = !canClose;
   closeSessionButton.hidden = !canClose;
 
-  if (!info) composerHint.textContent = "Ctrl+N 新建会话。Ctrl+K 搜索会话。";
-  else if (info.state === "busy") composerHint.textContent = "Pi 正在运行。你可以从右上角停止当前任务。";
-  else if (info.state === "running") composerHint.textContent = "Enter 发送。Shift+Enter 换行。Ctrl+L 回到输入框。";
-  else composerHint.textContent = "当前会话不能输入。";
-
   renderTimeline();
-  renderInspector(info);
 }
 
 function renderTimeline() {
@@ -472,7 +450,7 @@ function renderUserItem(item: DisplayItem): HTMLElement {
 function renderAssistantItem(item: DisplayItem): HTMLElement {
   const box = document.createElement("article");
   box.className = "event-item event-assistant";
-  box.append(renderEventHeader("π", item.title, item.time));
+  box.append(renderEventHeader("π", item.title));
 
   const body = document.createElement("div");
   body.className = "event-body markdown-body";
@@ -563,7 +541,7 @@ function renderErrorItem(item: DisplayItem): HTMLElement {
   return box;
 }
 
-function renderEventHeader(avatar: string, title: string, time: string): HTMLElement {
+function renderEventHeader(avatar: string, title: string): HTMLElement {
   const head = document.createElement("div");
   head.className = "event-header";
   const avatarElement = document.createElement("span");
@@ -572,10 +550,7 @@ function renderEventHeader(avatar: string, title: string, time: string): HTMLEle
   const titleElement = document.createElement("span");
   titleElement.className = "event-title";
   titleElement.textContent = title;
-  const timeElement = document.createElement("span");
-  timeElement.className = "event-meta";
-  timeElement.textContent = formatTime(time);
-  head.append(avatarElement, titleElement, timeElement);
+  head.append(avatarElement, titleElement);
   return head;
 }
 
@@ -717,62 +692,6 @@ function appendInlineMarkdown(container: HTMLElement, text: string) {
     position = index + token.length;
   }
   if (position < text.length) container.append(document.createTextNode(text.slice(position)));
-}
-
-function renderInspector(info: SessionInfo | undefined) {
-  inspectorContent.replaceChildren();
-  if (!info) {
-    const empty = document.createElement("div");
-    empty.className = "inspector-empty";
-    empty.textContent = "选择会话后，这里会显示项目、模型和运行信息。";
-    inspectorContent.append(empty);
-    return;
-  }
-
-  const details = inspectorGroup("基本信息");
-  details.append(
-    inspectorRow("状态", stateLabel(info.state)),
-    inspectorRow("模型", info.model || "未设置"),
-    inspectorRow("运行方式", info.runtime || "未设置"),
-    inspectorRow("项目", compactPath(info.projectPath), true),
-    inspectorRow("创建时间", formatDateTime(info.createdAt)),
-    inspectorRow("最近活动", formatRelativeTime(info.updatedAt)),
-    inspectorRow("会话 ID", shortSessionId(info.id), true),
-  );
-
-  const rawEvents = timelines.get(info.id) ?? [];
-  const stats = inspectorGroup("运行统计");
-  stats.append(
-    inspectorRow("事件", String(rawEvents.length)),
-    inspectorRow("用户消息", String(rawEvents.filter((item) => item.kind === "user").length)),
-    inspectorRow("工具调用", String(rawEvents.filter((item) => item.name === "tool_execution_start").length)),
-    inspectorRow("错误", String(rawEvents.filter((item) => item.kind === "error").length)),
-  );
-
-  inspectorContent.append(details, stats);
-}
-
-function inspectorGroup(title: string): HTMLElement {
-  const group = document.createElement("section");
-  group.className = "inspector-group";
-  const heading = document.createElement("div");
-  heading.className = "inspector-group-title";
-  heading.textContent = title;
-  group.append(heading);
-  return group;
-}
-
-function inspectorRow(label: string, value: string, mono = false): HTMLElement {
-  const row = document.createElement("div");
-  row.className = "inspector-row";
-  const labelElement = document.createElement("span");
-  labelElement.className = "inspector-label";
-  labelElement.textContent = label;
-  const valueElement = document.createElement("span");
-  valueElement.className = `inspector-value${mono ? " mono" : ""}`;
-  valueElement.textContent = value;
-  row.append(labelElement, valueElement);
-  return row;
 }
 
 function displayItems(events: SessionEvent[]): DisplayItem[] {
@@ -992,11 +911,6 @@ function sortedSessions(): SessionInfo[] {
   });
 }
 
-function compactPath(path: string): string {
-  if (path.length <= 44) return path;
-  return `${path.slice(0, 18)}…${path.slice(-23)}`;
-}
-
 function singleLine(text: string, max: number): string {
   const value = text.replace(/\s+/g, " ").trim();
   if (value.length <= max) return value;
@@ -1075,11 +989,6 @@ function isActive(state: string): boolean {
   return state === "starting" || state === "running" || state === "busy" || state === "stopping";
 }
 
-function formatTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
 
 function formatDuration(start: string, end: string): string {
   const startTime = Date.parse(start);
@@ -1091,30 +1000,6 @@ function formatDuration(start: string, end: string): string {
   if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)} 秒`;
   const minutes = Math.floor(seconds / 60);
   return `${minutes} 分 ${Math.floor(seconds % 60)} 秒`;
-}
-
-function formatDateTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "未知";
-  return date.toLocaleString([], { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-}
-
-function formatRelativeTime(value: string): string {
-  const time = Date.parse(value);
-  if (Number.isNaN(time)) return "未知";
-  const seconds = Math.max(0, Math.floor((Date.now() - time) / 1000));
-  if (seconds < 10) return "刚刚";
-  if (seconds < 60) return `${seconds} 秒前`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} 分钟前`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  return formatDateTime(value);
-}
-
-function shortSessionId(id: string): string {
-  if (id.length <= 12) return id;
-  return `${id.slice(0, 6)}…${id.slice(-4)}`;
 }
 
 function errorText(error: unknown): string {
