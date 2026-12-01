@@ -1,5 +1,5 @@
 export interface CreateSessionInput {
-  name: string;
+  name?: string;
   projectPath: string;
   allowDuplicate: boolean;
 }

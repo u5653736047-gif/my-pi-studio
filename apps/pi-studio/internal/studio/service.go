@@ -98,9 +98,6 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 		return SessionInfo{}, err
 	}
 	name := strings.TrimSpace(input.Name)
-	if name == "" {
-		name = filepath.Base(projectPath)
-	}
 	if len(s.ProjectSessions(projectPath)) > 0 && !input.AllowDuplicate {
 		return SessionInfo{}, errors.New("这个项目已经有正在运行的会话")
 	}
@@ -123,7 +120,6 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	state := &sessionState{
 		info: SessionInfo{
 			ID:          id,
-			Name:        name,
 			ProjectPath: projectPath,
 			State:       SessionStarting,
 			CreatedAt:   now,
@@ -160,6 +156,7 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 		"cwd":             projectPath,
 		"agentDir":        agentDir,
 		"authPath":        filepath.Join(userData, "auth.json"),
+		"name":            name,
 		"scriptedText":    "Pi Studio 框架运行成功。",
 		"tokensPerSecond": 80,
 	})
@@ -177,9 +174,10 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	}
 
 	var created struct {
-		Runtime   string `json:"runtime"`
-		Model     string `json:"model"`
-		SessionID string `json:"sessionId"`
+		Runtime     string `json:"runtime"`
+		Model       string `json:"model"`
+		SessionID   string `json:"sessionId"`
+		DisplayName string `json:"displayName"`
 	}
 	if err := json.Unmarshal(response.Data, &created); err != nil {
 		host.kill()
@@ -189,6 +187,7 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 
 	info, _ := s.mutateSession(id, func(state *sessionState) {
 		state.info.State = SessionRunning
+		state.info.Name = created.DisplayName
 		state.info.Runtime = created.Runtime
 		state.info.Model = created.Model
 		state.info.LastError = ""
@@ -629,6 +628,14 @@ func (s *Service) handleHostMessage(sessionID string, message wireMessage) {
 	case "host_event":
 		data := decodeRawJSON(message.Data)
 		s.recordEvent(sessionID, "host", message.Name, data)
+		if message.Name == "session_display_name" {
+			if values, ok := data.(map[string]any); ok {
+				name, _ := values["name"].(string)
+				s.mutateSession(sessionID, func(state *sessionState) {
+					state.info.Name = name
+				})
+			}
+		}
 		if message.Name == "prompt_done" {
 			s.mutateSession(sessionID, func(state *sessionState) {
 				if state.info.State == SessionBusy || state.info.State == SessionStopping {

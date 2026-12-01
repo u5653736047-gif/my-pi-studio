@@ -121,7 +121,7 @@ function toAuthLoginResult(result: {
 
 function toGeneratedCreateSessionInput(input: CreateSessionInput): GeneratedCreateSessionInput {
   return {
-    name: input.name,
+    name: input.name ?? "",
     projectPath: input.projectPath,
     allowDuplicate: input.allowDuplicate,
   };

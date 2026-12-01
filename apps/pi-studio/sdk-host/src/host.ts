@@ -23,6 +23,7 @@ type Command = {
   agentDir?: string;
   authPath?: string;
   message?: string;
+  name?: string;
   scriptedText?: string;
   tokensPerSecond?: number;
   providerId?: string;
@@ -32,8 +33,10 @@ type Command = {
 };
 
 let session: any;
+let sessionManager: any;
 let unsubscribe: (() => void) | undefined;
 let activePrompt: Promise<void> | undefined;
+let lastSessionDisplayName = "";
 
 type AuthLoginState = {
   controller: AbortController;
@@ -109,6 +112,38 @@ function runtimeName() {
   return process.versions.bun ? "bun" : "node";
 }
 
+function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((block: any) => block?.type === "text")
+    .map((block: any) => (typeof block.text === "string" ? block.text : ""))
+    .join(" ");
+}
+
+function firstUserMessageText(): string {
+  if (!sessionManager) return "";
+  for (const entry of sessionManager.getEntries()) {
+    if (entry?.type !== "message" || entry.message?.role !== "user") continue;
+    const text = messageText(entry.message.content).trim();
+    if (text) return text;
+  }
+  return "";
+}
+
+function currentSessionDisplayName(fallbackUserMessage = ""): string {
+  const explicitName = typeof session?.sessionName === "string" ? session.sessionName.trim() : "";
+  if (explicitName) return explicitName;
+  return firstUserMessageText() || fallbackUserMessage.trim();
+}
+
+function publishSessionDisplayName(fallbackUserMessage = ""): void {
+  const name = currentSessionDisplayName(fallbackUserMessage);
+  if (name === lastSessionDisplayName) return;
+  lastSessionDisplayName = name;
+  hostEvent("session_display_name", { name });
+}
+
 async function createSession(command: Command) {
   if (session) throw new Error("Session already exists");
   if (!command.cwd) throw new Error("create requires cwd");
@@ -166,21 +201,33 @@ async function createSession(command: Command) {
   });
   await resourceLoader.reload();
 
+  const manager = SessionManager.create(command.cwd, join(command.agentDir, "sessions"));
   const result = await createAgentSession({
     cwd: command.cwd,
     model: faux.getModel(),
     modelRuntime,
     settingsManager,
-    sessionManager: SessionManager.create(command.cwd, join(command.agentDir, "sessions")),
+    sessionManager: manager,
     resourceLoader,
     tools: ["ls"],
     thinkingLevel: "medium",
   });
 
   session = result.session;
-  unsubscribe = session.subscribe((event: unknown) => {
+  sessionManager = manager;
+  lastSessionDisplayName = "";
+  unsubscribe = session.subscribe((event: any) => {
     send({ type: "event", event: wireSessionEvent(event) });
+    if (event?.type === "session_info_changed") {
+      publishSessionDisplayName();
+    }
+    if (event?.type === "message_end" && event.message?.role === "user") {
+      publishSessionDisplayName(messageText(event.message.content));
+    }
   });
+  const requestedName = command.name?.trim();
+  if (requestedName) session.setSessionName(requestedName);
+  publishSessionDisplayName();
 
   return {
     cwd: command.cwd,
@@ -188,6 +235,7 @@ async function createSession(command: Command) {
     runtime: runtimeName(),
     runtimeVersion: process.version,
     sessionId: session.sessionId,
+    displayName: currentSessionDisplayName(),
     model: `${faux.getModel().provider}/${faux.getModel().id}`,
   };
 }
@@ -221,6 +269,8 @@ async function disposeSession() {
   if (session) {
     session.dispose();
     session = undefined;
+    sessionManager = undefined;
+    lastSessionDisplayName = "";
   }
   if (authRuntime) {
     await authRuntime.settleCredentialWrites().catch(() => undefined);

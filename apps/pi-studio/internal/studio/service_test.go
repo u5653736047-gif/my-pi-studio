@@ -12,13 +12,20 @@ import (
 func TestServicePromptFlow(t *testing.T) {
 	service, tempDir := newTestService(t)
 	projectPath := makeProject(t, tempDir, "测试 项目")
-	info := createTestSession(t, service, projectPath, "测试会话")
+	info := createTestSession(t, service, projectPath)
+	if info.Name != "" {
+		t.Fatalf("name after create: %q", info.Name)
+	}
 
-	if err := service.SendPrompt(info.ID, "请测试当前目录。"); err != nil {
+	promptText := "请测试当前目录。"
+	if err := service.SendPrompt(info.ID, promptText); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, func() bool {
 		return promptDone(service, info.ID)
+	})
+	waitFor(t, 5*time.Second, func() bool {
+		return currentSessionName(service, info.ID) == promptText
 	})
 	waitFor(t, 5*time.Second, func() bool {
 		return currentSessionState(service, info.ID) == SessionRunning
@@ -35,8 +42,8 @@ func TestServiceConcurrentSessions(t *testing.T) {
 	service, tempDir := newTestService(t)
 	projectA := makeProject(t, tempDir, "项目 A")
 	projectB := makeProject(t, tempDir, "项目 B 嵌套 (目录)")
-	infoA := createTestSession(t, service, projectA, "会话 A")
-	infoB := createTestSession(t, service, projectB, "会话 B")
+	infoA := createTestSession(t, service, projectA)
+	infoB := createTestSession(t, service, projectB)
 
 	if err := service.SendPrompt(infoA.ID, "请测试项目 A。"); err != nil {
 		t.Fatal(err)
@@ -61,7 +68,7 @@ func TestServiceConcurrentSessions(t *testing.T) {
 func TestStopSession(t *testing.T) {
 	service, tempDir := newTestService(t)
 	projectPath := makeProject(t, tempDir, "停止项目")
-	info := createTestSession(t, service, projectPath, "停止会话")
+	info := createTestSession(t, service, projectPath)
 
 	if err := service.SendPrompt(info.ID, "请输出较长的测试回复。"); err != nil {
 		t.Fatal(err)
@@ -86,7 +93,7 @@ func TestStopSession(t *testing.T) {
 func TestDuplicateProjectNeedsConfirmation(t *testing.T) {
 	service, tempDir := newTestService(t)
 	projectPath := makeProject(t, tempDir, "重复项目")
-	first := createTestSession(t, service, projectPath, "第一个会话")
+	first := createTestSession(t, service, projectPath)
 	defer service.CloseSession(first.ID)
 
 	_, err := service.CreateSession(CreateSessionInput{ProjectPath: projectPath})
@@ -98,6 +105,22 @@ func TestDuplicateProjectNeedsConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer service.CloseSession(second.ID)
+}
+
+func TestCreateSessionNameUsesPiNormalization(t *testing.T) {
+	service, tempDir := newTestService(t)
+	projectPath := makeProject(t, tempDir, "命名项目")
+	info, err := service.CreateSession(CreateSessionInput{
+		Name:        "兼容\n会话",
+		ProjectPath: projectPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.CloseSession(info.ID)
+	if info.Name != "兼容 会话" {
+		t.Fatalf("pi session name: %q", info.Name)
+	}
 }
 
 func newTestService(t *testing.T) (*Service, string) {
@@ -126,10 +149,9 @@ func makeProject(t *testing.T, root, name string) string {
 	return path
 }
 
-func createTestSession(t *testing.T, service *Service, projectPath, name string) SessionInfo {
+func createTestSession(t *testing.T, service *Service, projectPath string) SessionInfo {
 	t.Helper()
 	info, err := service.CreateSession(CreateSessionInput{
-		Name:        name,
 		ProjectPath: projectPath,
 	})
 	if err != nil {
@@ -191,6 +213,15 @@ func currentSessionState(service *Service, sessionID string) string {
 	for _, item := range service.ListSessions() {
 		if item.ID == sessionID {
 			return item.State
+		}
+	}
+	return ""
+}
+
+func currentSessionName(service *Service, sessionID string) string {
+	for _, item := range service.ListSessions() {
+		if item.ID == sessionID {
+			return item.Name
 		}
 	}
 	return ""

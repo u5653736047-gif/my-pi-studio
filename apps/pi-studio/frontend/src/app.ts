@@ -148,7 +148,6 @@ export async function startApp(root: HTMLElement): Promise<void> {
         if (!allowDuplicate) return;
       }
       const info = await studioApi.createSession({
-        name: input.name,
         projectPath: input.projectPath,
         allowDuplicate,
       });

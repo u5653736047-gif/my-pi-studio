@@ -4,7 +4,6 @@ import { requiredElement } from "../../lib/dom";
 import { errorText } from "../../lib/errors";
 
 export type CreateSessionFormInput = {
-  name: string;
   projectPath: string;
 };
 
@@ -33,17 +32,12 @@ export function createSessionDialog(callbacks: CreateSessionDialogCallbacks): Cr
       <div class="modal-header">
         <div>
           <h2 id="create-title">新建会话</h2>
-          <p>选择一个项目目录，并为这个任务命名。</p>
+          <p>选择一个项目目录。Pi 使用第一条消息作为会话名称。</p>
         </div>
         <button id="close-create" class="icon-button" type="button" aria-label="关闭">×</button>
       </div>
 
       <div class="form-grid">
-        <label class="field">
-          <span>会话名称</span>
-          <input id="session-name" type="text" placeholder="例如：修复登录问题" autocomplete="off" />
-        </label>
-
         <label class="field">
           <span>项目目录</span>
           <div class="path-picker">
@@ -68,7 +62,6 @@ export function createSessionDialog(callbacks: CreateSessionDialogCallbacks): Cr
   const createButton = requiredElement<HTMLButtonElement>(element, "#create-session");
   const browseButton = requiredElement<HTMLButtonElement>(element, "#browse-directory");
   const projectPathInput = requiredElement<HTMLInputElement>(element, "#project-path");
-  const sessionNameInput = requiredElement<HTMLInputElement>(element, "#session-name");
   const error = requiredElement<HTMLDivElement>(element, "#create-error");
 
   let open = false;
@@ -81,7 +74,6 @@ export function createSessionDialog(callbacks: CreateSessionDialogCallbacks): Cr
     void pickProject();
   });
   projectPathInput.addEventListener("input", updateCreateButtonState);
-  sessionNameInput.addEventListener("input", updateCreateButtonState);
   updateCreateButtonState();
 
   async function pickProject(): Promise<void> {
@@ -98,13 +90,12 @@ export function createSessionDialog(callbacks: CreateSessionDialogCallbacks): Cr
   function submit(): void {
     showError("");
     const projectPath = projectPathInput.value.trim();
-    const name = sessionNameInput.value.trim();
     if (!projectPath) {
       showError("请选择或输入项目目录。");
       updateCreateButtonState();
       return;
     }
-    callbacks.onSubmit({ name, projectPath });
+    callbacks.onSubmit({ projectPath });
   }
 
   function openDialog(projectPath?: string): void {
@@ -114,7 +105,7 @@ export function createSessionDialog(callbacks: CreateSessionDialogCallbacks): Cr
     updateCreateButtonState();
     render();
     requestAnimationFrame(() => {
-      const target = projectPath ? sessionNameInput : projectPathInput;
+      const target = projectPath ? createButton : projectPathInput;
       target.focus();
     });
   }
@@ -145,7 +136,6 @@ export function createSessionDialog(callbacks: CreateSessionDialogCallbacks): Cr
     close,
     reset() {
       projectPathInput.value = "";
-      sessionNameInput.value = "";
       updateCreateButtonState();
     },
     showError,
