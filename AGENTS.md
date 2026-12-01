@@ -43,6 +43,8 @@
 - `apps/pi-studio/frontend/src/components/navigation-rail` 保存常驻图标导航栏。
 - `apps/pi-studio/frontend/src/components/session-list` 保存可折叠会话面板。
 - 当前页面使用常驻图标导航栏、可折叠会话面板和底部输入区。
+- 常驻图标导航栏提供工作区选择按钮。
+- 工作区选择按钮使用系统目录选择器，并把所选目录填入新建会话对话框。
 - 当前页面不显示 Pi 的运行过程。
 - 当前页面使用对话框创建会话。
 - 当前页面可以搜索会话。

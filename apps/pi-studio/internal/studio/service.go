@@ -73,7 +73,7 @@ func (s *Service) SessionEvents(sessionID string) []SessionEvent {
 func (s *Service) PickProject(ctx context.Context) (string, error) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:    mygo.CallerWindow(ctx),
-		Title:     "选择项目目录",
+		Title:     "选择工作区",
 		Directory: true,
 	})
 	if err != nil {

@@ -5,6 +5,7 @@ import { requiredElement } from "../../lib/dom";
 export type NavigationRailCallbacks = {
   onToggleSessions(): void;
   onFocusSearch(): void;
+  onPickWorkspace(): void;
   onCreateSession(): void;
 };
 
@@ -34,6 +35,12 @@ export function createNavigationRail(callbacks: NavigationRailCallbacks): Naviga
           <path d="m15.5 15.5 4 4" />
         </svg>
       </button>
+      <button class="navigation-rail-button" type="button" data-rail-action="workspace" aria-label="选择工作区" title="选择工作区">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4.5 7a1.5 1.5 0 0 1 1.5-1.5h3.7l1.6 2h7.2a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 16.5V7Z" />
+          <path d="M4.5 10.5H20" />
+        </svg>
+      </button>
       <button class="navigation-rail-button" type="button" data-rail-action="create" aria-label="新建会话" title="新建会话 (Ctrl+N)">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 5v14" />
@@ -45,10 +52,12 @@ export function createNavigationRail(callbacks: NavigationRailCallbacks): Naviga
 
   const sessionsButton = requiredElement<HTMLButtonElement>(element, "[data-rail-action='sessions']");
   const searchButton = requiredElement<HTMLButtonElement>(element, "[data-rail-action='search']");
+  const workspaceButton = requiredElement<HTMLButtonElement>(element, "[data-rail-action='workspace']");
   const createButton = requiredElement<HTMLButtonElement>(element, "[data-rail-action='create']");
 
   sessionsButton.addEventListener("click", callbacks.onToggleSessions);
   searchButton.addEventListener("click", callbacks.onFocusSearch);
+  workspaceButton.addEventListener("click", callbacks.onPickWorkspace);
   createButton.addEventListener("click", callbacks.onCreateSession);
 
   function setSessionsExpanded(expanded: boolean): void {

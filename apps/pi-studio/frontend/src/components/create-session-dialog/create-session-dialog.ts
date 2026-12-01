@@ -15,7 +15,7 @@ export type CreateSessionDialogCallbacks = {
 
 export type CreateSessionDialogView = {
   element: HTMLElement;
-  open(): void;
+  open(projectPath?: string): void;
   close(): void;
   reset(): void;
   showError(text: string): void;
@@ -107,12 +107,16 @@ export function createSessionDialog(callbacks: CreateSessionDialogCallbacks): Cr
     callbacks.onSubmit({ name, projectPath });
   }
 
-  function openDialog(): void {
+  function openDialog(projectPath?: string): void {
+    if (projectPath) projectPathInput.value = projectPath;
     open = true;
     showError("");
     updateCreateButtonState();
     render();
-    requestAnimationFrame(() => projectPathInput.focus());
+    requestAnimationFrame(() => {
+      const target = projectPath ? sessionNameInput : projectPathInput;
+      target.focus();
+    });
   }
 
   function close(): void {

@@ -42,6 +42,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
   navigationRail = createNavigationRail({
     onToggleSessions: () => sessionList.toggleCollapsed(),
     onFocusSearch: () => sessionList.focusSearch(),
+    onPickWorkspace: () => {
+      void pickWorkspace();
+    },
     onCreateSession: () => dialog.open(),
   });
   navigationRail.setSessionsExpanded(!sessionList.isCollapsed());
@@ -99,6 +102,16 @@ export async function startApp(root: HTMLElement): Promise<void> {
     if (key === "l" && store.selected?.state === "running") {
       event.preventDefault();
       composer.focusInput();
+    }
+  }
+
+  async function pickWorkspace(): Promise<void> {
+    try {
+      const projectPath = await studioApi.pickProject();
+      if (!projectPath) return;
+      dialog.open(projectPath);
+    } catch (cause) {
+      composer.showError(errorText(cause));
     }
   }
 
