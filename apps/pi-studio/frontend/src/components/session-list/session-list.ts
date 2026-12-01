@@ -9,6 +9,7 @@ const collapseStorageKey = "pi-studio.sidebar-collapsed";
 export type SessionListCallbacks = {
   onCreate(): void;
   onSelect(sessionId: string): void;
+  onCollapseChange?(collapsed: boolean): void;
 };
 
 export type SessionListView = {
@@ -16,39 +17,37 @@ export type SessionListView = {
   render(sessions: Session[], selectedSessionId: string | null): void;
   focusSearch(): void;
   toggleCollapsed(): void;
+  isCollapsed(): boolean;
 };
 
 export function createSessionList(callbacks: SessionListCallbacks): SessionListView {
   const element = document.createElement("aside");
   element.className = "sidebar";
+  element.setAttribute("aria-label", "会话面板");
   element.innerHTML = `
-    <div class="brand">
-      <div class="brand-mark">π</div>
-      <div class="brand-text">
-        <strong>Pi Studio</strong>
-      </div>
-      <button id="toggle-sidebar" class="session-list-toggle" type="button" aria-label="折叠侧栏">
-        <span class="session-list-toggle-icon" aria-hidden="true">❮</span>
-      </button>
-    </div>
-
-    <button id="toggle-create" class="button primary new-session-button" type="button">
-      <span class="button-icon">+</span>
-      <span>新建会话</span>
-    </button>
-
-    <div class="sidebar-section">
-      <div class="section-heading">
-        <span>会话</span>
+    <div class="sidebar-content">
+      <div class="session-list-header">
+        <strong class="session-list-title">会话</strong>
         <span id="session-count" class="section-count">0</span>
+        <button id="toggle-sidebar" class="session-list-toggle" type="button" aria-label="折叠会话面板">
+          <span class="session-list-toggle-icon" aria-hidden="true">❮</span>
+        </button>
       </div>
-      <label class="search-box">
-        <span class="search-icon">⌕</span>
-        <input id="session-search" type="search" placeholder="搜索会话" aria-label="搜索会话" autocomplete="off" />
-      </label>
-    </div>
 
-    <div id="session-list" class="session-list"></div>
+      <button id="toggle-create" class="button primary new-session-button" type="button">
+        <span class="button-icon">+</span>
+        <span>新建会话</span>
+      </button>
+
+      <div class="sidebar-section">
+        <label class="search-box">
+          <span class="search-icon">⌕</span>
+          <input id="session-search" type="search" placeholder="搜索会话" aria-label="搜索会话" autocomplete="off" />
+        </label>
+      </div>
+
+      <div id="session-list" class="session-list"></div>
+    </div>
   `;
 
   const createButton = requiredElement<HTMLButtonElement>(element, "#toggle-create");
@@ -72,16 +71,20 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   }
 
   function setCollapsed(value: boolean): void {
+    if (collapsed === value) return;
     collapsed = value;
     applyCollapsed();
     try {
       window.localStorage.setItem(collapseStorageKey, collapsed ? "1" : "0");
     } catch {}
+    callbacks.onCollapseChange?.(collapsed);
   }
 
   function applyCollapsed(): void {
     element.classList.toggle("collapsed", collapsed);
-    const label = collapsed ? "展开侧栏" : "折叠侧栏";
+    element.toggleAttribute("inert", collapsed);
+    element.setAttribute("aria-hidden", collapsed ? "true" : "false");
+    const label = collapsed ? "展开会话面板" : "折叠会话面板";
     toggleButton.setAttribute("aria-label", label);
     toggleButton.title = `${label} (Ctrl+B)`;
   }
@@ -142,6 +145,9 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     element,
     render,
     toggleCollapsed,
+    isCollapsed() {
+      return collapsed;
+    },
     focusSearch() {
       setCollapsed(false);
       search.focus();

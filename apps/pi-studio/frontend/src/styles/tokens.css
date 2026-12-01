@@ -27,7 +27,7 @@
   --radius-medium: 12px;
   --radius-large: 18px;
   --sidebar-width: 292px;
-  --sidebar-collapsed-width: 64px;
+  --navigation-rail-width: 64px;
 }
 
 @media (prefers-color-scheme: dark) {

@@ -1,0 +1,76 @@
+.navigation-rail {
+  display: flex;
+  flex: 0 0 var(--navigation-rail-width);
+  flex-direction: column;
+  align-items: center;
+  width: var(--navigation-rail-width);
+  min-height: 0;
+  padding: 14px 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.navigation-rail-brand {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: linear-gradient(145deg, var(--surface-raised), var(--surface-muted));
+  box-shadow: var(--shadow-small);
+  color: var(--accent);
+  font-family: Georgia, serif;
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+
+.navigation-rail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.navigation-rail-button {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.navigation-rail-button:hover {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--text);
+}
+
+.navigation-rail-button.active {
+  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
+  background: var(--surface);
+  box-shadow: var(--shadow-small);
+  color: var(--accent);
+}
+
+.navigation-rail-button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}

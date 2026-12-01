@@ -3,6 +3,10 @@ import {
   createSessionDialog,
   type CreateSessionFormInput,
 } from "./components/create-session-dialog/create-session-dialog";
+import {
+  createNavigationRail,
+  type NavigationRailView,
+} from "./components/navigation-rail/navigation-rail";
 import { createPromptComposer } from "./components/prompt-composer/prompt-composer";
 import { createSessionList } from "./components/session-list/session-list";
 import { errorText } from "./lib/errors";
@@ -23,20 +27,31 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onStop: stopSession,
     onClose: closeSession,
   });
+  let navigationRail!: NavigationRailView;
   const sessionList = createSessionList({
     onCreate: () => dialog.open(),
     onSelect(sessionId) {
       composer.clearError();
       store.select(sessionId);
     },
+    onCollapseChange(collapsed) {
+      navigationRail.setSessionsExpanded(!collapsed);
+      if (collapsed) navigationRail.focusSessions();
+    },
   });
+  navigationRail = createNavigationRail({
+    onToggleSessions: () => sessionList.toggleCollapsed(),
+    onFocusSearch: () => sessionList.focusSearch(),
+    onCreateSession: () => dialog.open(),
+  });
+  navigationRail.setSessionsExpanded(!sessionList.isCollapsed());
 
   const shell = document.createElement("div");
   shell.className = "app-shell";
   const workspace = document.createElement("main");
   workspace.className = "workspace";
   workspace.append(composer.element);
-  shell.append(sessionList.element, workspace);
+  shell.append(navigationRail.element, sessionList.element, workspace);
   root.append(shell, dialog.element);
 
   document.addEventListener("keydown", handleShortcut);

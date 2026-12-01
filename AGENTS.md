@@ -40,7 +40,9 @@
 - `apps/pi-studio/frontend/src/components` 按组件保存代码和样式。
 - `apps/pi-studio/frontend/src/generated/mygo.ts` 是生成文件。
 - 不要手工修改 `apps/pi-studio/frontend/src/generated/mygo.ts`。
-- 当前页面使用左侧会话栏和底部输入区。
+- `apps/pi-studio/frontend/src/components/navigation-rail` 保存常驻图标导航栏。
+- `apps/pi-studio/frontend/src/components/session-list` 保存可折叠会话面板。
+- 当前页面使用常驻图标导航栏、可折叠会话面板和底部输入区。
 - 当前页面不显示 Pi 的运行过程。
 - 当前页面使用对话框创建会话。
 - 当前页面可以搜索会话。

@@ -1,6 +1,6 @@
 # `apps/pi-studio/frontend/src/components/session-list`
 
-保存会话列表组件。
+保存可折叠会话面板组件。
 
 本目录树只列出当前目录中会上传到 GitHub 的直接内容。
 
