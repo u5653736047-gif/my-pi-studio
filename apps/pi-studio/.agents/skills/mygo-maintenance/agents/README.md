@@ -1,0 +1,11 @@
+# `apps/pi-studio/.agents/skills/mygo-maintenance/agents`
+
+保存 MyGo 应用维护技能的代理界面元数据。
+
+本目录树只列出当前目录中会上传到 GitHub 的直接内容。
+
+```text
+agents/
+├── README.md  # 当前目录说明
+└── openai.yaml  # OpenAI 界面显示配置
+```

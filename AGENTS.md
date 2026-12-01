@@ -31,16 +31,22 @@
 - `apps/pi-studio/main.go` 创建 MyGo 窗口并绑定 Go 服务。
 - `apps/pi-studio/internal/studio` 管理会话和 SDK 辅助进程。
 - `apps/pi-studio/sdk-host/src/host.ts` 运行 Pi SDK。
-- `apps/pi-studio/src` 是 Web 页面。
-- 当前页面使用左侧会话栏、中间过程列表和底部输入区。
+- `apps/pi-studio/frontend` 是 Web 前端。
+- `apps/pi-studio/frontend/src/main.ts` 是前端入口。
+- `apps/pi-studio/frontend/src/app.ts` 连接状态、服务和组件。
+- `apps/pi-studio/frontend/src/api` 保存 Go 服务适配代码。
+- `apps/pi-studio/frontend/src/models` 保存前端数据类型。
+- `apps/pi-studio/frontend/src/state` 保存不依赖 DOM 的状态逻辑。
+- `apps/pi-studio/frontend/src/components` 按组件保存代码和样式。
+- `apps/pi-studio/frontend/src/generated/mygo.ts` 是生成文件。
+- 不要手工修改 `apps/pi-studio/frontend/src/generated/mygo.ts`。
+- 当前页面使用左侧会话栏和底部输入区。
+- 当前页面不显示 Pi 的运行过程。
 - 当前页面使用对话框创建会话。
 - 当前页面可以搜索会话。
 - 当前页面可以创建会话。
 - 当前页面可以显示多个会话。
 - 当前页面可以发送消息。
-- 当前页面可以显示常见的 Markdown 内容。
-- 当前页面可以显示工具调用的耗时、输入和输出。
-- 空会话页面提供任务建议。
 - 当前页面可以停止运行。
 - 当前页面可以关闭会话。
 - 当前页面会在同一项目已有活动会话时要求确认。
@@ -48,6 +54,27 @@
 - 当前实现不访问真实模型服务。
 - Pi 会话文件使用 `SessionManager.create` 保存。
 - 应用还不能继续、重命名、复制和分叉会话。
+
+## 前端规范
+
+- 新组件放在 `apps/pi-studio/frontend/src/components/<name>/`。
+- 组件文件名和组件目录名保持一致。
+- 组件样式文件和组件文件放在同一目录。
+- 组件通过参数接收数据。
+- 组件通过回调报告用户操作。
+- 组件不直接调用 `Studio`。
+- 组件不直接导入 `generated/mygo.ts`。
+- `api/studio.ts` 是前端访问 Go 服务的唯一入口。
+- 后端接口变化先在 `api/studio.ts` 中适配。
+- 新增接口字段时使用可选字段或默认值。
+- 不重命名已有接口方法、事件名和事件字段。
+- 必须重命名时先保留旧名称。
+- 所有调用方完成迁移后再移除旧名称。
+- 前端遇到未知会话状态时显示原始状态。
+- 前端遇到未知运行事件时忽略该事件。
+- 后续新增的样式类使用所在组件名作为前缀。
+- 现有样式类可以继续使用。
+- 不修改现有 DOM id，除非同步更新所有调用方。
 
 ## 暂缓功能
 
@@ -75,6 +102,13 @@
 ```bash
 cd apps/pi-studio
 ../../.tools/bun/bun.exe run typecheck
+```
+
+前端构建命令如下。
+
+```bash
+cd apps/pi-studio
+../../.tools/bun/bun.exe run build:web
 ```
 
 应用测试命令如下。

@@ -1,0 +1,55 @@
+:root {
+  color-scheme: light;
+  font-family:
+    Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
+    BlinkMacSystemFont, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  --bg: #f4f2ed;
+  --bg-soft: #ebe8e1;
+  --surface: #fffefa;
+  --surface-raised: #ffffff;
+  --surface-muted: #f7f5f0;
+  --text: #24231f;
+  --text-soft: #5f5c55;
+  --muted: #817d74;
+  --line: #ddd8cf;
+  --line-strong: #c9c2b7;
+  --accent: #5f63c8;
+  --accent-strong: #494fae;
+  --success: #237a57;
+  --warning: #a15c07;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --running: #6f5cf5;
+  --shadow-small: 0 1px 2px rgb(32 29 24 / 6%), 0 4px 18px rgb(32 29 24 / 5%);
+  --shadow-large: 0 18px 60px rgb(37 34 29 / 18%);
+  --radius-medium: 12px;
+  --radius-large: 18px;
+  --sidebar-width: 292px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #151514;
+    --bg-soft: #1c1c1a;
+    --surface: #22221f;
+    --surface-raised: #282825;
+    --surface-muted: #1e1e1c;
+    --text: #f0eee8;
+    --text-soft: #c3beb4;
+    --muted: #918c82;
+    --line: #35342f;
+    --line-strong: #494740;
+    --accent: #8f94ee;
+    --accent-strong: #adb1ff;
+    --success: #65c99c;
+    --warning: #e5a84f;
+    --danger: #f08a80;
+    --danger-soft: #47221f;
+    --running: #9b87ff;
+    --shadow-small: 0 1px 2px rgb(0 0 0 / 20%), 0 4px 18px rgb(0 0 0 / 16%);
+    --shadow-large: 0 18px 70px rgb(0 0 0 / 44%);
+  }
+}

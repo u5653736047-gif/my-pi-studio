@@ -1,0 +1,11 @@
+# `apps/pi-studio/frontend/src/state`
+
+保存不依赖 DOM 的状态逻辑。
+
+本目录树只列出当前目录中会上传到 GitHub 的直接内容。
+
+```text
+state/
+├── README.md  # 当前目录说明
+└── sessions.ts  # 会话状态、排序、搜索和状态文字
+```

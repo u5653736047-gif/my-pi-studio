@@ -1,0 +1,19 @@
+# `apps/pi-studio/frontend/src/components`
+
+保存页面组件。
+
+本目录树只列出当前目录中会上传到 GitHub 的直接内容。
+
+```text
+components/
+├── README.md  # 当前目录说明
+├── create-session-dialog/  # 新建会话对话框组件
+├── prompt-composer/  # 底部输入区组件
+└── session-list/  # 会话列表组件
+```
+
+## 子目录
+
+- [`create-session-dialog/`](create-session-dialog/README.md)：新建会话对话框组件。
+- [`prompt-composer/`](prompt-composer/README.md)：底部输入区组件。
+- [`session-list/`](session-list/README.md)：会话列表组件。
