@@ -4,6 +4,8 @@ import type { Session } from "../../models/session";
 import { requiredElement } from "../../lib/dom";
 import { sessionMatches } from "../../state/sessions";
 
+const collapseStorageKey = "pi-studio.sidebar-collapsed";
+
 export type SessionListCallbacks = {
   onCreate(): void;
   onSelect(sessionId: string): void;
@@ -13,6 +15,7 @@ export type SessionListView = {
   element: HTMLElement;
   render(sessions: Session[], selectedSessionId: string | null): void;
   focusSearch(): void;
+  toggleCollapsed(): void;
 };
 
 export function createSessionList(callbacks: SessionListCallbacks): SessionListView {
@@ -24,6 +27,9 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
       <div class="brand-text">
         <strong>Pi Studio</strong>
       </div>
+      <button id="toggle-sidebar" class="session-list-toggle" type="button" aria-label="折叠侧栏">
+        <span class="session-list-toggle-icon" aria-hidden="true">❮</span>
+      </button>
     </div>
 
     <button id="toggle-create" class="button primary new-session-button" type="button">
@@ -46,15 +52,47 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   `;
 
   const createButton = requiredElement<HTMLButtonElement>(element, "#toggle-create");
+  const toggleButton = requiredElement<HTMLButtonElement>(element, "#toggle-sidebar");
   const list = requiredElement<HTMLDivElement>(element, "#session-list");
   const count = requiredElement<HTMLSpanElement>(element, "#session-count");
   const search = requiredElement<HTMLInputElement>(element, "#session-search");
 
   let currentSessions: Session[] = [];
   let currentSelectedSessionId: string | null = null;
+  let collapsed = readCollapsed();
+
+  applyCollapsed();
 
   createButton.addEventListener("click", callbacks.onCreate);
+  toggleButton.addEventListener("click", toggleCollapsed);
   search.addEventListener("input", draw);
+
+  function toggleCollapsed(): void {
+    setCollapsed(!collapsed);
+  }
+
+  function setCollapsed(value: boolean): void {
+    collapsed = value;
+    applyCollapsed();
+    try {
+      window.localStorage.setItem(collapseStorageKey, collapsed ? "1" : "0");
+    } catch {}
+  }
+
+  function applyCollapsed(): void {
+    element.classList.toggle("collapsed", collapsed);
+    const label = collapsed ? "展开侧栏" : "折叠侧栏";
+    toggleButton.setAttribute("aria-label", label);
+    toggleButton.title = `${label} (Ctrl+B)`;
+  }
+
+  function readCollapsed(): boolean {
+    try {
+      return window.localStorage.getItem(collapseStorageKey) === "1";
+    } catch {
+      return false;
+    }
+  }
 
   function render(sessions: Session[], selectedSessionId: string | null): void {
     currentSessions = sessions;
@@ -103,7 +141,9 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   return {
     element,
     render,
+    toggleCollapsed,
     focusSearch() {
+      setCollapsed(false);
       search.focus();
       search.select();
     },

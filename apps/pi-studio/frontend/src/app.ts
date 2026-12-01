@@ -77,6 +77,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
       event.preventDefault();
       sessionList.focusSearch();
     }
+    if (key === "b") {
+      event.preventDefault();
+      sessionList.toggleCollapsed();
+    }
     if (key === "l" && store.selected?.state === "running") {
       event.preventDefault();
       composer.focusInput();
