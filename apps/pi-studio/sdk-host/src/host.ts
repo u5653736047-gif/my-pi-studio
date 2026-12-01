@@ -21,14 +21,36 @@ type Command = {
   type?: string;
   cwd?: string;
   agentDir?: string;
+  authPath?: string;
   message?: string;
   scriptedText?: string;
   tokensPerSecond?: number;
+  providerId?: string;
+  loginId?: string;
+  promptId?: string;
+  value?: string;
 };
 
 let session: any;
 let unsubscribe: (() => void) | undefined;
 let activePrompt: Promise<void> | undefined;
+
+type AuthLoginState = {
+  controller: AbortController;
+  providerId: string;
+  cancelled: boolean;
+};
+
+type PendingPrompt = {
+  loginId: string;
+  resolve: (value: string) => void;
+  reject: (error: Error) => void;
+};
+
+let authRuntime: any;
+let promptSequence = 0;
+const activeLogins = new Map<string, AuthLoginState>();
+const pendingPrompts = new Map<string, PendingPrompt>();
 
 function sanitize(value: unknown, seen = new WeakSet<object>()): unknown {
   if (value === null || value === undefined) return value;
@@ -121,7 +143,7 @@ async function createSession(command: Command) {
   ]);
 
   const modelRuntime = await ModelRuntime.create({
-    authPath: join(command.agentDir, "auth.json"),
+    authPath: command.authPath ?? join(command.agentDir, "auth.json"),
     modelsPath: null,
     refreshOnCreate: false,
   });
@@ -193,13 +215,156 @@ async function startPrompt(command: Command) {
 }
 
 async function disposeSession() {
+  abortAuthLogins("Host is shutting down");
   unsubscribe?.();
   unsubscribe = undefined;
   if (session) {
     session.dispose();
     session = undefined;
   }
+  if (authRuntime) {
+    await authRuntime.settleCredentialWrites().catch(() => undefined);
+  }
   return { disposed: true };
+}
+
+async function getAuthRuntime(command: Command) {
+  if (authRuntime) return authRuntime;
+  if (!command.authPath) throw new Error("auth command requires authPath");
+  authRuntime = await ModelRuntime.create({
+    authPath: command.authPath,
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
+  return authRuntime;
+}
+
+async function listAuthProviders(command: Command) {
+  const runtime = await getAuthRuntime(command);
+  const credentials = await runtime.listCredentials();
+  const credentialTypes = new Map(credentials.map((info: any) => [info.providerId, info.type]));
+  const providers = [];
+  for (const provider of runtime.getProviders()) {
+    if (!provider.auth?.apiKey?.login) continue;
+    providers.push({
+      id: provider.id,
+      name: provider.name,
+      credentialType: credentialTypes.get(provider.id),
+    });
+  }
+  providers.sort((a, b) => a.name.localeCompare(b.name));
+  return { providers };
+}
+
+function requestAuthPrompt(loginId: string, providerId: string, prompt: any): Promise<string> {
+  return new Promise((resolve, reject) => {
+    promptSequence += 1;
+    const promptId = `${loginId}-p${promptSequence}`;
+    pendingPrompts.set(promptId, { loginId, resolve, reject });
+    send({
+      type: "auth_prompt",
+      loginId,
+      promptId,
+      providerId,
+      prompt: {
+        type: prompt.type,
+        message: prompt.message,
+        placeholder: prompt.placeholder,
+        options: prompt.options,
+      },
+    });
+  });
+}
+
+async function startAuthLogin(command: Command) {
+  const runtime = await getAuthRuntime(command);
+  const providerId = command.providerId;
+  const loginId = command.loginId;
+  if (!providerId) throw new Error("auth_login requires providerId");
+  if (!loginId) throw new Error("auth_login requires loginId");
+  const provider = runtime.getProvider(providerId);
+  if (!provider) throw new Error(`Unknown provider: ${providerId}`);
+  if (!provider.auth?.apiKey?.login) {
+    throw new Error(`Provider does not support API key login: ${providerId}`);
+  }
+  if (activeLogins.has(loginId)) throw new Error(`Login already active: ${loginId}`);
+
+  const controller = new AbortController();
+  const state: AuthLoginState = { controller, providerId, cancelled: false };
+  activeLogins.set(loginId, state);
+
+  const interaction = {
+    signal: controller.signal,
+    prompt: (prompt: unknown) => requestAuthPrompt(loginId, providerId, prompt),
+    notify: (event: unknown) => {
+      hostEvent("auth_login_notice", { loginId, providerId, notice: event });
+    },
+  };
+
+  void (async () => {
+    try {
+      await runtime.login(providerId, "api_key", interaction);
+      hostEvent("auth_login_result", {
+        loginId,
+        providerId,
+        success: true,
+        cancelled: state.cancelled,
+      });
+    } catch (error) {
+      hostEvent("auth_login_result", {
+        loginId,
+        providerId,
+        success: false,
+        cancelled: state.cancelled,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      activeLogins.delete(loginId);
+    }
+  })();
+
+  return { started: true, loginId, providerId };
+}
+
+function answerAuthPrompt(command: Command) {
+  if (!command.promptId) throw new Error("auth_prompt_answer requires promptId");
+  const pending = pendingPrompts.get(command.promptId);
+  if (!pending) throw new Error(`Unknown or already answered prompt: ${command.promptId}`);
+  pendingPrompts.delete(command.promptId);
+  pending.resolve(command.value ?? "");
+  return { answered: true };
+}
+
+function cancelAuthLogin(command: Command) {
+  if (!command.loginId) throw new Error("auth_cancel_login requires loginId");
+  const state = activeLogins.get(command.loginId);
+  if (!state) return { cancelled: false };
+  state.cancelled = true;
+  state.controller.abort();
+  for (const [promptId, pending] of pendingPrompts) {
+    if (pending.loginId !== command.loginId) continue;
+    pendingPrompts.delete(promptId);
+    pending.reject(new Error("Login cancelled"));
+  }
+  return { cancelled: true };
+}
+
+function abortAuthLogins(reason: string) {
+  for (const state of activeLogins.values()) {
+    state.cancelled = true;
+    state.controller.abort();
+  }
+  for (const [promptId, pending] of pendingPrompts) {
+    pendingPrompts.delete(promptId);
+    pending.reject(new Error(reason));
+  }
+}
+
+async function logoutAuthProvider(command: Command) {
+  const runtime = await getAuthRuntime(command);
+  if (!command.providerId) throw new Error("auth_logout requires providerId");
+  await runtime.logout(command.providerId);
+  return { loggedOut: true };
 }
 
 async function handleCommand(command: Command) {
@@ -221,6 +386,21 @@ async function handleCommand(command: Command) {
       if (!session) throw new Error("Session does not exist");
       await session.abort();
       respond(command.id, true, { aborted: true });
+      return;
+    case "auth_providers":
+      respond(command.id, true, await listAuthProviders(command));
+      return;
+    case "auth_login":
+      respond(command.id, true, await startAuthLogin(command));
+      return;
+    case "auth_prompt_answer":
+      respond(command.id, true, answerAuthPrompt(command));
+      return;
+    case "auth_cancel_login":
+      respond(command.id, true, cancelAuthLogin(command));
+      return;
+    case "auth_logout":
+      respond(command.id, true, await logoutAuthProvider(command));
       return;
     case "dispose":
       respond(command.id, true, await disposeSession());

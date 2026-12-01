@@ -15,14 +15,18 @@ import (
 )
 
 type wireMessage struct {
-	Type    string          `json:"type"`
-	ID      string          `json:"id"`
-	Success *bool           `json:"success"`
-	Data    json.RawMessage `json:"data,omitempty"`
-	Error   string          `json:"error,omitempty"`
-	Name    string          `json:"name,omitempty"`
-	Event   map[string]any  `json:"event,omitempty"`
-	Raw     string          `json:"-"`
+	Type       string          `json:"type"`
+	ID         string          `json:"id"`
+	Success    *bool           `json:"success"`
+	Data       json.RawMessage `json:"data,omitempty"`
+	Error      string          `json:"error,omitempty"`
+	Name       string          `json:"name,omitempty"`
+	Event      map[string]any  `json:"event,omitempty"`
+	LoginID    string          `json:"loginId,omitempty"`
+	PromptID   string          `json:"promptId,omitempty"`
+	ProviderID string          `json:"providerId,omitempty"`
+	Prompt     json.RawMessage `json:"prompt,omitempty"`
+	Raw        string          `json:"-"`
 }
 
 type hostProcess struct {
@@ -52,6 +56,7 @@ func startHostProcess(program, projectPath, stderrPath string, onMessage func(wi
 	cmd := exec.Command(program)
 	cmd.Dir = projectPath
 	cmd.Stderr = stderrFile
+	hideHostWindow(cmd)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

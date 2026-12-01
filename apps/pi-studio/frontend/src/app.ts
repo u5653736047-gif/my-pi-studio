@@ -1,4 +1,4 @@
-import { onSessionChanged, studioApi } from "./api/studio";
+import { onAuthLoginResult, onAuthPrompt, onSessionChanged, studioApi } from "./api/studio";
 import {
   createSessionDialog,
   type CreateSessionFormInput,
@@ -9,7 +9,9 @@ import {
 } from "./components/navigation-rail/navigation-rail";
 import { createPromptComposer } from "./components/prompt-composer/prompt-composer";
 import { createSessionList } from "./components/session-list/session-list";
+import { createSettingsDialog } from "./components/settings-dialog/settings-dialog";
 import { errorText } from "./lib/errors";
+import type { AuthProvider } from "./models/auth";
 import { isActive, SessionStore } from "./state/sessions";
 
 export async function startApp(root: HTMLElement): Promise<void> {
@@ -20,6 +22,20 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onPickProject: () => studioApi.pickProject(),
     onSubmit(input) {
       void createSession(input);
+    },
+  });
+  const settingsDialog = createSettingsDialog({
+    onConfigure(providerId) {
+      void startAuthLogin(providerId);
+    },
+    onPromptSubmit(promptId, value) {
+      void answerAuthPrompt(promptId, value);
+    },
+    onCancelLogin() {
+      void cancelAuthLogin();
+    },
+    onRemove(providerId) {
+      void removeAuthCredential(providerId);
     },
   });
   const composer = createPromptComposer({
@@ -46,6 +62,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       void pickWorkspace();
     },
     onCreateSession: () => dialog.open(),
+    onOpenSettings: openSettings,
   });
   navigationRail.setSessionsExpanded(!sessionList.isCollapsed());
 
@@ -55,9 +72,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
   workspace.className = "workspace";
   workspace.append(composer.element);
   shell.append(navigationRail.element, sessionList.element, workspace);
-  root.append(shell, dialog.element);
+  root.append(shell, dialog.element, settingsDialog.element);
 
   document.addEventListener("keydown", handleShortcut);
+
+  let activeLogin: { loginId: string; providerId: string } | null = null;
+  let providerCache: AuthProvider[] = [];
 
   let renderQueued = false;
 
@@ -83,6 +103,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   function handleShortcut(event: KeyboardEvent): void {
     if (!(event.ctrlKey || event.metaKey)) {
+      if (event.key === "Escape" && settingsDialog.isOpen) {
+        settingsDialog.close();
+        return;
+      }
       if (event.key === "Escape" && dialog.isOpen) dialog.close();
       return;
     }
@@ -160,9 +184,84 @@ export async function startApp(root: HTMLElement): Promise<void> {
     await studioApi.closeSession(sessionId);
   }
 
+  function openSettings(): void {
+    settingsDialog.open();
+    settingsDialog.showLoading();
+    void refreshAuthProviders();
+  }
+
+  async function refreshAuthProviders(): Promise<void> {
+    try {
+      const providers = await studioApi.listAuthProviders();
+      providerCache = providers;
+      settingsDialog.showProviders(providers);
+    } catch (cause) {
+      settingsDialog.showListError(errorText(cause));
+    }
+  }
+
+  async function startAuthLogin(providerId: string): Promise<void> {
+    if (activeLogin) return;
+    const provider = providerCache.find((item) => item.id === providerId);
+    const loginId = crypto.randomUUID();
+    activeLogin = { loginId, providerId };
+    settingsDialog.showLoginWaiting(provider?.name ?? providerId);
+    try {
+      await studioApi.startAuthLogin(providerId, loginId);
+    } catch (cause) {
+      activeLogin = null;
+      settingsDialog.showLoginError(errorText(cause));
+    }
+  }
+
+  async function answerAuthPrompt(promptId: string, value: string): Promise<void> {
+    try {
+      await studioApi.answerAuthPrompt(promptId, value);
+    } catch (cause) {
+      settingsDialog.showLoginError(errorText(cause));
+    }
+  }
+
+  async function cancelAuthLogin(): Promise<void> {
+    if (!activeLogin) return;
+    const loginId = activeLogin.loginId;
+    activeLogin = null;
+    try {
+      await studioApi.cancelAuthLogin(loginId);
+    } catch (cause) {
+      console.warn("取消登录失败", cause);
+    }
+  }
+
+  async function removeAuthCredential(providerId: string): Promise<void> {
+    const provider = providerCache.find((item) => item.id === providerId);
+    if (!window.confirm(`移除 ${provider?.name ?? providerId} 的 API key 吗？`)) return;
+    try {
+      await studioApi.removeAuthCredential(providerId);
+      await refreshAuthProviders();
+    } catch (cause) {
+      settingsDialog.showListError(errorText(cause));
+    }
+  }
+
   try {
     store.subscribe(scheduleRender);
     onSessionChanged((info) => store.upsert(info));
+    onAuthPrompt((prompt) => {
+      if (!activeLogin || prompt.loginId !== activeLogin.loginId) return;
+      settingsDialog.showPrompt(prompt);
+    });
+    onAuthLoginResult((result) => {
+      if (!activeLogin || result.loginId !== activeLogin.loginId) return;
+      activeLogin = null;
+      if (result.cancelled) return;
+      if (result.success) {
+        settingsDialog.exitLogin();
+        void refreshAuthProviders();
+        return;
+      }
+      settingsDialog.showLoginError(result.error || "配置失败");
+    });
     const existingSessions = await studioApi.listSessions();
     store.replaceAll(existingSessions);
     store.select(store.list()[0]?.id ?? null);

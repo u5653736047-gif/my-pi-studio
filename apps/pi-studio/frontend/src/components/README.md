@@ -10,7 +10,8 @@ components/
 ├── create-session-dialog/  # 新建会话对话框组件
 ├── navigation-rail/  # 常驻图标导航栏组件
 ├── prompt-composer/  # 底部输入区组件
-└── session-list/  # 可折叠会话面板组件
+├── session-list/  # 可折叠会话面板组件
+└── settings-dialog/  # 设置对话框组件
 ```
 
 ## 子目录
@@ -19,3 +20,4 @@ components/
 - [`navigation-rail/`](navigation-rail/README.md)：常驻图标导航栏组件。
 - [`prompt-composer/`](prompt-composer/README.md)：底部输入区组件。
 - [`session-list/`](session-list/README.md)：可折叠会话面板组件。
+- [`settings-dialog/`](settings-dialog/README.md)：设置对话框组件。

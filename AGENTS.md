@@ -42,9 +42,21 @@
 - 不要手工修改 `apps/pi-studio/frontend/src/generated/mygo.ts`。
 - `apps/pi-studio/frontend/src/components/navigation-rail` 保存常驻图标导航栏。
 - `apps/pi-studio/frontend/src/components/session-list` 保存可折叠会话面板。
+- `apps/pi-studio/frontend/src/components/settings-dialog` 保存设置对话框。
 - 当前页面使用常驻图标导航栏、可折叠会话面板和底部输入区。
 - 常驻图标导航栏提供工作区选择按钮。
 - 工作区选择按钮使用系统目录选择器，并把所选目录填入新建会话对话框。
+- 常驻图标导航栏底部提供设置按钮。
+- 设置按钮打开设置对话框。
+- 设置对话框列出支持 API key 登录的 Pi 内置模型适配器。
+- 设置对话框可以配置、重新配置和移除模型服务的 API key。
+- API key 配置使用 `ModelRuntime.login` 执行各模型适配器自己的登录流程。
+- 登录流程的提问通过 stdio 转发到设置对话框。
+- 凭证保存在用户数据目录的 `auth.json` 中。
+- 所有会话和设置辅助进程共享同一个 `auth.json`。
+- Go 后端按需启动一个专用的设置辅助进程处理凭证操作。
+- SDK 辅助进程是控制台程序。
+- Go 后端使用 `CREATE_NO_WINDOW` 标志启动辅助进程，避免弹出控制台窗口。
 - 当前页面不显示 Pi 的运行过程。
 - 当前页面使用对话框创建会话。
 - 当前页面可以搜索会话。

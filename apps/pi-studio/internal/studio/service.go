@@ -23,8 +23,14 @@ type Service struct {
 	events   map[string][]SessionEvent
 	sequence int64
 
-	OnSessionInfo  func(SessionInfo)
-	OnSessionEvent func(SessionEvent)
+	settingsMu     sync.Mutex
+	settingsHost   *hostProcess
+	settingsLogins map[string]string
+
+	OnSessionInfo     func(SessionInfo)
+	OnSessionEvent    func(SessionEvent)
+	OnAuthPrompt      func(AuthPromptRequest)
+	OnAuthLoginResult func(AuthLoginResult)
 }
 
 type sessionState struct {
@@ -34,8 +40,9 @@ type sessionState struct {
 
 func NewService() *Service {
 	return &Service{
-		sessions: map[string]*sessionState{},
-		events:   map[string][]SessionEvent{},
+		sessions:       map[string]*sessionState{},
+		events:         map[string][]SessionEvent{},
+		settingsLogins: map[string]string{},
 	}
 }
 
@@ -152,6 +159,7 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 		"type":            "create",
 		"cwd":             projectPath,
 		"agentDir":        agentDir,
+		"authPath":        filepath.Join(userData, "auth.json"),
 		"scriptedText":    "Pi Studio 框架运行成功。",
 		"tokensPerSecond": 80,
 	})
@@ -294,6 +302,273 @@ func (s *Service) CloseSession(sessionID string) error {
 func (s *Service) ShutdownAll() {
 	for _, info := range s.ListSessions() {
 		_ = s.CloseSession(info.ID)
+	}
+	s.settingsMu.Lock()
+	host := s.settingsHost
+	s.settingsMu.Unlock()
+	if host != nil {
+		if err := host.shutdown(5 * time.Second); err != nil {
+			host.kill()
+		}
+	}
+}
+
+func (s *Service) ListAuthProviders() ([]AuthProviderInfo, error) {
+	host, authPath, err := s.settingsHostWithAuthPath()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":       fmt.Sprintf("auth-providers-%d", time.Now().UnixNano()),
+		"type":     "auth_providers",
+		"authPath": authPath,
+	})
+	cancel()
+	if err != nil {
+		return nil, err
+	}
+	if response.Success == nil || !*response.Success {
+		return nil, errors.New(response.Error)
+	}
+	var data struct {
+		Providers []AuthProviderInfo `json:"providers"`
+	}
+	if err := json.Unmarshal(response.Data, &data); err != nil {
+		return nil, err
+	}
+	return data.Providers, nil
+}
+
+func (s *Service) StartAuthLogin(providerID, loginID string) (AuthLoginStart, error) {
+	providerID = strings.TrimSpace(providerID)
+	loginID = strings.TrimSpace(loginID)
+	if providerID == "" {
+		return AuthLoginStart{}, errors.New("模型服务不能为空")
+	}
+	if loginID == "" {
+		return AuthLoginStart{}, errors.New("登录标识不能为空")
+	}
+	host, authPath, err := s.settingsHostWithAuthPath()
+	if err != nil {
+		return AuthLoginStart{}, err
+	}
+	s.settingsMu.Lock()
+	s.settingsLogins[loginID] = providerID
+	s.settingsMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":         fmt.Sprintf("auth-login-%d", time.Now().UnixNano()),
+		"type":       "auth_login",
+		"authPath":   authPath,
+		"providerId": providerID,
+		"loginId":    loginID,
+	})
+	cancel()
+	if err != nil {
+		s.forgetAuthLogin(loginID)
+		return AuthLoginStart{}, err
+	}
+	if response.Success == nil || !*response.Success {
+		s.forgetAuthLogin(loginID)
+		return AuthLoginStart{}, errors.New(response.Error)
+	}
+	return AuthLoginStart{LoginID: loginID, ProviderID: providerID}, nil
+}
+
+func (s *Service) forgetAuthLogin(loginID string) {
+	s.settingsMu.Lock()
+	delete(s.settingsLogins, loginID)
+	s.settingsMu.Unlock()
+}
+
+func (s *Service) AnswerAuthPrompt(promptID, value string) error {
+	promptID = strings.TrimSpace(promptID)
+	if promptID == "" {
+		return errors.New("提问标识不能为空")
+	}
+	host, _, err := s.settingsHostWithAuthPath()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":       fmt.Sprintf("auth-answer-%d", time.Now().UnixNano()),
+		"type":     "auth_prompt_answer",
+		"promptId": promptID,
+		"value":    value,
+	})
+	cancel()
+	if err != nil {
+		return err
+	}
+	if response.Success == nil || !*response.Success {
+		return errors.New(response.Error)
+	}
+	return nil
+}
+
+func (s *Service) CancelAuthLogin(loginID string) error {
+	loginID = strings.TrimSpace(loginID)
+	if loginID == "" {
+		return errors.New("登录标识不能为空")
+	}
+	host, _, err := s.settingsHostWithAuthPath()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":      fmt.Sprintf("auth-cancel-%d", time.Now().UnixNano()),
+		"type":    "auth_cancel_login",
+		"loginId": loginID,
+	})
+	cancel()
+	if err != nil {
+		return err
+	}
+	if response.Success == nil || !*response.Success {
+		return errors.New(response.Error)
+	}
+	return nil
+}
+
+func (s *Service) RemoveAuthCredential(providerID string) error {
+	providerID = strings.TrimSpace(providerID)
+	if providerID == "" {
+		return errors.New("模型服务不能为空")
+	}
+	host, authPath, err := s.settingsHostWithAuthPath()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":         fmt.Sprintf("auth-logout-%d", time.Now().UnixNano()),
+		"type":       "auth_logout",
+		"authPath":   authPath,
+		"providerId": providerID,
+	})
+	cancel()
+	if err != nil {
+		return err
+	}
+	if response.Success == nil || !*response.Success {
+		return errors.New(response.Error)
+	}
+	return nil
+}
+
+func (s *Service) authPath() (string, error) {
+	userData, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(userData, "auth.json"), nil
+}
+
+func (s *Service) settingsHostWithAuthPath() (*hostProcess, string, error) {
+	host, err := s.ensureSettingsHost()
+	if err != nil {
+		return nil, "", err
+	}
+	authPath, err := s.authPath()
+	if err != nil {
+		return nil, "", err
+	}
+	return host, authPath, nil
+}
+
+func (s *Service) ensureSettingsHost() (*hostProcess, error) {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	if s.settingsHost != nil {
+		return s.settingsHost, nil
+	}
+	program, err := hostExecutable()
+	if err != nil {
+		return nil, err
+	}
+	userData, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(userData, 0o755); err != nil {
+		return nil, err
+	}
+	logsDir, err := mygo.App.Path(mygo.PathLogs)
+	if err != nil {
+		return nil, err
+	}
+	stderrPath := filepath.Join(logsDir, "sdk-host-settings.log")
+	host, err := startHostProcess(program, userData, stderrPath,
+		func(message wireMessage) { s.handleSettingsHostMessage(message) },
+		func(err error) { s.handleSettingsHostExit(err) },
+	)
+	if err != nil {
+		return nil, err
+	}
+	s.settingsHost = host
+	return host, nil
+}
+
+func (s *Service) handleSettingsHostMessage(message wireMessage) {
+	switch message.Type {
+	case "auth_prompt":
+		request := AuthPromptRequest{
+			LoginID:    message.LoginID,
+			PromptID:   message.PromptID,
+			ProviderID: message.ProviderID,
+		}
+		var prompt struct {
+			Type        string             `json:"type"`
+			Message     string             `json:"message"`
+			Placeholder string             `json:"placeholder,omitempty"`
+			Options     []AuthPromptOption `json:"options,omitempty"`
+		}
+		if err := json.Unmarshal(message.Prompt, &prompt); err == nil {
+			request.Type = prompt.Type
+			request.Message = prompt.Message
+			request.Placeholder = prompt.Placeholder
+			request.Options = prompt.Options
+		}
+		if s.OnAuthPrompt != nil {
+			s.OnAuthPrompt(request)
+		}
+	case "host_event":
+		if message.Name != "auth_login_result" {
+			return
+		}
+		var result AuthLoginResult
+		if err := json.Unmarshal(message.Data, &result); err != nil {
+			return
+		}
+		s.forgetAuthLogin(result.LoginID)
+		if s.OnAuthLoginResult != nil {
+			s.OnAuthLoginResult(result)
+		}
+	}
+}
+
+func (s *Service) handleSettingsHostExit(err error) {
+	s.settingsMu.Lock()
+	s.settingsHost = nil
+	logins := s.settingsLogins
+	s.settingsLogins = map[string]string{}
+	s.settingsMu.Unlock()
+	message := "设置辅助进程退出"
+	if err != nil {
+		message += ": " + err.Error()
+	}
+	for loginID, providerID := range logins {
+		if s.OnAuthLoginResult != nil {
+			s.OnAuthLoginResult(AuthLoginResult{
+				LoginID:    loginID,
+				ProviderID: providerID,
+				Success:    false,
+				Error:      message,
+			})
+		}
 	}
 }
 

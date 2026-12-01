@@ -7,8 +7,11 @@
 ```text
 studio/
 ├── README.md  # 当前目录说明
+├── auth_test.go  # 凭证服务测试
 ├── host.go  # 启动并控制一个 SDK 辅助进程
-├── service.go  # 管理会话并向 MyGo 提供服务
+├── host_other.go  # 非 Windows 平台的进程窗口配置
+├── host_windows.go  # Windows 平台的进程窗口隐藏配置
+├── service.go  # 管理会话和凭证并向 MyGo 提供服务
 ├── service_test.go  # 会话服务测试
-└── types.go  # 会话和会话事件类型
+└── types.go  # 会话、会话事件和凭证类型
 ```

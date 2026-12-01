@@ -35,6 +35,14 @@
   margin-top: 22px;
 }
 
+.navigation-rail-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding-bottom: 2px;
+}
+
 .navigation-rail-button {
   display: grid;
   width: 40px;

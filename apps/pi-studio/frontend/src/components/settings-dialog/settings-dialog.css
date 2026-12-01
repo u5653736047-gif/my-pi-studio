@@ -1,0 +1,156 @@
+.settings-dialog-card {
+  width: min(620px, calc(100vw - 48px));
+}
+
+.settings-dialog-desc {
+  margin: 0 0 14px;
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.settings-dialog-filter {
+  margin-bottom: 12px;
+}
+
+.settings-dialog-message {
+  padding: 18px 4px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.settings-dialog-message.hidden {
+  display: none;
+}
+
+.settings-dialog-error {
+  margin-bottom: 12px;
+  padding: 10px 11px;
+  border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
+  border-radius: 9px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.settings-dialog-error.hidden {
+  display: none;
+}
+
+.settings-dialog-providers {
+  display: grid;
+  gap: 2px;
+  max-height: min(380px, calc(100vh - 380px));
+  min-height: 120px;
+  overflow-y: auto;
+}
+
+.settings-dialog-provider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+}
+
+.settings-dialog-provider:hover {
+  background: var(--surface-muted);
+}
+
+.settings-dialog-provider-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.settings-dialog-provider-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 640;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-dialog-provider-status {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.settings-dialog-provider:hover .settings-dialog-provider-status {
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+}
+
+.settings-dialog-provider-status.configured {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
+}
+
+.settings-dialog-provider-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.settings-dialog-provider-actions .button {
+  min-height: 27px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.settings-dialog-login-title {
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 680;
+}
+
+.settings-dialog-prompt {
+  margin-bottom: 4px;
+}
+
+.settings-dialog-prompt.hidden {
+  display: none;
+}
+
+.settings-dialog-prompt select {
+  width: 100%;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  outline: 0;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.settings-dialog-prompt select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 11%, transparent);
+}
+
+.settings-dialog-login-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 18px;
+}
+
+.settings-dialog-login.hidden,
+.settings-dialog-list.hidden {
+  display: none;
+}
+
+.settings-dialog-prompt input.hidden,
+.settings-dialog-prompt select.hidden,
+.settings-dialog-login-footer .button.hidden {
+  display: none;
+}

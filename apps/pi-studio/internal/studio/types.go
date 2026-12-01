@@ -35,3 +35,38 @@ type SessionEvent struct {
 	Data      any    `json:"data,omitempty"`
 	Time      string `json:"time"`
 }
+
+type AuthProviderInfo struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	CredentialType string `json:"credentialType,omitempty"`
+}
+
+type AuthLoginStart struct {
+	LoginID    string `json:"loginId"`
+	ProviderID string `json:"providerId"`
+}
+
+type AuthPromptOption struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+type AuthPromptRequest struct {
+	LoginID     string             `json:"loginId"`
+	PromptID    string             `json:"promptId"`
+	ProviderID  string             `json:"providerId"`
+	Type        string             `json:"type"`
+	Message     string             `json:"message"`
+	Placeholder string             `json:"placeholder,omitempty"`
+	Options     []AuthPromptOption `json:"options,omitempty"`
+}
+
+type AuthLoginResult struct {
+	LoginID    string `json:"loginId"`
+	ProviderID string `json:"providerId"`
+	Success    bool   `json:"success"`
+	Cancelled  bool   `json:"cancelled,omitempty"`
+	Error      string `json:"error,omitempty"`
+}

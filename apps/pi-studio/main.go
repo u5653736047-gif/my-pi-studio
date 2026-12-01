@@ -10,6 +10,8 @@ import (
 
 var SessionChanged = mygo.NewEvent[studio.SessionInfo]("session:changed")
 var SessionOutput = mygo.NewEvent[studio.SessionEvent]("session:event")
+var AuthPrompt = mygo.NewEvent[studio.AuthPromptRequest]("auth:prompt")
+var AuthLoginResult = mygo.NewEvent[studio.AuthLoginResult]("auth:loginResult")
 
 func main() {
 	service := studio.NewService()
@@ -21,6 +23,16 @@ func main() {
 	service.OnSessionEvent = func(event studio.SessionEvent) {
 		if err := SessionOutput.Broadcast(event); err != nil {
 			log.Printf("send session event: %v", err)
+		}
+	}
+	service.OnAuthPrompt = func(request studio.AuthPromptRequest) {
+		if err := AuthPrompt.Broadcast(request); err != nil {
+			log.Printf("send auth prompt: %v", err)
+		}
+	}
+	service.OnAuthLoginResult = func(result studio.AuthLoginResult) {
+		if err := AuthLoginResult.Broadcast(result); err != nil {
+			log.Printf("send auth login result: %v", err)
 		}
 	}
 

@@ -4,6 +4,41 @@ import { bind, event } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AuthLoginResult {
+  loginId: string;
+  providerId: string;
+  success: boolean;
+  cancelled?: boolean;
+  error?: string;
+}
+
+export interface AuthLoginStart {
+  loginId: string;
+  providerId: string;
+}
+
+export interface AuthPromptOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface AuthPromptRequest {
+  loginId: string;
+  promptId: string;
+  providerId: string;
+  type: string;
+  message: string;
+  placeholder?: string;
+  options?: AuthPromptOption[];
+}
+
+export interface AuthProviderInfo {
+  id: string;
+  name: string;
+  credentialType?: string;
+}
+
 export interface CreateSessionInput {
   name: string;
   projectPath: string;
@@ -34,14 +69,19 @@ export interface SessionInfo {
 // ---- Services ----
 
 export const Studio = {
+  answerAuthPrompt: bind<[string, string], void>("Studio.AnswerAuthPrompt", (promptID: string, value: string) => [promptID, value]),
+  cancelAuthLogin: bind<[string], void>("Studio.CancelAuthLogin", (loginID: string) => [loginID]),
   closeSession: bind<[string], void>("Studio.CloseSession", (sessionID: string) => [sessionID]),
   createSession: bind<[CreateSessionInput], SessionInfo>("Studio.CreateSession", (input: CreateSessionInput) => [input]),
+  listAuthProviders: bind<[], AuthProviderInfo[]>("Studio.ListAuthProviders", () => []),
   listSessions: bind<[], SessionInfo[]>("Studio.ListSessions", () => []),
   pickProject: bind<[], string>("Studio.PickProject", () => []),
   projectSessions: bind<[string], SessionInfo[]>("Studio.ProjectSessions", (projectPath: string) => [projectPath]),
+  removeAuthCredential: bind<[string], void>("Studio.RemoveAuthCredential", (providerID: string) => [providerID]),
   sendPrompt: bind<[string, string], void>("Studio.SendPrompt", (sessionID: string, message: string) => [sessionID, message]),
   sessionEvents: bind<[string], SessionEvent[]>("Studio.SessionEvents", (sessionID: string) => [sessionID]),
   shutdownAll: bind<[], void>("Studio.ShutdownAll", () => []),
+  startAuthLogin: bind<[string, string], AuthLoginStart>("Studio.StartAuthLogin", (providerID: string, loginID: string) => [providerID, loginID]),
   stopSession: bind<[string], void>("Studio.StopSession", (sessionID: string) => [sessionID]),
 } as const;
 
@@ -51,4 +91,6 @@ export const Studio = {
 export const events = {
   sessionChanged: event<SessionInfo>("session:changed"),
   sessionEvent: event<SessionEvent>("session:event"),
+  authPrompt: event<AuthPromptRequest>("auth:prompt"),
+  authLoginResult: event<AuthLoginResult>("auth:loginResult"),
 } as const;
