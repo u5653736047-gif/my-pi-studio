@@ -8,6 +8,7 @@ export type PromptComposerState = {
   canStop: boolean;
   canClose: boolean;
   error: string;
+  placement: "center" | "bottom";
 };
 
 export type PromptComposerCallbacks = {
@@ -97,6 +98,7 @@ export function createPromptComposer(callbacks: PromptComposerCallbacks): Prompt
 
   function render(state: PromptComposerState): void {
     externalError = state.error;
+    element.classList.toggle("composer-centered", state.placement === "center");
     input.disabled = !state.canSend;
     sendButton.disabled = !state.canSend;
     stopButton.disabled = !state.canStop;

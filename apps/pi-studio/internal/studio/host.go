@@ -34,21 +34,22 @@ type hostProcess struct {
 	stdin      io.WriteCloser
 	stderrFile *os.File
 
-	mu        sync.Mutex
-	pending   map[string]chan wireMessage
-	exitErr   error
-	exited    bool
-	writeMu   sync.Mutex
-	done      chan struct{}
-	onMessage func(wireMessage)
-	onExit    func(error)
+	mu         sync.Mutex
+	pending    map[string]chan wireMessage
+	exitErr    error
+	exited     bool
+	writeMu    sync.Mutex
+	shutdownMu sync.Mutex
+	done       chan struct{}
+	onMessage  func(wireMessage)
+	onExit     func(*hostProcess, error)
 }
 
-func startHostProcess(program, projectPath, stderrPath string, onMessage func(wireMessage), onExit func(error)) (*hostProcess, error) {
+func startHostProcess(program, projectPath, stderrPath string, onMessage func(wireMessage), onExit func(*hostProcess, error)) (*hostProcess, error) {
 	if err := os.MkdirAll(filepath.Dir(stderrPath), 0o755); err != nil {
 		return nil, err
 	}
-	stderrFile, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	stderrFile, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +127,7 @@ func (hp *hostProcess) wait() {
 	close(hp.done)
 	_ = hp.stderrFile.Close()
 	if hp.onExit != nil {
-		hp.onExit(err)
+		hp.onExit(hp, err)
 	}
 }
 
@@ -189,6 +190,9 @@ func (hp *hostProcess) removePending(id string) {
 }
 
 func (hp *hostProcess) shutdown(timeout time.Duration) error {
+	hp.shutdownMu.Lock()
+	defer hp.shutdownMu.Unlock()
+
 	select {
 	case <-hp.done:
 		return nil

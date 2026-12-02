@@ -16,15 +16,16 @@ type CreateSessionInput struct {
 }
 
 type SessionInfo struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	ProjectPath string `json:"projectPath"`
-	State       string `json:"state"`
-	Model       string `json:"model"`
-	Runtime     string `json:"runtime"`
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
-	LastError   string `json:"lastError,omitempty"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	ProjectPath     string `json:"projectPath"`
+	State           string `json:"state"`
+	HasUserMessages bool   `json:"hasUserMessages,omitempty"`
+	Model           string `json:"model"`
+	Runtime         string `json:"runtime"`
+	CreatedAt       string `json:"createdAt"`
+	UpdatedAt       string `json:"updatedAt"`
+	LastError       string `json:"lastError,omitempty"`
 }
 
 type SessionEvent struct {
