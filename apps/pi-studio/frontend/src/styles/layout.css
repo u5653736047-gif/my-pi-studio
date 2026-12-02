@@ -19,6 +19,10 @@
     var(--bg);
 }
 
+.workspace.workspace-empty {
+  justify-content: center;
+}
+
 @media (max-width: 1040px) {
   .app-shell {
     min-width: 820px;

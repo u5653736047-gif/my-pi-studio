@@ -72,7 +72,11 @@ func (s *Service) restoreSessions() {
 	})
 	for _, item := range restored {
 		changed, interrupted := normalizeRestoredSession(&item.info)
-		state := &sessionState{info: item.info}
+		state := &sessionState{
+			info:     item.info,
+			agentDir: filepath.Join(s.userData, "sessions", item.id, "agent"),
+			authPath: filepath.Join(s.userData, "auth.json"),
+		}
 		if changed {
 			if err := s.writeSessionInfoLocked(state); err != nil {
 				log.Printf("write session info: %v", err)

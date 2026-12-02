@@ -94,12 +94,15 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   function render(): void {
     const selected = store.selected;
+    const isEmptySession = !selected || !selected.hasUserMessages;
+    workspace.classList.toggle("workspace-empty", isEmptySession);
     sessionList.render(store.list(), store.selectedId);
     conversationView.render({
       session: selected,
       entries: selected ? conversationStore.entries(selected.id) : [],
     });
     composer.render({
+      placement: isEmptySession ? "center" : "bottom",
       canSend: selected?.state === "running",
       canStop: selected?.state === "busy",
       canClose: Boolean(selected && isActive(selected.state)),

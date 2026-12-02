@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,10 +18,19 @@ func TestServicePromptFlow(t *testing.T) {
 	if info.Name != "" {
 		t.Fatalf("name after create: %q", info.Name)
 	}
+	if info.HasUserMessages {
+		t.Fatal("new session has user messages")
+	}
+	if currentSessionHasHost(service, info.ID) {
+		t.Fatal("create session started an SDK host")
+	}
 
 	promptText := "请测试当前目录。"
 	if err := service.SendPrompt(info.ID, promptText); err != nil {
 		t.Fatal(err)
+	}
+	if !currentSessionHasUserMessages(service, info.ID) {
+		t.Fatal("session does not have user messages after prompt")
 	}
 	waitFor(t, 10*time.Second, func() bool {
 		return promptDone(service, info.ID)
@@ -29,13 +39,52 @@ func TestServicePromptFlow(t *testing.T) {
 		return currentSessionName(service, info.ID) == promptText
 	})
 	waitFor(t, 5*time.Second, func() bool {
-		return currentSessionState(service, info.ID) == SessionRunning
+		return currentSessionState(service, info.ID) == SessionRunning && !currentSessionHasHost(service, info.ID)
 	})
 	if hasInvalidWireUpdate(service, info.ID) {
 		t.Fatal("message_update contains cumulative data")
 	}
 	if !hasStreamingWireEvents(service, info.ID) {
 		t.Fatal("message_update does not contain streaming deltas and tool metadata")
+	}
+	if err := service.CloseSession(info.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestServiceRestartsHostForEachPrompt(t *testing.T) {
+	service, tempDir := newTestService(t)
+	projectPath := makeProject(t, tempDir, "连续 对话")
+	info := createTestSession(t, service, projectPath)
+
+	firstPrompt := "第一轮测试消息。"
+	if err := service.SendPrompt(info.ID, firstPrompt); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return promptDoneCount(service, info.ID) == 1 && !currentSessionHasHost(service, info.ID)
+	})
+	sessionFile := currentSessionFile(service, info.ID)
+	if sessionFile == "" {
+		t.Fatal("session file is empty after first prompt")
+	}
+
+	secondPrompt := "第二轮测试消息。"
+	if err := service.SendPrompt(info.ID, secondPrompt); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return promptDoneCount(service, info.ID) == 2 && hostExitCount(service, info.ID) == 2 && !currentSessionHasHost(service, info.ID)
+	})
+	if currentSessionFile(service, info.ID) != sessionFile {
+		t.Fatal("second prompt did not reopen the first session file")
+	}
+	data, err := os.ReadFile(sessionFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), firstPrompt) || !strings.Contains(string(data), secondPrompt) {
+		t.Fatal("session file does not contain both prompts")
 	}
 	if err := service.CloseSession(info.ID); err != nil {
 		t.Fatal(err)
@@ -51,18 +100,15 @@ func TestServiceEventsSurviveRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, func() bool {
-		return promptDone(service, info.ID)
+		return promptDoneCount(service, info.ID) == 1 && hostExitCount(service, info.ID) == 1
 	})
 	if err := service.CloseSession(info.ID); err != nil {
 		t.Fatal(err)
 	}
 
 	beforeEvents := service.SessionEvents(info.ID)
-	if len(beforeEvents) == 0 {
-		t.Fatal("no events before restart")
-	}
-	if !eventsInOrder(beforeEvents) {
-		t.Fatal("events are not in sequence order before restart")
+	if len(beforeEvents) == 0 || !eventsInOrder(beforeEvents) {
+		t.Fatal("events are missing or out of order before restart")
 	}
 	eventPath := filepath.Join(tempDir, "user-data", "sessions", info.ID, "events.jsonl")
 	if stat, err := os.Stat(eventPath); err != nil || stat.Size() == 0 {
@@ -84,20 +130,14 @@ func TestServiceEventsSurviveRestart(t *testing.T) {
 	if restored.ID == "" {
 		t.Fatal("session was not restored")
 	}
-	if restored.State != SessionStopped {
-		t.Fatalf("restored state: %s", restored.State)
-	}
-	if restored.ProjectPath != projectPath {
-		t.Fatalf("restored project path: %q", restored.ProjectPath)
+	if restored.State != SessionStopped || restored.ProjectPath != projectPath {
+		t.Fatalf("restored session: state=%s path=%q", restored.State, restored.ProjectPath)
 	}
 	afterEvents := restarted.SessionEvents(info.ID)
 	if len(afterEvents) != len(beforeEvents) {
 		t.Fatalf("event count after restart: got %d, want %d", len(afterEvents), len(beforeEvents))
 	}
-	if !eventsInOrder(afterEvents) {
-		t.Fatal("events are not in sequence order after restart")
-	}
-	if !hasEvent(afterEvents, "user", "prompt") || !hasEvent(afterEvents, "pi", "tool_execution_end") || !hasStreamingWireEvents(restarted, info.ID) {
+	if !eventsInOrder(afterEvents) || !hasEvent(afterEvents, "user", "prompt") || !hasEvent(afterEvents, "pi", "tool_execution_end") || !hasStreamingWireEvents(restarted, info.ID) {
 		t.Fatal("restored events do not contain the complete agent workflow")
 	}
 	var maxSequence int64
@@ -152,18 +192,12 @@ func TestInterruptedSessionRestoredAsError(t *testing.T) {
 	if len(items) != 1 {
 		t.Fatalf("restored session count: %d", len(items))
 	}
-	if items[0].State != SessionError {
-		t.Fatalf("interrupted state: %s", items[0].State)
-	}
-	if items[0].LastError == "" {
-		t.Fatal("interrupted session has no error message")
+	if items[0].State != SessionError || items[0].LastError == "" {
+		t.Fatalf("interrupted session: state=%s error=%q", items[0].State, items[0].LastError)
 	}
 	events := service.SessionEvents(sessionID)
-	if !hasEvent(events, "error", "session_interrupted") {
-		t.Fatal("interruption event was not recorded")
-	}
-	if !eventsInOrder(events) {
-		t.Fatal("interrupted events are not in sequence order")
+	if !hasEvent(events, "error", "session_interrupted") || !eventsInOrder(events) {
+		t.Fatal("interruption event is missing or out of order")
 	}
 	if events[len(events)-1].Sequence <= 7 {
 		t.Fatalf("interruption event sequence: %d", events[len(events)-1].Sequence)
@@ -187,7 +221,8 @@ func TestServiceConcurrentSessions(t *testing.T) {
 		return promptDone(service, infoA.ID) && promptDone(service, infoB.ID)
 	})
 	waitFor(t, 5*time.Second, func() bool {
-		return currentSessionState(service, infoA.ID) == SessionRunning && currentSessionState(service, infoB.ID) == SessionRunning
+		return currentSessionState(service, infoA.ID) == SessionRunning && currentSessionState(service, infoB.ID) == SessionRunning &&
+			!currentSessionHasHost(service, infoA.ID) && !currentSessionHasHost(service, infoB.ID)
 	})
 	if err := service.CloseSession(infoA.ID); err != nil {
 		t.Fatal(err)
@@ -212,13 +247,32 @@ func TestStopSession(t *testing.T) {
 		return promptDone(service, info.ID)
 	})
 	waitFor(t, 5*time.Second, func() bool {
-		return currentSessionState(service, info.ID) == SessionRunning
+		return currentSessionState(service, info.ID) == SessionRunning && !currentSessionHasHost(service, info.ID)
 	})
 	if !sessionWasAborted(service, info.ID) {
 		t.Fatal("session was not aborted")
 	}
 	if err := service.CloseSession(info.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCloseBusySession(t *testing.T) {
+	service, tempDir := newTestService(t)
+	projectPath := makeProject(t, tempDir, "关闭项目")
+	info := createTestSession(t, service, projectPath)
+
+	if err := service.SendPrompt(info.ID, "请输出较长的测试回复。"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.CloseSession(info.ID); err != nil {
+		t.Fatal(err)
+	}
+	if currentSessionState(service, info.ID) != SessionStopped {
+		t.Fatalf("state after close: %s", currentSessionState(service, info.ID))
+	}
+	if currentSessionHasHost(service, info.ID) {
+		t.Fatal("close session left an SDK host running")
 	}
 }
 
@@ -252,6 +306,9 @@ func TestCreateSessionNameUsesPiNormalization(t *testing.T) {
 	defer service.CloseSession(info.ID)
 	if info.Name != "兼容 会话" {
 		t.Fatalf("pi session name: %q", info.Name)
+	}
+	if info.HasUserMessages {
+		t.Fatal("named empty session has user messages")
 	}
 }
 
@@ -296,12 +353,27 @@ func createTestSession(t *testing.T, service *Service, projectPath string) Sessi
 }
 
 func promptDone(service *Service, sessionID string) bool {
+	return promptDoneCount(service, sessionID) > 0
+}
+
+func promptDoneCount(service *Service, sessionID string) int {
+	count := 0
 	for _, event := range service.SessionEvents(sessionID) {
 		if event.Kind == "host" && event.Name == "prompt_done" {
-			return true
+			count++
 		}
 	}
-	return false
+	return count
+}
+
+func hostExitCount(service *Service, sessionID string) int {
+	count := 0
+	for _, event := range service.SessionEvents(sessionID) {
+		if event.Kind == "system" && event.Name == "host_exit" {
+			count++
+		}
+	}
+	return count
 }
 
 func eventsInOrder(events []SessionEvent) bool {
@@ -316,29 +388,6 @@ func eventsInOrder(events []SessionEvent) bool {
 func hasEvent(events []SessionEvent, kind, name string) bool {
 	for _, event := range events {
 		if event.Kind == kind && event.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
-func hasInvalidWireUpdate(service *Service, sessionID string) bool {
-	for _, event := range service.SessionEvents(sessionID) {
-		if event.Kind != "pi" || event.Name != "message_update" {
-			continue
-		}
-		data, ok := event.Data.(map[string]any)
-		if !ok {
-			continue
-		}
-		if _, exists := data["message"]; exists {
-			return true
-		}
-		update, ok := data["assistantMessageEvent"].(map[string]any)
-		if !ok {
-			continue
-		}
-		if _, exists := update["partial"]; exists {
 			return true
 		}
 	}
@@ -377,6 +426,29 @@ func hasStreamingWireEvents(service *Service, sessionID string) bool {
 	return sawThinkingDelta && sawTextDelta && sawToolStartMetadata
 }
 
+func hasInvalidWireUpdate(service *Service, sessionID string) bool {
+	for _, event := range service.SessionEvents(sessionID) {
+		if event.Kind != "pi" || event.Name != "message_update" {
+			continue
+		}
+		data, ok := event.Data.(map[string]any)
+		if !ok {
+			continue
+		}
+		if _, exists := data["message"]; exists {
+			return true
+		}
+		update, ok := data["assistantMessageEvent"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if _, exists := update["partial"]; exists {
+			return true
+		}
+	}
+	return false
+}
+
 func sessionWasAborted(service *Service, sessionID string) bool {
 	for _, event := range service.SessionEvents(sessionID) {
 		if event.Kind != "pi" || event.Name != "agent_settled" {
@@ -407,6 +479,32 @@ func currentSessionName(service *Service, sessionID string) string {
 		}
 	}
 	return ""
+}
+
+func currentSessionHasUserMessages(service *Service, sessionID string) bool {
+	for _, item := range service.ListSessions() {
+		if item.ID == sessionID {
+			return item.HasUserMessages
+		}
+	}
+	return false
+}
+
+func currentSessionHasHost(service *Service, sessionID string) bool {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	state, ok := service.sessions[sessionID]
+	return ok && state.host != nil
+}
+
+func currentSessionFile(service *Service, sessionID string) string {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	state, ok := service.sessions[sessionID]
+	if !ok {
+		return ""
+	}
+	return state.sessionFile
 }
 
 func waitFor(t *testing.T, timeout time.Duration, done func() bool) {

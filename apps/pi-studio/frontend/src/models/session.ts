@@ -9,6 +9,7 @@ export interface Session {
   name: string;
   projectPath: string;
   state: string;
+  hasUserMessages: boolean;
   model: string;
   runtime: string;
   createdAt: string;

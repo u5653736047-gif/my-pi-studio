@@ -22,6 +22,7 @@ type Command = {
   cwd?: string;
   agentDir?: string;
   authPath?: string;
+  sessionFile?: string;
   message?: string;
   name?: string;
   scriptedText?: string;
@@ -210,7 +211,10 @@ async function createSession(command: Command) {
   });
   await resourceLoader.reload();
 
-  const manager = SessionManager.create(command.cwd, join(command.agentDir, "sessions"));
+  const sessionDir = join(command.agentDir, "sessions");
+  const manager = command.sessionFile
+    ? SessionManager.open(command.sessionFile, sessionDir, command.cwd)
+    : SessionManager.create(command.cwd, sessionDir);
   const result = await createAgentSession({
     cwd: command.cwd,
     model: faux.getModel(),
@@ -244,6 +248,7 @@ async function createSession(command: Command) {
     runtime: runtimeName(),
     runtimeVersion: process.version,
     sessionId: session.sessionId,
+    sessionFile: session.sessionFile,
     displayName: currentSessionDisplayName(),
     model: `${faux.getModel().provider}/${faux.getModel().id}`,
   };

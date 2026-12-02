@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -37,9 +38,16 @@ type Service struct {
 }
 
 type sessionState struct {
-	info      SessionInfo
-	host      *hostProcess
-	eventFile *os.File
+	info                 SessionInfo
+	host                 *hostProcess
+	eventFile            *os.File
+	agentDir             string
+	authPath             string
+	sessionFile          string
+	piSessionID          string
+	pendingName          string
+	hostShutdownExpected bool
+	opMu                 sync.Mutex
 }
 
 func NewService() *Service {
@@ -109,20 +117,12 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	if err != nil {
 		return SessionInfo{}, err
 	}
-	name := strings.TrimSpace(input.Name)
+	name := normalizeSessionName(input.Name)
 	if len(s.ProjectSessions(projectPath)) > 0 && !input.AllowDuplicate {
 		return SessionInfo{}, errors.New("这个项目已经有正在运行的会话")
 	}
 
-	program, err := hostExecutable()
-	if err != nil {
-		return SessionInfo{}, err
-	}
 	userData, err := mygo.App.Path(mygo.PathUserData)
-	if err != nil {
-		return SessionInfo{}, err
-	}
-	logsDir, err := mygo.App.Path(mygo.PathLogs)
 	if err != nil {
 		return SessionInfo{}, err
 	}
@@ -132,11 +132,15 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	state := &sessionState{
 		info: SessionInfo{
 			ID:          id,
+			Name:        name,
 			ProjectPath: projectPath,
-			State:       SessionStarting,
+			State:       SessionRunning,
 			CreatedAt:   now,
 			UpdatedAt:   now,
 		},
+		agentDir:    filepath.Join(userData, "sessions", id, "agent"),
+		authPath:    filepath.Join(userData, "auth.json"),
+		pendingName: name,
 	}
 
 	s.mu.Lock()
@@ -150,71 +154,7 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	s.mu.Unlock()
 	s.emitInfo(state.info)
 	s.recordEvent(id, "system", "create_start", map[string]any{"projectPath": projectPath})
-
-	agentDir := filepath.Join(userData, "sessions", id, "agent")
-	stderrPath := filepath.Join(logsDir, "sdk-host-"+id+".log")
-	host, err := startHostProcess(program, projectPath, stderrPath,
-		func(message wireMessage) { s.handleHostMessage(id, message) },
-		func(err error) { s.handleHostExit(id, err) },
-	)
-	if err != nil {
-		s.setSessionError(id, "启动 SDK 辅助进程失败", err)
-		return SessionInfo{}, err
-	}
-
-	s.mu.Lock()
-	state.host = host
-	s.mu.Unlock()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	response, err := host.call(ctx, map[string]any{
-		"id":              id + "-create",
-		"type":            "create",
-		"cwd":             projectPath,
-		"agentDir":        agentDir,
-		"authPath":        filepath.Join(userData, "auth.json"),
-		"name":            name,
-		"scriptedText":    "Pi Studio 框架运行成功。",
-		"tokensPerSecond": 80,
-	})
-	cancel()
-	if err != nil {
-		host.kill()
-		s.setSessionError(id, "创建 Pi 会话失败", err)
-		return SessionInfo{}, err
-	}
-	if response.Success == nil || !*response.Success {
-		err := errors.New(response.Error)
-		host.kill()
-		s.setSessionError(id, "创建 Pi 会话失败", err)
-		return SessionInfo{}, err
-	}
-
-	var created struct {
-		Runtime     string `json:"runtime"`
-		Model       string `json:"model"`
-		SessionID   string `json:"sessionId"`
-		DisplayName string `json:"displayName"`
-	}
-	if err := json.Unmarshal(response.Data, &created); err != nil {
-		host.kill()
-		s.setSessionError(id, "读取 Pi 会话结果失败", err)
-		return SessionInfo{}, err
-	}
-
-	info, _ := s.mutateSession(id, func(state *sessionState) {
-		state.info.State = SessionRunning
-		state.info.Name = created.DisplayName
-		state.info.Runtime = created.Runtime
-		state.info.Model = created.Model
-		state.info.LastError = ""
-	})
-	s.recordEvent(id, "system", "created", map[string]any{
-		"model":       created.Model,
-		"runtime":     created.Runtime,
-		"piSessionId": created.SessionID,
-	})
-	return info, nil
+	return state.info, nil
 }
 
 func (s *Service) SendPrompt(sessionID, message string) error {
@@ -222,22 +162,78 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 	if message == "" {
 		return errors.New("消息不能为空")
 	}
-	info, host, ok := s.sessionSnapshot(sessionID)
+
+	s.mu.Lock()
+	state, ok := s.sessions[sessionID]
 	if !ok {
+		s.mu.Unlock()
 		return errors.New("会话不存在")
 	}
-	if info.State != SessionRunning {
+	if state.info.State != SessionRunning {
+		s.mu.Unlock()
 		return errors.New("会话当前不能接收消息")
 	}
-	if host == nil {
-		return errors.New("SDK 辅助进程不存在")
+	if state.host != nil {
+		s.mu.Unlock()
+		return errors.New("SDK 辅助进程仍在运行")
+	}
+	state.info.State = SessionStarting
+	state.info.LastError = ""
+	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
+	info := state.info
+	s.mu.Unlock()
+	s.emitInfo(info)
+
+	state.opMu.Lock()
+	defer state.opMu.Unlock()
+
+	s.mu.Lock()
+	stillStarting := state.info.State == SessionStarting
+	s.mu.Unlock()
+	if !stillStarting {
+		return errors.New("会话状态已改变")
 	}
 
 	s.recordEvent(sessionID, "user", "prompt", map[string]any{"text": message})
 	s.mutateSession(sessionID, func(state *sessionState) {
-		state.info.State = SessionBusy
-		state.info.LastError = ""
+		state.info.HasUserMessages = true
 	})
+
+	host, err := s.startSessionHost(sessionID)
+	if err != nil {
+		s.setSessionError(sessionID, "启动 SDK 辅助进程失败", err)
+		return err
+	}
+
+	s.mu.Lock()
+	if state.info.State != SessionStarting || state.host != nil {
+		s.mu.Unlock()
+		host.kill()
+		return errors.New("会话状态已改变")
+	}
+	state.host = host
+	state.hostShutdownExpected = false
+	s.mu.Unlock()
+
+	if err := s.initializeSessionHost(sessionID, host); err != nil {
+		s.detachSessionHost(sessionID, host)
+		host.kill()
+		s.setSessionError(sessionID, "准备 Pi 会话失败", err)
+		return err
+	}
+
+	s.mu.Lock()
+	if state.info.State != SessionStarting || state.host != host {
+		s.mu.Unlock()
+		host.kill()
+		return errors.New("会话状态已改变")
+	}
+	state.info.State = SessionBusy
+	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
+	info = state.info
+	s.mu.Unlock()
+	s.emitInfo(info)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	response, err := host.call(ctx, map[string]any{
 		"id":      sessionID + "-prompt-" + fmt.Sprint(time.Now().UnixNano()),
@@ -246,15 +242,142 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 	})
 	cancel()
 	if err != nil {
+		s.detachSessionHost(sessionID, host)
+		host.kill()
 		s.setSessionError(sessionID, "发送消息失败", err)
 		return err
 	}
 	if response.Success == nil || !*response.Success {
 		err := errors.New(response.Error)
+		s.detachSessionHost(sessionID, host)
+		host.kill()
 		s.setSessionError(sessionID, "发送消息失败", err)
 		return err
 	}
 	return nil
+}
+
+func (s *Service) startSessionHost(sessionID string) (*hostProcess, error) {
+	program, err := hostExecutable()
+	if err != nil {
+		return nil, err
+	}
+	logsDir, err := mygo.App.Path(mygo.PathLogs)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	state, ok := s.sessions[sessionID]
+	if !ok {
+		s.mu.Unlock()
+		return nil, errors.New("会话不存在")
+	}
+	projectPath := state.info.ProjectPath
+	s.mu.Unlock()
+
+	stderrPath := filepath.Join(logsDir, "sdk-host-"+sessionID+".log")
+	return startHostProcess(program, projectPath, stderrPath,
+		func(message wireMessage) { s.handleHostMessage(sessionID, message) },
+		func(host *hostProcess, err error) { s.handleHostExit(sessionID, host, err) },
+	)
+}
+
+func (s *Service) initializeSessionHost(sessionID string, host *hostProcess) error {
+	s.mu.Lock()
+	state, ok := s.sessions[sessionID]
+	if !ok {
+		s.mu.Unlock()
+		return errors.New("会话不存在")
+	}
+	command := map[string]any{
+		"id":              sessionID + "-create-" + fmt.Sprint(time.Now().UnixNano()),
+		"type":            "create",
+		"cwd":             state.info.ProjectPath,
+		"agentDir":        state.agentDir,
+		"authPath":        state.authPath,
+		"scriptedText":    "Pi Studio 框架运行成功。",
+		"tokensPerSecond": 80,
+	}
+	if state.sessionFile != "" {
+		command["sessionFile"] = state.sessionFile
+	}
+	if state.pendingName != "" {
+		command["name"] = state.pendingName
+	}
+	s.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	response, err := host.call(ctx, command)
+	cancel()
+	if err != nil {
+		return err
+	}
+	if response.Success == nil || !*response.Success {
+		return errors.New(response.Error)
+	}
+
+	var created struct {
+		Runtime     string `json:"runtime"`
+		Model       string `json:"model"`
+		SessionID   string `json:"sessionId"`
+		DisplayName string `json:"displayName"`
+		SessionFile string `json:"sessionFile"`
+	}
+	if err := json.Unmarshal(response.Data, &created); err != nil {
+		return err
+	}
+	if created.SessionFile == "" {
+		return errors.New("Pi 会话文件路径为空")
+	}
+
+	firstCreate := false
+	s.mutateSession(sessionID, func(state *sessionState) {
+		firstCreate = state.piSessionID == ""
+		state.piSessionID = created.SessionID
+		state.sessionFile = created.SessionFile
+		state.pendingName = ""
+		state.info.Runtime = created.Runtime
+		state.info.Model = created.Model
+		if created.DisplayName != "" {
+			state.info.Name = created.DisplayName
+		}
+	})
+	if firstCreate {
+		s.recordEvent(sessionID, "system", "created", map[string]any{
+			"model":       created.Model,
+			"runtime":     created.Runtime,
+			"piSessionId": created.SessionID,
+		})
+	}
+	return nil
+}
+
+func (s *Service) detachSessionHost(sessionID string, host *hostProcess) {
+	s.mu.Lock()
+	state, ok := s.sessions[sessionID]
+	if ok && state.host == host {
+		state.host = nil
+		state.hostShutdownExpected = false
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) shutdownSessionHost(sessionID string) {
+	s.mu.Lock()
+	state, ok := s.sessions[sessionID]
+	if !ok || state.host == nil {
+		s.mu.Unlock()
+		return
+	}
+	host := state.host
+	state.hostShutdownExpected = true
+	s.mu.Unlock()
+
+	if err := host.shutdown(5 * time.Second); err != nil {
+		s.setSessionError(sessionID, "停止 SDK 辅助进程失败", err)
+		host.kill()
+	}
 }
 
 func (s *Service) StopSession(sessionID string) error {
@@ -291,7 +414,17 @@ func (s *Service) StopSession(sessionID string) error {
 }
 
 func (s *Service) CloseSession(sessionID string) error {
-	info, host, ok := s.sessionSnapshot(sessionID)
+	s.mu.Lock()
+	state, ok := s.sessions[sessionID]
+	s.mu.Unlock()
+	if !ok {
+		return nil
+	}
+
+	state.opMu.Lock()
+	defer state.opMu.Unlock()
+
+	info, _, ok := s.sessionSnapshot(sessionID)
 	if !ok {
 		return nil
 	}
@@ -303,6 +436,13 @@ func (s *Service) CloseSession(sessionID string) error {
 	s.mutateSession(sessionID, func(state *sessionState) {
 		state.info.State = SessionStopping
 	})
+
+	s.mu.Lock()
+	host := state.host
+	if host != nil {
+		state.hostShutdownExpected = true
+	}
+	s.mu.Unlock()
 	if host != nil {
 		if err := host.shutdown(5 * time.Second); err != nil {
 			host.kill()
@@ -311,6 +451,7 @@ func (s *Service) CloseSession(sessionID string) error {
 	s.mutateSession(sessionID, func(state *sessionState) {
 		state.info.State = SessionStopped
 		state.host = nil
+		state.hostShutdownExpected = false
 	})
 	s.recordEvent(sessionID, "system", "closed", nil)
 	s.closeEventLog(sessionID)
@@ -521,7 +662,7 @@ func (s *Service) ensureSettingsHost() (*hostProcess, error) {
 	stderrPath := filepath.Join(logsDir, "sdk-host-settings.log")
 	host, err := startHostProcess(program, userData, stderrPath,
 		func(message wireMessage) { s.handleSettingsHostMessage(message) },
-		func(err error) { s.handleSettingsHostExit(err) },
+		func(_ *hostProcess, err error) { s.handleSettingsHostExit(err) },
 	)
 	if err != nil {
 		return nil, err
@@ -635,16 +776,9 @@ func (s *Service) handleHostMessage(sessionID string, message wireMessage) {
 			name = "unknown"
 		}
 		s.recordEvent(sessionID, "pi", name, message.Event)
-		switch name {
-		case "agent_start":
+		if name == "agent_start" {
 			s.mutateSession(sessionID, func(state *sessionState) {
 				state.info.State = SessionBusy
-			})
-		case "agent_settled":
-			s.mutateSession(sessionID, func(state *sessionState) {
-				if state.info.State == SessionBusy || state.info.State == SessionStopping {
-					state.info.State = SessionRunning
-				}
 			})
 		}
 	case "host_event":
@@ -660,9 +794,6 @@ func (s *Service) handleHostMessage(sessionID string, message wireMessage) {
 		}
 		if message.Name == "prompt_done" {
 			s.mutateSession(sessionID, func(state *sessionState) {
-				if state.info.State == SessionBusy || state.info.State == SessionStopping {
-					state.info.State = SessionRunning
-				}
 				if values, ok := data.(map[string]any); ok {
 					if success, _ := values["success"].(bool); !success {
 						if text, _ := values["error"].(string); text != "" {
@@ -671,6 +802,7 @@ func (s *Service) handleHostMessage(sessionID string, message wireMessage) {
 					}
 				}
 			})
+			go s.shutdownSessionHost(sessionID)
 		}
 	case "invalid":
 		s.recordEvent(sessionID, "error", "invalid_host_output", map[string]any{
@@ -680,19 +812,39 @@ func (s *Service) handleHostMessage(sessionID string, message wireMessage) {
 	}
 }
 
-func (s *Service) handleHostExit(sessionID string, err error) {
-	s.mutateSession(sessionID, func(state *sessionState) {
-		if state.info.State == SessionStopped {
-			return
-		}
-		if err != nil {
-			state.info.State = SessionError
-			state.info.LastError = "SDK 辅助进程退出: " + err.Error()
+func (s *Service) handleHostExit(sessionID string, host *hostProcess, err error) {
+	s.mu.Lock()
+	state, ok := s.sessions[sessionID]
+	if !ok || state.host != host {
+		s.mu.Unlock()
+		return
+	}
+	state.host = nil
+	expected := state.hostShutdownExpected
+	state.hostShutdownExpected = false
+	if state.info.State != SessionStopped && state.info.State != SessionError {
+		if expected {
+			if state.info.State == SessionStarting || state.info.State == SessionBusy || state.info.State == SessionStopping {
+				state.info.State = SessionRunning
+			}
 		} else {
-			state.info.State = SessionStopped
+			state.info.State = SessionError
+			if err != nil {
+				state.info.LastError = "SDK 辅助进程退出: " + err.Error()
+			} else {
+				state.info.LastError = "SDK 辅助进程提前退出"
+			}
 		}
-	})
-	data := map[string]any{}
+	}
+	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
+	if err := s.writeSessionInfoLocked(state); err != nil {
+		log.Printf("write session info: %v", err)
+	}
+	info := state.info
+	s.mu.Unlock()
+	s.emitInfo(info)
+
+	data := map[string]any{"expected": expected}
 	if err != nil {
 		data["error"] = err.Error()
 	}
@@ -766,6 +918,12 @@ func hostExecutable() (string, error) {
 		}
 	}
 	return "", fmt.Errorf("找不到 SDK 辅助进程: %s", candidates[0])
+}
+
+var sessionNameLineBreaks = regexp.MustCompile(`[\r\n]+`)
+
+func normalizeSessionName(name string) string {
+	return strings.TrimSpace(sessionNameLineBreaks.ReplaceAllString(name, " "))
 }
 
 func cleanDirectory(path string) (string, error) {
