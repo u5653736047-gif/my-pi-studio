@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,11 +18,13 @@ import (
 )
 
 type Service struct {
-	mu       sync.Mutex
-	sessions map[string]*sessionState
-	order    []string
-	events   map[string][]SessionEvent
-	sequence int64
+	mu           sync.Mutex
+	sessions     map[string]*sessionState
+	order        []string
+	events       map[string][]SessionEvent
+	eventsLoaded map[string]bool
+	sequence     int64
+	userData     string
 
 	settingsMu     sync.Mutex
 	settingsHost   *hostProcess
@@ -34,16 +37,25 @@ type Service struct {
 }
 
 type sessionState struct {
-	info SessionInfo
-	host *hostProcess
+	info      SessionInfo
+	host      *hostProcess
+	eventFile *os.File
 }
 
 func NewService() *Service {
-	return &Service{
+	userData, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil {
+		userData = ""
+	}
+	service := &Service{
 		sessions:       map[string]*sessionState{},
 		events:         map[string][]SessionEvent{},
+		eventsLoaded:   map[string]bool{},
+		userData:       userData,
 		settingsLogins: map[string]string{},
 	}
+	service.restoreSessions()
+	return service
 }
 
 func (s *Service) ListSessions() []SessionInfo {
@@ -73,7 +85,7 @@ func (s *Service) ProjectSessions(projectPath string) []SessionInfo {
 func (s *Service) SessionEvents(sessionID string) []SessionEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	items := s.events[sessionID]
+	items := s.loadEventsLocked(sessionID)
 	return append([]SessionEvent(nil), items...)
 }
 
@@ -130,6 +142,11 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	s.mu.Lock()
 	s.sessions[id] = state
 	s.order = append(s.order, id)
+	s.events[id] = []SessionEvent{}
+	s.eventsLoaded[id] = true
+	if err := s.writeSessionInfoLocked(state); err != nil {
+		log.Printf("write session info: %v", err)
+	}
 	s.mu.Unlock()
 	s.emitInfo(state.info)
 	s.recordEvent(id, "system", "create_start", map[string]any{"projectPath": projectPath})
@@ -279,6 +296,7 @@ func (s *Service) CloseSession(sessionID string) error {
 		return nil
 	}
 	if info.State == SessionStopped {
+		s.closeEventLog(sessionID)
 		return nil
 	}
 
@@ -295,6 +313,7 @@ func (s *Service) CloseSession(sessionID string) error {
 		state.host = nil
 	})
 	s.recordEvent(sessionID, "system", "closed", nil)
+	s.closeEventLog(sessionID)
 	return nil
 }
 
@@ -590,6 +609,9 @@ func (s *Service) mutateSession(id string, update func(*sessionState)) (SessionI
 	}
 	update(state)
 	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
+	if err := s.writeSessionInfoLocked(state); err != nil {
+		log.Printf("write session info: %v", err)
+	}
 	info := state.info
 	s.mu.Unlock()
 	s.emitInfo(info)
@@ -688,11 +710,13 @@ func (s *Service) recordEvent(sessionID, kind, name string, data any) {
 		Data:      data,
 		Time:      time.Now().Format(time.RFC3339),
 	}
-	items := append(s.events[sessionID], event)
-	if len(items) > 500 {
-		items = append([]SessionEvent(nil), items[len(items)-500:]...)
-	}
+	items := append(s.loadEventsLocked(sessionID), event)
 	s.events[sessionID] = items
+	if state := s.sessions[sessionID]; state != nil {
+		if err := s.appendEventLocked(state, event); err != nil {
+			log.Printf("write session event: %v", err)
+		}
+	}
 	s.mu.Unlock()
 	if s.OnSessionEvent != nil {
 		s.OnSessionEvent(event)

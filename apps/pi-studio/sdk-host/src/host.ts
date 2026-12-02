@@ -103,9 +103,18 @@ function hostEvent(name: string, data?: unknown) {
 function wireSessionEvent(event: any) {
   if (event?.type !== "message_update") return event;
   const assistantMessageEvent = { ...(event.assistantMessageEvent ?? {}) };
+  if (assistantMessageEvent.type === "toolcall_start") {
+    const contentIndex = assistantMessageEvent.contentIndex;
+    const partialContent = assistantMessageEvent.partial?.content;
+    const toolCall = Array.isArray(partialContent) ? partialContent[contentIndex] : undefined;
+    if (toolCall?.type === "toolCall") {
+      assistantMessageEvent.id = toolCall.id;
+      assistantMessageEvent.toolName = toolCall.name;
+    }
+  }
   delete assistantMessageEvent.partial;
-  const { message: _message, ...rest } = event;
-  return { ...rest, assistantMessageEvent };
+  const { message, ...rest } = event;
+  return { ...rest, usage: message?.usage, assistantMessageEvent };
 }
 
 function runtimeName() {

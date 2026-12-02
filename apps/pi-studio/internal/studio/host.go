@@ -40,6 +40,7 @@ type hostProcess struct {
 	exited    bool
 	writeMu   sync.Mutex
 	done      chan struct{}
+	scanDone  chan struct{}
 	onMessage func(wireMessage)
 	onExit    func(error)
 }
@@ -79,11 +80,15 @@ func startHostProcess(program, projectPath, stderrPath string, onMessage func(wi
 		stderrFile: stderrFile,
 		pending:    map[string]chan wireMessage{},
 		done:       make(chan struct{}),
+		scanDone:   make(chan struct{}),
 		onMessage:  onMessage,
 		onExit:     onExit,
 	}
 
-	go hp.scanStdout(stdout)
+	go func() {
+		hp.scanStdout(stdout)
+		close(hp.scanDone)
+	}()
 	go hp.wait()
 	return hp, nil
 }
@@ -119,15 +124,16 @@ func (hp *hostProcess) scanStdout(stdout io.Reader) {
 
 func (hp *hostProcess) wait() {
 	err := hp.cmd.Wait()
+	<-hp.scanDone
 	hp.mu.Lock()
 	hp.exitErr = err
 	hp.exited = true
 	hp.mu.Unlock()
-	close(hp.done)
 	_ = hp.stderrFile.Close()
 	if hp.onExit != nil {
 		hp.onExit(err)
 	}
+	close(hp.done)
 }
 
 func (hp *hostProcess) call(ctx context.Context, command map[string]any) (wireMessage, error) {

@@ -40,6 +40,7 @@
 - `apps/pi-studio/frontend/src/components` 按组件保存代码和样式。
 - `apps/pi-studio/frontend/src/generated/mygo.ts` 是生成文件。
 - 不要手工修改 `apps/pi-studio/frontend/src/generated/mygo.ts`。
+- `apps/pi-studio/frontend/src/components/conversation-view` 保存会话内容区域。
 - `apps/pi-studio/frontend/src/components/navigation-rail` 保存常驻图标导航栏。
 - `apps/pi-studio/frontend/src/components/session-list` 保存可折叠会话面板。
 - `apps/pi-studio/frontend/src/components/settings-dialog` 保存设置对话框。
@@ -58,7 +59,8 @@
 - Go 后端按需启动一个专用的设置辅助进程处理凭证操作。
 - SDK 辅助进程是控制台程序。
 - Go 后端使用 `CREATE_NO_WINDOW` 标志启动辅助进程，避免弹出控制台窗口。
-- 当前页面不显示 Pi 的运行过程。
+- 当前页面流式显示 Pi 的思考、工具调用和回复内容。
+- 思考内容和工具详情在运行完成后折叠。
 - 当前页面使用对话框创建会话。
 - 新建会话对话框不要求用户输入会话名称。
 - 应用使用 Pi 会话的名称。
@@ -73,6 +75,12 @@
 - SDK 辅助进程使用 faux provider。
 - 当前实现不访问真实模型服务。
 - Pi 会话文件使用 `SessionManager.create` 保存。
+- Go 后端把会话信息写入用户数据目录中的 `sessions/<会话 ID>/session.json`。
+- Go 后端把运行事件写入用户数据目录中的 `sessions/<会话 ID>/events.jsonl`。
+- 应用启动时恢复已经保存的会话和事件。
+- 应用重启后仍然可以显示 Agent 的工作流程。
+- 如果应用退出中断了运行，恢复后的会话显示错误状态。
+- 恢复后的会话不能继续发送消息。
 - 应用还不能继续、重命名、复制和分叉会话。
 
 ## 前端规范
