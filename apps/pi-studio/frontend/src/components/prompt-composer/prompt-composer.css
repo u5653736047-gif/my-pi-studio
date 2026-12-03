@@ -9,6 +9,10 @@
   box-shadow: var(--shadow-small);
 }
 
+.composer-centered {
+  margin-bottom: 0;
+}
+
 .composer:focus-within {
   border-color: color-mix(in srgb, var(--accent) 58%, var(--line-strong));
   box-shadow:

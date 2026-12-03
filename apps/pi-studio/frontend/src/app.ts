@@ -1,4 +1,5 @@
-import { onAuthLoginResult, onAuthPrompt, onSessionChanged, studioApi } from "./api/studio";
+import { onAuthLoginResult, onAuthPrompt, onSessionChanged, onSessionEvent, studioApi } from "./api/studio";
+import { createConversationView } from "./components/conversation-view/conversation-view";
 import {
   createSessionDialog,
   type CreateSessionFormInput,
@@ -14,6 +15,7 @@ import { createSettingsDialog } from "./components/settings-dialog/settings-dial
 import { errorText } from "./lib/errors";
 import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
+import { ConversationStore } from "./state/conversation";
 import { isActive, SessionStore } from "./state/sessions";
 
 const modelSelectionStorageKey = "pi-studio.model-selection";
@@ -28,6 +30,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
   let modelProvidersRequested = false;
   let modelProvidersRequest: Promise<void> | null = null;
   let defaultModelSelection = readStoredModelSelection();
+  const conversationStore = new ConversationStore();
+  const hydratedConversations = new Set<string>();
   const dialog = createSessionDialog({
     onPickProject: () => studioApi.pickProject(),
     onSubmit(input) {
@@ -66,13 +70,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }, {
     modelSelector: modelSelector.element,
   });
+  const conversationView = createConversationView();
   let navigationRail!: NavigationRailView;
   const sessionList = createSessionList({
     onCreate: () => dialog.open(),
-    onSelect(sessionId) {
-      composer.clearError();
-      store.select(sessionId);
-    },
+    onSelect: selectSession,
     onCollapseChange(collapsed) {
       navigationRail.setSessionsExpanded(!collapsed);
       if (collapsed) navigationRail.focusSessions();
@@ -93,7 +95,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   shell.className = "app-shell";
   const workspace = document.createElement("main");
   workspace.className = "workspace";
-  workspace.append(composer.element);
+  workspace.append(conversationView.element, composer.element);
   shell.append(navigationRail.element, sessionList.element, workspace);
   root.append(shell, dialog.element, settingsDialog.element);
 
@@ -115,8 +117,15 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   function render(): void {
     const selected = store.selected;
+    const isEmptySession = !selected || !selected.hasUserMessages;
+    workspace.classList.toggle("workspace-empty", isEmptySession);
     sessionList.render(store.list(), store.selectedId);
+    conversationView.render({
+      session: selected,
+      entries: selected ? conversationStore.entries(selected.id) : [],
+    });
     composer.render({
+      placement: isEmptySession ? "center" : "bottom",
       canSend: selected?.state === "running",
       canStop: selected?.state === "busy",
       canClose: Boolean(selected && isActive(selected.state)),
@@ -129,6 +138,24 @@ export async function startApp(root: HTMLElement): Promise<void> {
       error: modelProvidersError,
       enabled: true,
     });
+  }
+
+  function selectSession(sessionId: string | null): void {
+    composer.clearError();
+    store.select(sessionId);
+    if (sessionId) void hydrateConversation(sessionId);
+  }
+
+  async function hydrateConversation(sessionId: string): Promise<void> {
+    if (hydratedConversations.has(sessionId)) return;
+    hydratedConversations.add(sessionId);
+    try {
+      const events = await studioApi.sessionEvents(sessionId);
+      conversationStore.replaceEvents(sessionId, events);
+    } catch (cause) {
+      hydratedConversations.delete(sessionId);
+      if (store.selectedId === sessionId) composer.showError(errorText(cause));
+    }
   }
 
   function handleShortcut(event: KeyboardEvent): void {
@@ -185,7 +212,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
         thinkingLevel: defaultModelSelection?.thinkingLevel,
       });
       store.upsert(info);
-      store.select(info.id);
+      selectSession(info.id);
       dialog.close();
       dialog.reset();
       composer.clearMessage();
@@ -362,7 +389,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   try {
     store.subscribe(scheduleRender);
+    conversationStore.subscribe(scheduleRender);
     onSessionChanged((info) => store.upsert(info));
+    onSessionEvent((event) => conversationStore.ingest(event));
     onAuthPrompt((prompt) => {
       if (!activeLogin || prompt.loginId !== activeLogin.loginId) return;
       settingsDialog.showPrompt(prompt);
@@ -381,7 +410,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     });
     const existingSessions = await studioApi.listSessions();
     store.replaceAll(existingSessions);
-    store.select(store.list()[0]?.id ?? null);
+    selectSession(store.list()[0]?.id ?? null);
     render();
   } catch (cause) {
     composer.showError(errorText(cause));

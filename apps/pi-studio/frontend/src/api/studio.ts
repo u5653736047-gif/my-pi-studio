@@ -167,6 +167,7 @@ function toSession(info: GeneratedSessionInfo): Session {
     name: info.name ?? "",
     projectPath: info.projectPath ?? "",
     state: info.state ?? "unknown",
+    hasUserMessages: info.hasUserMessages ?? false,
     model: info.model ?? "",
     modelProviderId: info.modelProviderId || undefined,
     modelId: info.modelId || undefined,

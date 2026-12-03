@@ -23,6 +23,7 @@ type SessionInfo struct {
 	Name            string `json:"name"`
 	ProjectPath     string `json:"projectPath"`
 	State           string `json:"state"`
+	HasUserMessages bool   `json:"hasUserMessages,omitempty"`
 	Model           string `json:"model"`
 	ModelProviderID string `json:"modelProviderId,omitempty"`
 	ModelID         string `json:"modelId,omitempty"`

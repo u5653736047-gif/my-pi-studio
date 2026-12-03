@@ -81,6 +81,7 @@ export interface SessionInfo {
   name: string;
   projectPath: string;
   state: string;
+  hasUserMessages?: boolean;
   model: string;
   modelProviderId?: string;
   modelId?: string;

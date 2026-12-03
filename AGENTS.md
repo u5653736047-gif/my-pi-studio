@@ -14,7 +14,7 @@
 - 正式项目使用 Pi SDK 1.6.1。
 - Pi SDK 版本和 Pi CLI 版本保持一致。
 - Go 后端使用 JSONL over stdio 控制 SDK 辅助进程。
-- 每个正在运行的会话使用一个 SDK 辅助进程。
+- Go 后端为每条正在处理的用户消息启动一个 SDK 辅助进程。
 - RPC 不是第一版的主要集成方式。
 
 ## 第一版目标
@@ -40,11 +40,14 @@
 - `apps/pi-studio/frontend/src/components` 按组件保存代码和样式。
 - `apps/pi-studio/frontend/src/generated/mygo.ts` 是生成文件。
 - 不要手工修改 `apps/pi-studio/frontend/src/generated/mygo.ts`。
+- `apps/pi-studio/frontend/src/components/conversation-view` 保存会话内容区域。
 - `apps/pi-studio/frontend/src/components/navigation-rail` 保存常驻图标导航栏。
 - `apps/pi-studio/frontend/src/components/session-list` 保存可折叠会话面板。
 - `apps/pi-studio/frontend/src/components/settings-dialog` 保存设置对话框。
 - `apps/pi-studio/frontend/src/components/model-selector` 保存级联模型选择器。
-- 当前页面使用常驻图标导航栏、可折叠会话面板和底部输入区。
+- 当前页面使用常驻图标导航栏、可折叠会话面板和输入区。
+- 如果会话没有用户消息，输入区在页面中心。
+- 如果会话有用户消息，输入区在页面底部。
 - 常驻图标导航栏提供工作区选择按钮。
 - 工作区选择按钮使用系统目录选择器，并把所选目录填入新建会话对话框。
 - 如果工作区选择按钮填入目录，新建会话对话框聚焦创建按钮。
@@ -58,9 +61,13 @@
 - 凭证保存在用户数据目录的 `auth.json` 中。
 - 所有会话和设置辅助进程共享同一个 `auth.json`。
 - Go 后端按需启动一个专用的设置辅助进程处理凭证操作。
+- 创建会话时不会启动 SDK 辅助进程。
+- 用户发送消息时，Go 后端启动新的 SDK 辅助进程。
+- Agent 回复完成后，Go 后端停止这个 SDK 辅助进程。
 - SDK 辅助进程是控制台程序。
 - Go 后端使用 `CREATE_NO_WINDOW` 标志启动辅助进程，避免弹出控制台窗口。
-- 当前页面不显示 Pi 的运行过程。
+- 当前页面流式显示 Pi 的思考、工具调用和回复内容。
+- 思考内容和工具详情在运行完成后折叠。
 - 当前页面使用对话框创建会话。
 - 新建会话对话框不要求用户输入会话名称。
 - 应用使用 Pi 会话的名称。
@@ -78,7 +85,14 @@
 - 用户修改模型选择时，应用同时修改当前活动会话的模型。
 - 如果用户没有选择模型，SDK 辅助进程使用 faux provider。
 - 如果用户选择模型，SDK 辅助进程使用真实的模型服务。
-- Pi 会话文件使用 `SessionManager.create` 保存。
+- 第一条用户消息使用 `SessionManager.create` 创建 Pi 会话文件。
+- 后续用户消息使用 `SessionManager.open` 打开既有 Pi 会话文件。
+- Go 后端把会话信息写入用户数据目录中的 `sessions/<会话 ID>/session.json`。
+- Go 后端把运行事件写入用户数据目录中的 `sessions/<会话 ID>/events.jsonl`。
+- 应用启动时恢复已经保存的会话和事件。
+- 应用重启后仍然可以显示 Agent 的工作流程。
+- 如果应用退出中断了运行，恢复后的会话显示错误状态。
+- 恢复后的会话不能继续发送消息。
 - 应用还不能继续、重命名、复制和分叉会话。
 
 ## 前端规范

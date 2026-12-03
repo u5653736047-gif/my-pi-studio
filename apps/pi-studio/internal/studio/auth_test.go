@@ -194,19 +194,59 @@ func TestSessionModelSelection(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	var updated SessionInfo
+	for _, item := range service.ListSessions() {
+		if item.ID == info.ID {
+			updated = item
+		}
+	}
+	if updated.ID == "" {
+		t.Fatal("session is missing")
+	}
+	if updated.ModelProviderID != anthropic.ID || updated.ModelID != model.ID {
+		t.Fatalf("updated model: %s/%s", updated.ModelProviderID, updated.ModelID)
+	}
+	if updated.ThinkingLevel != nextLevel {
+		t.Fatalf("updated thinking level: %s", updated.ThinkingLevel)
+	}
+
+	metadata, err := os.ReadFile(filepath.Join(tempDir, "user-data", "sessions", info.ID, "session.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored storedSession
+	if err := json.Unmarshal(metadata, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Info.ModelProviderID != anthropic.ID || stored.Info.ModelID != model.ID || stored.Info.ThinkingLevel != nextLevel {
+		t.Fatalf("stored model selection: %s/%s/%s", stored.Info.ModelProviderID, stored.Info.ModelID, stored.Info.ThinkingLevel)
+	}
+
+	host, err := service.startSessionHost(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.initializeSessionHost(info.ID, host); err != nil {
+		host.kill()
+		t.Fatal(err)
+	}
+	if err := host.shutdown(5 * time.Second); err != nil {
+		host.kill()
+		t.Fatal(err)
+	}
 	for _, item := range service.ListSessions() {
 		if item.ID != info.ID {
 			continue
 		}
 		if item.ModelProviderID != anthropic.ID || item.ModelID != model.ID {
-			t.Fatalf("updated model: %s/%s", item.ModelProviderID, item.ModelID)
+			t.Fatalf("initialized model: %s/%s", item.ModelProviderID, item.ModelID)
 		}
 		if item.ThinkingLevel != nextLevel {
-			t.Fatalf("updated thinking level: %s", item.ThinkingLevel)
+			t.Fatalf("initialized thinking level: %s", item.ThinkingLevel)
 		}
 		return
 	}
-	t.Fatal("session is missing")
+	t.Fatal("initialized session is missing")
 }
 
 func TestAuthCancelLogin(t *testing.T) {

@@ -34,21 +34,23 @@ type hostProcess struct {
 	stdin      io.WriteCloser
 	stderrFile *os.File
 
-	mu        sync.Mutex
-	pending   map[string]chan wireMessage
-	exitErr   error
-	exited    bool
-	writeMu   sync.Mutex
-	done      chan struct{}
-	onMessage func(wireMessage)
-	onExit    func(error)
+	mu         sync.Mutex
+	pending    map[string]chan wireMessage
+	exitErr    error
+	exited     bool
+	writeMu    sync.Mutex
+	shutdownMu sync.Mutex
+	done       chan struct{}
+	scanDone   chan struct{}
+	onMessage  func(wireMessage)
+	onExit     func(*hostProcess, error)
 }
 
-func startHostProcess(program, projectPath, stderrPath string, onMessage func(wireMessage), onExit func(error)) (*hostProcess, error) {
+func startHostProcess(program, projectPath, stderrPath string, onMessage func(wireMessage), onExit func(*hostProcess, error)) (*hostProcess, error) {
 	if err := os.MkdirAll(filepath.Dir(stderrPath), 0o755); err != nil {
 		return nil, err
 	}
-	stderrFile, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	stderrFile, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return nil, err
 	}
@@ -79,11 +81,15 @@ func startHostProcess(program, projectPath, stderrPath string, onMessage func(wi
 		stderrFile: stderrFile,
 		pending:    map[string]chan wireMessage{},
 		done:       make(chan struct{}),
+		scanDone:   make(chan struct{}),
 		onMessage:  onMessage,
 		onExit:     onExit,
 	}
 
-	go hp.scanStdout(stdout)
+	go func() {
+		hp.scanStdout(stdout)
+		close(hp.scanDone)
+	}()
 	go hp.wait()
 	return hp, nil
 }
@@ -119,15 +125,16 @@ func (hp *hostProcess) scanStdout(stdout io.Reader) {
 
 func (hp *hostProcess) wait() {
 	err := hp.cmd.Wait()
+	<-hp.scanDone
 	hp.mu.Lock()
 	hp.exitErr = err
 	hp.exited = true
 	hp.mu.Unlock()
-	close(hp.done)
 	_ = hp.stderrFile.Close()
 	if hp.onExit != nil {
-		hp.onExit(err)
+		hp.onExit(hp, err)
 	}
+	close(hp.done)
 }
 
 func (hp *hostProcess) call(ctx context.Context, command map[string]any) (wireMessage, error) {
@@ -189,6 +196,9 @@ func (hp *hostProcess) removePending(id string) {
 }
 
 func (hp *hostProcess) shutdown(timeout time.Duration) error {
+	hp.shutdownMu.Lock()
+	defer hp.shutdownMu.Unlock()
+
 	select {
 	case <-hp.done:
 		return nil
