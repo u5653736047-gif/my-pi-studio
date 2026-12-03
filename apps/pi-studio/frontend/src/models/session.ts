@@ -2,6 +2,9 @@ export interface CreateSessionInput {
   name?: string;
   projectPath: string;
   allowDuplicate: boolean;
+  providerId?: string;
+  modelId?: string;
+  thinkingLevel?: string;
 }
 
 export interface Session {
@@ -10,6 +13,9 @@ export interface Session {
   projectPath: string;
   state: string;
   model: string;
+  modelProviderId?: string;
+  modelId?: string;
+  thinkingLevel?: string;
   runtime: string;
   createdAt: string;
   updatedAt: string;

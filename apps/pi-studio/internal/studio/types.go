@@ -13,18 +13,43 @@ type CreateSessionInput struct {
 	Name           string `json:"name"`
 	ProjectPath    string `json:"projectPath"`
 	AllowDuplicate bool   `json:"allowDuplicate"`
+	ProviderID     string `json:"providerId,omitempty"`
+	ModelID        string `json:"modelId,omitempty"`
+	ThinkingLevel  string `json:"thinkingLevel,omitempty"`
 }
 
 type SessionInfo struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	ProjectPath string `json:"projectPath"`
-	State       string `json:"state"`
-	Model       string `json:"model"`
-	Runtime     string `json:"runtime"`
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
-	LastError   string `json:"lastError,omitempty"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	ProjectPath     string `json:"projectPath"`
+	State           string `json:"state"`
+	Model           string `json:"model"`
+	ModelProviderID string `json:"modelProviderId,omitempty"`
+	ModelID         string `json:"modelId,omitempty"`
+	ThinkingLevel   string `json:"thinkingLevel,omitempty"`
+	Runtime         string `json:"runtime"`
+	CreatedAt       string `json:"createdAt"`
+	UpdatedAt       string `json:"updatedAt"`
+	LastError       string `json:"lastError,omitempty"`
+}
+
+type ModelSelection struct {
+	ProviderID    string `json:"providerId"`
+	ModelID       string `json:"modelId"`
+	ThinkingLevel string `json:"thinkingLevel,omitempty"`
+}
+
+type ModelInfo struct {
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Reasoning      bool     `json:"reasoning"`
+	ThinkingLevels []string `json:"thinkingLevels"`
+}
+
+type ModelProviderInfo struct {
+	ID     string      `json:"id"`
+	Name   string      `json:"name"`
+	Models []ModelInfo `json:"models"`
 }
 
 type SessionEvent struct {

@@ -98,6 +98,12 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 		return SessionInfo{}, err
 	}
 	name := strings.TrimSpace(input.Name)
+	providerID := strings.TrimSpace(input.ProviderID)
+	modelID := strings.TrimSpace(input.ModelID)
+	thinkingLevel := strings.TrimSpace(input.ThinkingLevel)
+	if (providerID == "") != (modelID == "") {
+		return SessionInfo{}, errors.New("模型服务和模型必须同时选择")
+	}
 	if len(s.ProjectSessions(projectPath)) > 0 && !input.AllowDuplicate {
 		return SessionInfo{}, errors.New("这个项目已经有正在运行的会话")
 	}
@@ -157,6 +163,9 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 		"agentDir":        agentDir,
 		"authPath":        filepath.Join(userData, "auth.json"),
 		"name":            name,
+		"providerId":      providerID,
+		"modelId":         modelID,
+		"thinkingLevel":   thinkingLevel,
 		"scriptedText":    "Pi Studio 框架运行成功。",
 		"tokensPerSecond": 80,
 	})
@@ -174,10 +183,13 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	}
 
 	var created struct {
-		Runtime     string `json:"runtime"`
-		Model       string `json:"model"`
-		SessionID   string `json:"sessionId"`
-		DisplayName string `json:"displayName"`
+		Runtime       string `json:"runtime"`
+		Model         string `json:"model"`
+		ProviderID    string `json:"providerId"`
+		ModelID       string `json:"modelId"`
+		ThinkingLevel string `json:"thinkingLevel"`
+		SessionID     string `json:"sessionId"`
+		DisplayName   string `json:"displayName"`
 	}
 	if err := json.Unmarshal(response.Data, &created); err != nil {
 		host.kill()
@@ -190,12 +202,18 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 		state.info.Name = created.DisplayName
 		state.info.Runtime = created.Runtime
 		state.info.Model = created.Model
+		state.info.ModelProviderID = created.ProviderID
+		state.info.ModelID = created.ModelID
+		state.info.ThinkingLevel = created.ThinkingLevel
 		state.info.LastError = ""
 	})
 	s.recordEvent(id, "system", "created", map[string]any{
-		"model":       created.Model,
-		"runtime":     created.Runtime,
-		"piSessionId": created.SessionID,
+		"model":         created.Model,
+		"providerId":    created.ProviderID,
+		"modelId":       created.ModelID,
+		"thinkingLevel": created.ThinkingLevel,
+		"runtime":       created.Runtime,
+		"piSessionId":   created.SessionID,
 	})
 	return info, nil
 }
@@ -237,6 +255,70 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 		s.setSessionError(sessionID, "发送消息失败", err)
 		return err
 	}
+	return nil
+}
+
+func (s *Service) SetSessionModel(sessionID string, selection ModelSelection) error {
+	providerID := strings.TrimSpace(selection.ProviderID)
+	modelID := strings.TrimSpace(selection.ModelID)
+	thinkingLevel := strings.TrimSpace(selection.ThinkingLevel)
+	if providerID == "" {
+		return errors.New("模型服务不能为空")
+	}
+	if modelID == "" {
+		return errors.New("模型不能为空")
+	}
+	if thinkingLevel == "" {
+		thinkingLevel = "medium"
+	}
+	info, host, ok := s.sessionSnapshot(sessionID)
+	if !ok {
+		return errors.New("会话不存在")
+	}
+	if info.State == SessionStopped {
+		return errors.New("会话已经停止")
+	}
+	if host == nil {
+		return errors.New("SDK 辅助进程不存在")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":            sessionID + "-model-" + fmt.Sprint(time.Now().UnixNano()),
+		"type":          "set_model",
+		"providerId":    providerID,
+		"modelId":       modelID,
+		"thinkingLevel": thinkingLevel,
+	})
+	cancel()
+	if err != nil {
+		return err
+	}
+	if response.Success == nil || !*response.Success {
+		return errors.New(response.Error)
+	}
+
+	var updated struct {
+		Model         string `json:"model"`
+		ProviderID    string `json:"providerId"`
+		ModelID       string `json:"modelId"`
+		ThinkingLevel string `json:"thinkingLevel"`
+	}
+	if err := json.Unmarshal(response.Data, &updated); err != nil {
+		return err
+	}
+	s.mutateSession(sessionID, func(state *sessionState) {
+		state.info.Model = updated.Model
+		state.info.ModelProviderID = updated.ProviderID
+		state.info.ModelID = updated.ModelID
+		state.info.ThinkingLevel = updated.ThinkingLevel
+	})
+	s.recordEvent(sessionID, "system", "model_changed", map[string]any{
+		"model":         updated.Model,
+		"providerId":    updated.ProviderID,
+		"modelId":       updated.ModelID,
+		"thinkingLevel": updated.ThinkingLevel,
+	})
 	return nil
 }
 
@@ -332,6 +414,33 @@ func (s *Service) ListAuthProviders() ([]AuthProviderInfo, error) {
 	}
 	var data struct {
 		Providers []AuthProviderInfo `json:"providers"`
+	}
+	if err := json.Unmarshal(response.Data, &data); err != nil {
+		return nil, err
+	}
+	return data.Providers, nil
+}
+
+func (s *Service) ListConfiguredModelProviders() ([]ModelProviderInfo, error) {
+	host, authPath, err := s.settingsHostWithAuthPath()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":       fmt.Sprintf("model-providers-%d", time.Now().UnixNano()),
+		"type":     "model_providers",
+		"authPath": authPath,
+	})
+	cancel()
+	if err != nil {
+		return nil, err
+	}
+	if response.Success == nil || !*response.Success {
+		return nil, errors.New(response.Error)
+	}
+	var data struct {
+		Providers []ModelProviderInfo `json:"providers"`
 	}
 	if err := json.Unmarshal(response.Data, &data); err != nil {
 		return nil, err

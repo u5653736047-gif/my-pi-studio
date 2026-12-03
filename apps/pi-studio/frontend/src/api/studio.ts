@@ -2,10 +2,13 @@ import {
   Studio,
   events,
   type CreateSessionInput as GeneratedCreateSessionInput,
+  type ModelProviderInfo as GeneratedModelProviderInfo,
+  type ModelSelection as GeneratedModelSelection,
   type SessionEvent as GeneratedSessionEvent,
   type SessionInfo as GeneratedSessionInfo,
 } from "../generated/mygo";
 import type { AuthLoginResult, AuthPrompt, AuthProvider } from "../models/auth";
+import type { ModelProvider, ModelSelection } from "../models/model";
 import type { CreateSessionInput, Session, SessionEvent } from "../models/session";
 
 export const studioApi = {
@@ -25,6 +28,10 @@ export const studioApi = {
     const providers = await Studio.listAuthProviders();
     return providers.map(toAuthProvider);
   },
+  async listConfiguredModelProviders(): Promise<ModelProvider[]> {
+    const providers = await Studio.listConfiguredModelProviders();
+    return providers.map(toModelProvider);
+  },
   async listSessions(): Promise<Session[]> {
     const sessions = await Studio.listSessions();
     return sessions.map(toSession);
@@ -39,6 +46,9 @@ export const studioApi = {
   },
   async sendPrompt(sessionID: string, message: string): Promise<void> {
     await Studio.sendPrompt(sessionID, message);
+  },
+  async setSessionModel(sessionID: string, selection: ModelSelection): Promise<void> {
+    await Studio.setSessionModel(sessionID, toGeneratedModelSelection(selection));
   },
   async sessionEvents(sessionID: string): Promise<SessionEvent[]> {
     const items = await Studio.sessionEvents(sessionID);
@@ -76,6 +86,19 @@ function toAuthProvider(info: { id?: string; name?: string; credentialType?: str
     id: info.id ?? "",
     name: info.name ?? "",
     credentialType: info.credentialType || undefined,
+  };
+}
+
+function toModelProvider(info: GeneratedModelProviderInfo): ModelProvider {
+  return {
+    id: info.id ?? "",
+    name: info.name ?? "",
+    models: (info.models ?? []).map((model) => ({
+      id: model.id ?? "",
+      name: model.name ?? "",
+      reasoning: model.reasoning ?? false,
+      thinkingLevels: model.thinkingLevels ?? [],
+    })),
   };
 }
 
@@ -119,11 +142,22 @@ function toAuthLoginResult(result: {
   };
 }
 
+function toGeneratedModelSelection(selection: ModelSelection): GeneratedModelSelection {
+  return {
+    providerId: selection.providerId,
+    modelId: selection.modelId,
+    thinkingLevel: selection.thinkingLevel,
+  };
+}
+
 function toGeneratedCreateSessionInput(input: CreateSessionInput): GeneratedCreateSessionInput {
   return {
     name: input.name ?? "",
     projectPath: input.projectPath,
     allowDuplicate: input.allowDuplicate,
+    providerId: input.providerId,
+    modelId: input.modelId,
+    thinkingLevel: input.thinkingLevel,
   };
 }
 
@@ -134,6 +168,9 @@ function toSession(info: GeneratedSessionInfo): Session {
     projectPath: info.projectPath ?? "",
     state: info.state ?? "unknown",
     model: info.model ?? "",
+    modelProviderId: info.modelProviderId || undefined,
+    modelId: info.modelId || undefined,
+    thinkingLevel: info.thinkingLevel || undefined,
     runtime: info.runtime ?? "",
     createdAt: info.createdAt ?? "",
     updatedAt: info.updatedAt ?? "",

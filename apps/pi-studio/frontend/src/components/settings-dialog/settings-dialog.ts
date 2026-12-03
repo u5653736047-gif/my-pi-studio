@@ -43,7 +43,8 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
       </div>
 
       <div class="settings-dialog-list" data-settings-list-view>
-        <p class="settings-dialog-desc">为 Pi 内置的模型适配器配置 API key。密钥保存在本机的用户数据目录中。</p>
+        <p class="settings-dialog-desc">为 Pi 内置的模型适配器配置 API key。密钥保存在本机。已配置的模型服务会出现在会话输入区的模型选择器中。</p>
+        <div class="settings-dialog-configured" data-settings-configured>还没有已配置的模型服务。</div>
         <label class="search-box settings-dialog-filter">
           <span class="search-icon">⌕</span>
           <input type="search" placeholder="搜索模型服务" aria-label="搜索模型服务" data-settings-filter autocomplete="off" />
@@ -77,6 +78,7 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
   const listView = requiredElement<HTMLDivElement>(element, "[data-settings-list-view]");
   const loginView = requiredElement<HTMLDivElement>(element, "[data-settings-login-view]");
   const filterInput = requiredElement<HTMLInputElement>(element, "[data-settings-filter]");
+  const configuredSummary = requiredElement<HTMLDivElement>(element, "[data-settings-configured]");
   const loading = requiredElement<HTMLDivElement>(element, "[data-settings-loading]");
   const listError = requiredElement<HTMLDivElement>(element, "[data-settings-list-error]");
   const providersList = requiredElement<HTMLDivElement>(element, "[data-settings-providers]");
@@ -150,6 +152,10 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
 
   function drawProviders(): void {
     providersList.replaceChildren();
+    const configuredProviders = providers.filter((provider) => Boolean(provider.credentialType));
+    configuredSummary.textContent = configuredProviders.length === 0
+      ? "还没有已配置的模型服务。"
+      : `已配置 ${configuredProviders.length} 个：${configuredProviders.map((provider) => provider.name).join("、")}`;
     const query = filterInput.value.trim().toLowerCase();
     const matched = providers.filter((provider) => {
       if (!query) return true;
@@ -256,6 +262,7 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
     showLoading() {
       providers = [];
       providersList.replaceChildren();
+      configuredSummary.textContent = "正在检查已配置的模型服务…";
       showListError("");
       loading.classList.remove("hidden");
     },

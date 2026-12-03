@@ -8,6 +8,7 @@
 components/
 ├── README.md  # 当前目录说明
 ├── create-session-dialog/  # 新建会话对话框组件
+├── model-selector/  # 级联模型选择器组件
 ├── navigation-rail/  # 常驻图标导航栏组件
 ├── prompt-composer/  # 底部输入区组件
 ├── session-list/  # 可折叠会话面板组件
@@ -17,6 +18,7 @@ components/
 ## 子目录
 
 - [`create-session-dialog/`](create-session-dialog/README.md)：新建会话对话框组件。
+- [`model-selector/`](model-selector/README.md)：级联模型选择器组件。
 - [`navigation-rail/`](navigation-rail/README.md)：常驻图标导航栏组件。
 - [`prompt-composer/`](prompt-composer/README.md)：底部输入区组件。
 - [`session-list/`](session-list/README.md)：可折叠会话面板组件。

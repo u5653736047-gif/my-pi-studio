@@ -8,5 +8,6 @@
 models/
 ├── README.md  # 当前目录说明
 ├── auth.ts  # 模型服务和凭证类型
+├── model.ts  # 模型目录和模型选择类型
 └── session.ts  # 会话和会话事件类型
 ```

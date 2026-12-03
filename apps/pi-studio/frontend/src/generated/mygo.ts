@@ -43,6 +43,28 @@ export interface CreateSessionInput {
   name: string;
   projectPath: string;
   allowDuplicate: boolean;
+  providerId?: string;
+  modelId?: string;
+  thinkingLevel?: string;
+}
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  reasoning: boolean;
+  thinkingLevels: string[];
+}
+
+export interface ModelProviderInfo {
+  id: string;
+  name: string;
+  models: ModelInfo[];
+}
+
+export interface ModelSelection {
+  providerId: string;
+  modelId: string;
+  thinkingLevel?: string;
 }
 
 export interface SessionEvent {
@@ -60,6 +82,9 @@ export interface SessionInfo {
   projectPath: string;
   state: string;
   model: string;
+  modelProviderId?: string;
+  modelId?: string;
+  thinkingLevel?: string;
   runtime: string;
   createdAt: string;
   updatedAt: string;
@@ -74,12 +99,14 @@ export const Studio = {
   closeSession: bind<[string], void>("Studio.CloseSession", (sessionID: string) => [sessionID]),
   createSession: bind<[CreateSessionInput], SessionInfo>("Studio.CreateSession", (input: CreateSessionInput) => [input]),
   listAuthProviders: bind<[], AuthProviderInfo[]>("Studio.ListAuthProviders", () => []),
+  listConfiguredModelProviders: bind<[], ModelProviderInfo[]>("Studio.ListConfiguredModelProviders", () => []),
   listSessions: bind<[], SessionInfo[]>("Studio.ListSessions", () => []),
   pickProject: bind<[], string>("Studio.PickProject", () => []),
   projectSessions: bind<[string], SessionInfo[]>("Studio.ProjectSessions", (projectPath: string) => [projectPath]),
   removeAuthCredential: bind<[string], void>("Studio.RemoveAuthCredential", (providerID: string) => [providerID]),
   sendPrompt: bind<[string, string], void>("Studio.SendPrompt", (sessionID: string, message: string) => [sessionID, message]),
   sessionEvents: bind<[string], SessionEvent[]>("Studio.SessionEvents", (sessionID: string) => [sessionID]),
+  setSessionModel: bind<[string, ModelSelection], void>("Studio.SetSessionModel", (sessionID: string, selection: ModelSelection) => [sessionID, selection]),
   shutdownAll: bind<[], void>("Studio.ShutdownAll", () => []),
   startAuthLogin: bind<[string, string], AuthLoginStart>("Studio.StartAuthLogin", (providerID: string, loginID: string) => [providerID, loginID]),
   stopSession: bind<[string], void>("Studio.StopSession", (sessionID: string) => [sessionID]),

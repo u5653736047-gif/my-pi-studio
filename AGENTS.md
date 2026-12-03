@@ -43,6 +43,7 @@
 - `apps/pi-studio/frontend/src/components/navigation-rail` 保存常驻图标导航栏。
 - `apps/pi-studio/frontend/src/components/session-list` 保存可折叠会话面板。
 - `apps/pi-studio/frontend/src/components/settings-dialog` 保存设置对话框。
+- `apps/pi-studio/frontend/src/components/model-selector` 保存级联模型选择器。
 - 当前页面使用常驻图标导航栏、可折叠会话面板和底部输入区。
 - 常驻图标导航栏提供工作区选择按钮。
 - 工作区选择按钮使用系统目录选择器，并把所选目录填入新建会话对话框。
@@ -50,6 +51,7 @@
 - 常驻图标导航栏底部提供设置按钮。
 - 设置按钮打开设置对话框。
 - 设置对话框列出支持 API key 登录的 Pi 内置模型适配器。
+- 设置对话框显示已配置的模型服务。
 - 设置对话框可以配置、重新配置和移除模型服务的 API key。
 - API key 配置使用 `ModelRuntime.login` 执行各模型适配器自己的登录流程。
 - 登录流程的提问通过 stdio 转发到设置对话框。
@@ -70,8 +72,12 @@
 - 当前页面可以停止运行。
 - 当前页面可以关闭会话。
 - 当前页面会在同一项目已有活动会话时要求确认。
-- SDK 辅助进程使用 faux provider。
-- 当前实现不访问真实模型服务。
+- 会话输入区在发送按钮旁显示级联模型选择器。
+- 模型选择器先显示已配置的模型服务，再显示模型，最后显示思考强度。
+- 应用把模型选择保存为本机默认值，并把该默认值传给新会话。
+- 用户修改模型选择时，应用同时修改当前活动会话的模型。
+- 如果用户没有选择模型，SDK 辅助进程使用 faux provider。
+- 如果用户选择模型，SDK 辅助进程使用真实的模型服务。
 - Pi 会话文件使用 `SessionManager.create` 保存。
 - 应用还不能继续、重命名、复制和分叉会话。
 

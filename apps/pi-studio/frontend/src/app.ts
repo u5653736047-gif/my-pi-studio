@@ -7,17 +7,27 @@ import {
   createNavigationRail,
   type NavigationRailView,
 } from "./components/navigation-rail/navigation-rail";
+import { createModelSelector } from "./components/model-selector/model-selector";
 import { createPromptComposer } from "./components/prompt-composer/prompt-composer";
 import { createSessionList } from "./components/session-list/session-list";
 import { createSettingsDialog } from "./components/settings-dialog/settings-dialog";
 import { errorText } from "./lib/errors";
 import type { AuthProvider } from "./models/auth";
+import type { ModelProvider, ModelSelection } from "./models/model";
 import { isActive, SessionStore } from "./state/sessions";
+
+const modelSelectionStorageKey = "pi-studio.model-selection";
 
 export async function startApp(root: HTMLElement): Promise<void> {
   root.replaceChildren();
 
   const store = new SessionStore();
+  let modelProviders: ModelProvider[] = [];
+  let modelProvidersLoading = false;
+  let modelProvidersError = "";
+  let modelProvidersRequested = false;
+  let modelProvidersRequest: Promise<void> | null = null;
+  let defaultModelSelection = readStoredModelSelection();
   const dialog = createSessionDialog({
     onPickProject: () => studioApi.pickProject(),
     onSubmit(input) {
@@ -38,10 +48,23 @@ export async function startApp(root: HTMLElement): Promise<void> {
       void removeAuthCredential(providerId);
     },
   });
+  const modelSelector = createModelSelector({
+    onOpen() {
+      void ensureModelProviders();
+    },
+    onSelect(selection) {
+      void selectModel(selection);
+    },
+    onOpenSettings() {
+      openSettings();
+    },
+  });
   const composer = createPromptComposer({
     onSend: sendPrompt,
     onStop: stopSession,
     onClose: closeSession,
+  }, {
+    modelSelector: modelSelector.element,
   });
   let navigationRail!: NavigationRailView;
   const sessionList = createSessionList({
@@ -99,6 +122,13 @@ export async function startApp(root: HTMLElement): Promise<void> {
       canClose: Boolean(selected && isActive(selected.state)),
       error: selected?.lastError ?? "",
     });
+    modelSelector.render({
+      providers: modelProviders,
+      selection: currentModelSelection(),
+      loading: modelProvidersLoading,
+      error: modelProvidersError,
+      enabled: true,
+    });
   }
 
   function handleShortcut(event: KeyboardEvent): void {
@@ -150,6 +180,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
       const info = await studioApi.createSession({
         projectPath: input.projectPath,
         allowDuplicate,
+        providerId: defaultModelSelection?.providerId,
+        modelId: defaultModelSelection?.modelId,
+        thinkingLevel: defaultModelSelection?.thinkingLevel,
       });
       store.upsert(info);
       store.select(info.id);
@@ -181,6 +214,89 @@ export async function startApp(root: HTMLElement): Promise<void> {
     if (!sessionId) return;
     if (!window.confirm("关闭这个会话吗？Pi 进程会停止。")) return;
     await studioApi.closeSession(sessionId);
+  }
+
+  function selectedSessionModel(): ModelSelection | null {
+    const selected = store.selected;
+    if (!selected?.modelProviderId || !selected.modelId) return null;
+    return {
+      providerId: selected.modelProviderId,
+      modelId: selected.modelId,
+      thinkingLevel: selected.thinkingLevel || "medium",
+    };
+  }
+
+  function currentModelSelection(): ModelSelection | null {
+    if (!store.selected) return defaultModelSelection;
+    const selection = selectedSessionModel();
+    if (!selection || selection.providerId === "faux") return null;
+    return selection;
+  }
+
+  function sameModelSelection(a: ModelSelection | null, b: ModelSelection | null): boolean {
+    return a?.providerId === b?.providerId
+      && a?.modelId === b?.modelId
+      && a?.thinkingLevel === b?.thinkingLevel;
+  }
+
+  async function selectModel(selection: ModelSelection): Promise<void> {
+    defaultModelSelection = selection;
+    writeStoredModelSelection(selection);
+    render();
+
+    const selected = store.selected;
+    if (!selected || !isActive(selected.state)) return;
+    if (sameModelSelection(selectedSessionModel(), selection)) return;
+    try {
+      await studioApi.setSessionModel(selected.id, selection);
+    } catch (cause) {
+      composer.showError(errorText(cause));
+    }
+  }
+
+  async function ensureModelProviders(force = false): Promise<void> {
+    if (modelProvidersRequest) {
+      if (!force) return modelProvidersRequest;
+      await modelProvidersRequest;
+      return ensureModelProviders(true);
+    }
+    if (modelProvidersRequested && !force) return;
+
+    modelProvidersRequested = true;
+    modelProvidersLoading = true;
+    modelProvidersError = "";
+    scheduleRender();
+    modelProvidersRequest = (async () => {
+      try {
+        modelProviders = await studioApi.listConfiguredModelProviders();
+        validateDefaultModelSelection();
+      } catch (cause) {
+        modelProvidersError = errorText(cause);
+        modelProvidersRequested = false;
+      } finally {
+        modelProvidersLoading = false;
+        modelProvidersRequest = null;
+        scheduleRender();
+      }
+    })();
+    return modelProvidersRequest;
+  }
+
+  function validateDefaultModelSelection(): void {
+    if (!defaultModelSelection) return;
+    const provider = modelProviders.find((item) => item.id === defaultModelSelection?.providerId);
+    const model = provider?.models.find((item) => item.id === defaultModelSelection?.modelId);
+    if (!provider || !model) {
+      defaultModelSelection = null;
+      writeStoredModelSelection(null);
+      return;
+    }
+    if (model.thinkingLevels.includes(defaultModelSelection.thinkingLevel)) return;
+    defaultModelSelection = {
+      ...defaultModelSelection,
+      thinkingLevel: model.thinkingLevels.includes("medium") ? "medium" : model.thinkingLevels[0] ?? "medium",
+    };
+    writeStoredModelSelection(defaultModelSelection);
   }
 
   function openSettings(): void {
@@ -238,6 +354,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     try {
       await studioApi.removeAuthCredential(providerId);
       await refreshAuthProviders();
+      void ensureModelProviders(true);
     } catch (cause) {
       settingsDialog.showListError(errorText(cause));
     }
@@ -257,6 +374,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       if (result.success) {
         settingsDialog.exitLogin();
         void refreshAuthProviders();
+        void ensureModelProviders(true);
         return;
       }
       settingsDialog.showLoginError(result.error || "配置失败");
@@ -270,4 +388,29 @@ export async function startApp(root: HTMLElement): Promise<void> {
     render();
     throw cause;
   }
+}
+
+function readStoredModelSelection(): ModelSelection | null {
+  try {
+    const raw = window.localStorage.getItem(modelSelectionStorageKey);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Record<string, unknown>;
+    const providerId = typeof value.providerId === "string" ? value.providerId.trim() : "";
+    const modelId = typeof value.modelId === "string" ? value.modelId.trim() : "";
+    const thinkingLevel = typeof value.thinkingLevel === "string" ? value.thinkingLevel.trim() : "";
+    if (!providerId || !modelId || !thinkingLevel) return null;
+    return { providerId, modelId, thinkingLevel };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredModelSelection(selection: ModelSelection | null): void {
+  try {
+    if (selection) {
+      window.localStorage.setItem(modelSelectionStorageKey, JSON.stringify(selection));
+    } else {
+      window.localStorage.removeItem(modelSelectionStorageKey);
+    }
+  } catch {}
 }

@@ -9,6 +9,13 @@
   line-height: 1.6;
 }
 
+.settings-dialog-configured {
+  margin: -6px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .settings-dialog-filter {
   margin-bottom: 12px;
 }

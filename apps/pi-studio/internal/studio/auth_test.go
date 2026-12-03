@@ -94,6 +94,26 @@ func TestAuthLoginFlow(t *testing.T) {
 		t.Fatal("anthropic should be configured after login")
 	}
 
+	modelProviders, err := service.ListConfiguredModelProviders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var anthropicModels *ModelProviderInfo
+	for i, provider := range modelProviders {
+		if provider.ID == "anthropic" {
+			anthropicModels = &modelProviders[i]
+		}
+	}
+	if anthropicModels == nil {
+		t.Fatal("configured model providers should include anthropic")
+	}
+	if len(anthropicModels.Models) == 0 {
+		t.Fatal("anthropic should expose models")
+	}
+	if len(anthropicModels.Models[0].ThinkingLevels) == 0 {
+		t.Fatal("anthropic models should expose thinking levels")
+	}
+
 	if err := service.RemoveAuthCredential("anthropic"); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +126,87 @@ func TestAuthLoginFlow(t *testing.T) {
 			t.Fatal("anthropic should be unconfigured after removal")
 		}
 	}
+	modelProviders, err = service.ListConfiguredModelProviders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, provider := range modelProviders {
+		if provider.ID == "anthropic" {
+			t.Fatal("configured model providers should not include anthropic after removal")
+		}
+	}
+}
+
+func TestSessionModelSelection(t *testing.T) {
+	service, tempDir := newTestService(t)
+	defer service.ShutdownAll()
+
+	authFile := filepath.Join(tempDir, "user-data", "auth.json")
+	if err := os.MkdirAll(filepath.Dir(authFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(authFile, []byte(`{"anthropic":{"type":"api_key","key":"sk-ant-test-key"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	providers, err := service.ListConfiguredModelProviders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var anthropic *ModelProviderInfo
+	for i, provider := range providers {
+		if provider.ID == "anthropic" {
+			anthropic = &providers[i]
+		}
+	}
+	if anthropic == nil || len(anthropic.Models) == 0 {
+		t.Fatal("anthropic models are missing")
+	}
+	model := anthropic.Models[0]
+	if len(model.ThinkingLevels) == 0 {
+		t.Fatal("thinking levels are missing")
+	}
+
+	projectPath := makeProject(t, tempDir, "模型项目")
+	initialLevel := model.ThinkingLevels[0]
+	info, err := service.CreateSession(CreateSessionInput{
+		ProjectPath:   projectPath,
+		ProviderID:    anthropic.ID,
+		ModelID:       model.ID,
+		ThinkingLevel: initialLevel,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.CloseSession(info.ID)
+	if info.ModelProviderID != anthropic.ID || info.ModelID != model.ID {
+		t.Fatalf("created model: %s/%s", info.ModelProviderID, info.ModelID)
+	}
+	if info.ThinkingLevel != initialLevel {
+		t.Fatalf("created thinking level: %s", info.ThinkingLevel)
+	}
+
+	nextLevel := model.ThinkingLevels[len(model.ThinkingLevels)-1]
+	if err := service.SetSessionModel(info.ID, ModelSelection{
+		ProviderID:    anthropic.ID,
+		ModelID:       model.ID,
+		ThinkingLevel: nextLevel,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range service.ListSessions() {
+		if item.ID != info.ID {
+			continue
+		}
+		if item.ModelProviderID != anthropic.ID || item.ModelID != model.ID {
+			t.Fatalf("updated model: %s/%s", item.ModelProviderID, item.ModelID)
+		}
+		if item.ThinkingLevel != nextLevel {
+			t.Fatalf("updated thinking level: %s", item.ThinkingLevel)
+		}
+		return
+	}
+	t.Fatal("session is missing")
 }
 
 func TestAuthCancelLogin(t *testing.T) {

@@ -25,7 +25,14 @@ export type PromptComposerView = {
   focusInput(): void;
 };
 
-export function createPromptComposer(callbacks: PromptComposerCallbacks): PromptComposerView {
+export type PromptComposerOptions = {
+  modelSelector?: HTMLElement;
+};
+
+export function createPromptComposer(
+  callbacks: PromptComposerCallbacks,
+  options: PromptComposerOptions = {},
+): PromptComposerView {
   const element = document.createElement("form");
   element.id = "prompt-form";
   element.className = "composer";
@@ -48,6 +55,7 @@ export function createPromptComposer(callbacks: PromptComposerCallbacks): Prompt
   const sendButton = requiredElement<HTMLButtonElement>(element, "#send-button");
   const stopButton = requiredElement<HTMLButtonElement>(element, "#stop-button");
   const closeSessionButton = requiredElement<HTMLButtonElement>(element, "#close-session-button");
+  if (options.modelSelector) sendButton.before(options.modelSelector);
 
   let externalError = "";
   let localError = "";

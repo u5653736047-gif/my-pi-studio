@@ -14,6 +14,7 @@ import {
   fauxText,
   fauxThinking,
   fauxToolCall,
+  getSupportedThinkingLevels,
 } from "@earendil-works/pi-ai";
 
 type Command = {
@@ -27,6 +28,8 @@ type Command = {
   scriptedText?: string;
   tokensPerSecond?: number;
   providerId?: string;
+  modelId?: string;
+  thinkingLevel?: string;
   loginId?: string;
   promptId?: string;
   value?: string;
@@ -34,6 +37,7 @@ type Command = {
 
 let session: any;
 let sessionManager: any;
+let sessionModelRuntime: any;
 let unsubscribe: (() => void) | undefined;
 let activePrompt: Promise<void> | undefined;
 let lastSessionDisplayName = "";
@@ -112,6 +116,22 @@ function runtimeName() {
   return process.versions.bun ? "bun" : "node";
 }
 
+const thinkingLevels = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+function normalizeThinkingLevel(value: string | undefined): string {
+  const level = value?.trim();
+  return level && thinkingLevels.has(level) ? level : "medium";
+}
+
+async function findAvailableModel(runtime: any, providerId: string, modelId: string) {
+  const auth = await runtime.checkAuth(providerId);
+  if (!auth) throw new Error(`Provider is not configured: ${providerId}`);
+  const models = await runtime.getAvailable(providerId);
+  const model = models.find((item: any) => item.id === modelId);
+  if (!model) throw new Error(`Unknown or unavailable model: ${providerId}/${modelId}`);
+  return model;
+}
+
 function messageText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -184,6 +204,15 @@ async function createSession(command: Command) {
   });
   modelRuntime.registerNativeProvider(faux.provider);
 
+  let model = faux.getModel();
+  const thinkingLevel = normalizeThinkingLevel(command.thinkingLevel);
+  if (command.providerId || command.modelId) {
+    if (!command.providerId || !command.modelId) {
+      throw new Error("create requires providerId and modelId together");
+    }
+    model = await findAvailableModel(modelRuntime, command.providerId, command.modelId);
+  }
+
   const settingsManager = SettingsManager.inMemory({
     cacheWarming: "off",
     defaultTools: ["ls"],
@@ -204,17 +233,18 @@ async function createSession(command: Command) {
   const manager = SessionManager.create(command.cwd, join(command.agentDir, "sessions"));
   const result = await createAgentSession({
     cwd: command.cwd,
-    model: faux.getModel(),
+    model,
     modelRuntime,
     settingsManager,
     sessionManager: manager,
     resourceLoader,
     tools: ["ls"],
-    thinkingLevel: "medium",
+    thinkingLevel,
   });
 
   session = result.session;
   sessionManager = manager;
+  sessionModelRuntime = modelRuntime;
   lastSessionDisplayName = "";
   unsubscribe = session.subscribe((event: any) => {
     send({ type: "event", event: wireSessionEvent(event) });
@@ -236,7 +266,10 @@ async function createSession(command: Command) {
     runtimeVersion: process.version,
     sessionId: session.sessionId,
     displayName: currentSessionDisplayName(),
-    model: `${faux.getModel().provider}/${faux.getModel().id}`,
+    model: `${model.provider}/${model.id}`,
+    providerId: model.provider,
+    modelId: model.id,
+    thinkingLevel: session.thinkingLevel ?? thinkingLevel,
   };
 }
 
@@ -262,6 +295,24 @@ async function startPrompt(command: Command) {
   return { disposition: "started" };
 }
 
+async function setSessionModel(command: Command) {
+  if (!session) throw new Error("Session does not exist");
+  if (!sessionModelRuntime) throw new Error("Session model runtime does not exist");
+  if (!command.providerId) throw new Error("set_model requires providerId");
+  if (!command.modelId) throw new Error("set_model requires modelId");
+
+  const model = await findAvailableModel(sessionModelRuntime, command.providerId, command.modelId);
+  await session.setModel(model);
+  session.setThinkingLevel(normalizeThinkingLevel(command.thinkingLevel));
+
+  return {
+    model: `${model.provider}/${model.id}`,
+    providerId: model.provider,
+    modelId: model.id,
+    thinkingLevel: session.thinkingLevel ?? normalizeThinkingLevel(command.thinkingLevel),
+  };
+}
+
 async function disposeSession() {
   abortAuthLogins("Host is shutting down");
   unsubscribe?.();
@@ -270,6 +321,7 @@ async function disposeSession() {
     session.dispose();
     session = undefined;
     sessionManager = undefined;
+    sessionModelRuntime = undefined;
     lastSessionDisplayName = "";
   }
   if (authRuntime) {
@@ -301,6 +353,41 @@ async function listAuthProviders(command: Command) {
       name: provider.name,
       credentialType: credentialTypes.get(provider.id),
     });
+  }
+  providers.sort((a, b) => a.name.localeCompare(b.name));
+  return { providers };
+}
+
+async function listConfiguredModelProviders(command: Command) {
+  const runtime = await getAuthRuntime(command);
+  const credentials = await runtime.listCredentials();
+  const providers = [];
+  const seen = new Set<string>();
+  for (const credential of credentials) {
+    if (seen.has(credential.providerId)) continue;
+    seen.add(credential.providerId);
+    const provider = runtime.getProvider(credential.providerId);
+    if (!provider?.auth?.apiKey?.login) continue;
+    try {
+      const auth = await runtime.checkAuth(provider.id);
+      if (!auth) continue;
+      const availableModels = await runtime.getAvailable(provider.id);
+      const models = availableModels
+        .map((model: any) => ({
+          id: model.id,
+          name: model.name || model.id,
+          reasoning: model.reasoning === true,
+          thinkingLevels: getSupportedThinkingLevels(model),
+        }))
+        .sort((a: any, b: any) => a.name.localeCompare(b.name));
+      providers.push({
+        id: provider.id,
+        name: provider.name,
+        models,
+      });
+    } catch {
+      continue;
+    }
   }
   providers.sort((a, b) => a.name.localeCompare(b.name));
   return { providers };
@@ -432,6 +519,9 @@ async function handleCommand(command: Command) {
     case "prompt":
       respond(command.id, true, await startPrompt(command));
       return;
+    case "set_model":
+      respond(command.id, true, await setSessionModel(command));
+      return;
     case "abort":
       if (!session) throw new Error("Session does not exist");
       await session.abort();
@@ -439,6 +529,9 @@ async function handleCommand(command: Command) {
       return;
     case "auth_providers":
       respond(command.id, true, await listAuthProviders(command));
+      return;
+    case "model_providers":
+      respond(command.id, true, await listConfiguredModelProviders(command));
       return;
     case "auth_login":
       respond(command.id, true, await startAuthLogin(command));
