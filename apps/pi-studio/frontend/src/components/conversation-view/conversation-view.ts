@@ -3,15 +3,22 @@ import "./conversation-view.css";
 import { requiredElement } from "../../lib/dom";
 import type { Session } from "../../models/session";
 import type {
-  AssistantConversationEntry,
   ConversationBlock,
   ConversationEntry,
+  ConversationRoundStatus,
   NoticeConversationEntry,
   TextConversationBlock,
   ThinkingConversationBlock,
   ToolConversationBlock,
   UserConversationEntry,
 } from "../../state/conversation";
+import {
+  conversationRunRevision,
+  groupConversationRuns,
+  splitConversationRun,
+  type ConversationRun,
+  type ConversationRunSplit,
+} from "../../state/conversation-run";
 import { stateLabel } from "../../state/sessions";
 import { renderMarkdown } from "./markdown";
 
@@ -34,6 +41,11 @@ export type ConversationView = {
 type EntryNode = {
   node: HTMLElement;
   revision: number;
+};
+
+type RunNode = {
+  node: HTMLElement;
+  revision: string;
 };
 
 type ScrollMemory = {
@@ -77,7 +89,10 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   const bottomButton = requiredElement<HTMLButtonElement>(element, ".conversation-view-bottom-button");
 
   const entryNodes = new Map<string, EntryNode>();
+  const runNodes = new Map<string, RunNode>();
+  const blockNodes = new Map<string, EntryNode>();
   const expandedOverrides = new Map<string, boolean>();
+  const runExpansionOverrides = new Map<string, boolean>();
   const scrollMemory = new Map<string, ScrollMemory>();
   const contentSignatures = new Map<string, string>();
   const unreadSessions = new Set<string>();
@@ -127,7 +142,11 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
   function clearEntryNodes(): void {
     for (const record of entryNodes.values()) record.node.remove();
+    for (const record of runNodes.values()) record.node.remove();
+    for (const record of blockNodes.values()) record.node.remove();
     entryNodes.clear();
+    runNodes.clear();
+    blockNodes.clear();
   }
 
   function distanceToBottom(): number {
@@ -186,27 +205,94 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   function renderEntries(session: Session | undefined, entries: readonly ConversationEntry[]): void {
     renderEmpty(session, entries);
 
-    const visibleIds = new Set<string>();
-    for (const entry of entries) {
-      visibleIds.add(entry.id);
-      let record = entryNodes.get(entry.id);
-      if (!record) {
-        record = { node: renderEntry(entry), revision: entry.revision };
-        entryNodes.set(entry.id, record);
-      } else if (record.revision !== entry.revision) {
-        const nextNode = renderEntry(entry);
-        record.node.replaceWith(nextNode);
-        record.node = nextNode;
-        record.revision = entry.revision;
+    const rows = groupConversationRuns(entries);
+    const visibleEntryIds = new Set<string>();
+    const visibleRunKeys = new Set<string>();
+    const visibleBlockIds = new Set<string>();
+
+    for (const row of rows) {
+      if (row.kind === "user" || row.kind === "notice") {
+        visibleEntryIds.add(row.entry.id);
+        items.appendChild(cachedEntryNode(row.entry));
+        continue;
       }
-      items.appendChild(record.node);
+      visibleRunKeys.add(row.run.key);
+      syncRunContent(row.run, visibleEntryIds, visibleBlockIds);
+      items.appendChild(cachedRunNode(row.run));
     }
 
     for (const [id, record] of entryNodes) {
-      if (visibleIds.has(id)) continue;
+      if (visibleEntryIds.has(id)) continue;
       record.node.remove();
       entryNodes.delete(id);
     }
+    for (const [key, record] of runNodes) {
+      if (visibleRunKeys.has(key)) continue;
+      record.node.remove();
+      runNodes.delete(key);
+    }
+    for (const [id, record] of blockNodes) {
+      if (visibleBlockIds.has(id)) continue;
+      record.node.remove();
+      blockNodes.delete(id);
+    }
+  }
+
+  function syncRunContent(run: ConversationRun, visibleEntryIds: Set<string>, visibleBlockIds: Set<string>): void {
+    for (const notice of run.notices) visibleEntryIds.add(notice.id);
+    for (const entry of run.entries) {
+      for (const block of entry.blocks) {
+        visibleBlockIds.add(block.id);
+        cachedBlockNode(block);
+      }
+    }
+  }
+
+  function cachedEntryNode(entry: UserConversationEntry | NoticeConversationEntry): HTMLElement {
+    let record = entryNodes.get(entry.id);
+    if (!record) {
+      record = { node: renderStandaloneEntry(entry), revision: entry.revision };
+      entryNodes.set(entry.id, record);
+    } else if (record.revision !== entry.revision) {
+      const nextNode = renderStandaloneEntry(entry);
+      record.node.replaceWith(nextNode);
+      record.node = nextNode;
+      record.revision = entry.revision;
+    }
+    return record.node;
+  }
+
+  function cachedRunNode(run: ConversationRun): HTMLElement {
+    const revision = runNodeRevision(run);
+    let record = runNodes.get(run.key);
+    if (!record) {
+      record = { node: renderRun(run), revision };
+      runNodes.set(run.key, record);
+    } else if (record.revision !== revision) {
+      const nextNode = renderRun(run);
+      record.node.replaceWith(nextNode);
+      record.node = nextNode;
+      record.revision = revision;
+    }
+    return record.node;
+  }
+
+  function cachedBlockNode(block: ConversationBlock): HTMLElement {
+    let record = blockNodes.get(block.id);
+    if (!record) {
+      record = { node: renderBlock(block), revision: block.revision };
+      blockNodes.set(block.id, record);
+    } else if (record.revision !== block.revision) {
+      const nextNode = renderBlock(block);
+      record.node.replaceWith(nextNode);
+      record.node = nextNode;
+      record.revision = block.revision;
+    }
+    return record.node;
+  }
+
+  function runNodeRevision(run: ConversationRun): string {
+    return `${conversationRunRevision(run)}:${isRunExpanded(run)}`;
   }
 
   function renderEmpty(session: Session | undefined, entries: readonly ConversationEntry[]): void {
@@ -246,12 +332,10 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       : "创建或选择一个会话开始工作。";
   }
 
-  function renderEntry(entry: ConversationEntry): HTMLElement {
+  function renderStandaloneEntry(entry: UserConversationEntry | NoticeConversationEntry): HTMLElement {
     switch (entry.kind) {
       case "user":
         return renderUserEntry(entry);
-      case "assistant":
-        return renderAssistantEntry(entry);
       case "notice":
         return renderNoticeEntry(entry);
       default:
@@ -277,9 +361,11 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     return article;
   }
 
-  function renderAssistantEntry(entry: AssistantConversationEntry): HTMLElement {
+  function renderRun(run: ConversationRun): HTMLElement {
+    const split = splitConversationRun(run);
+    const active = isRunActive(run);
     const article = document.createElement("article");
-    article.className = `conversation-view-entry conversation-view-assistant-entry${entry.status === "streaming" ? " streaming" : ""}`;
+    article.className = `conversation-view-entry conversation-view-assistant-entry${active ? " streaming" : ""}`;
 
     const marker = document.createElement("div");
     marker.className = "conversation-view-agent-marker";
@@ -289,34 +375,120 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const body = document.createElement("div");
     body.className = "conversation-view-assistant-body";
 
-    if (entry.blocks.length === 0) {
+    const hasBlocks = run.entries.some((entry) => entry.blocks.length > 0);
+    if (!hasBlocks && run.entries.length > 0) {
       const waiting = document.createElement("div");
       waiting.className = "conversation-view-waiting";
       const dot = document.createElement("span");
       dot.className = "conversation-view-waiting-dot";
       const text = document.createElement("span");
-      text.textContent = entry.status === "streaming" ? "Pi 正在准备回复" : "Pi 没有返回内容";
+      text.textContent = active ? "Pi 正在准备回复" : "Pi 没有返回内容";
       waiting.append(dot, text);
       body.append(waiting);
     }
 
-    for (const block of entry.blocks) {
-      body.append(renderBlock(entry, block));
+    const processCount = split.processBlocks.length + split.processNotices.length;
+    if (processCount > 0) {
+      body.append(renderRunProcess(run, split, processCount));
     }
 
-    if (entry.errorMessage) {
-      const error = document.createElement("div");
-      error.className = "conversation-view-inline-error";
-      error.textContent = entry.errorMessage;
-      body.append(error);
-    } else if (entry.status === "stopped") {
-      body.append(createTurnStatus("stopped", "已停止，回复可能不完整"));
-    } else if (entry.status === "completed") {
-      body.append(createTurnStatus("completed", "已完成"));
+    for (const block of split.finalBlocks) {
+      body.append(cachedBlockNode(block));
     }
 
+    appendRunFeedback(run, split, body);
     article.append(marker, body);
     return article;
+  }
+
+  function renderRunProcess(run: ConversationRun, split: ConversationRunSplit, processCount: number): HTMLElement {
+    const expanded = isRunExpanded(run);
+    const status = runExpansionStatus(run);
+    const section = document.createElement("section");
+    section.className = `conversation-view-process ${status}`;
+
+    const toggle = createTraceToggle({
+      expanded,
+      label: "工作过程",
+      meta: `${runProcessStatusText(run)} · ${processCount} 项`,
+      onToggle: () => toggleRun(run, !expanded),
+    });
+    toggle.classList.add("conversation-view-process-toggle");
+
+    const body = document.createElement("div");
+    body.className = "conversation-view-process-body";
+    body.hidden = !expanded;
+
+    const processBlocks = new Set(split.processBlocks);
+    const processNotices = new Set(split.processNotices);
+    for (const entry of run.orderedEntries) {
+      if (entry.kind === "notice") {
+        if (processNotices.has(entry)) body.append(cachedEntryNode(entry));
+        continue;
+      }
+      for (const block of entry.blocks) {
+        if (processBlocks.has(block)) body.append(cachedBlockNode(block));
+      }
+    }
+
+    section.append(toggle, body);
+    return section;
+  }
+
+  function appendRunFeedback(run: ConversationRun, split: ConversationRunSplit, body: HTMLElement): void {
+    const errorMessages: string[] = [];
+    if (run.round) {
+      if (split.terminalErrorMessage) errorMessages.push(split.terminalErrorMessage);
+    } else {
+      for (const entry of run.entries) {
+        if (entry.errorMessage && !errorMessages.includes(entry.errorMessage)) errorMessages.push(entry.errorMessage);
+      }
+    }
+    for (const text of errorMessages) {
+      const error = document.createElement("div");
+      error.className = "conversation-view-inline-error";
+      error.textContent = text;
+      body.append(error);
+    }
+
+    if (run.round?.status === "error" && errorMessages.length === 0) {
+      const error = document.createElement("div");
+      error.className = "conversation-view-inline-error";
+      error.textContent = split.terminalErrorNotice?.text ?? "本轮运行失败";
+      body.append(error);
+    }
+
+    if (errorMessages.length > 0 || run.round?.status === "error") return;
+    const stopped = run.round?.status === "stopped" || run.entries.some((entry) => entry.status === "stopped");
+    if (stopped) {
+      body.append(createTurnStatus("stopped", "已停止，回复可能不完整"));
+      return;
+    }
+    const completed = run.round
+      ? run.round.status === "completed"
+      : run.entries.length > 0 && run.entries.every((entry) => entry.status === "completed");
+    if (completed) body.append(createTurnStatus("completed", "已完成"));
+  }
+
+  function isRunActive(run: ConversationRun): boolean {
+    if (run.round) return run.round.status === "active";
+    return run.entries.some((entry) => entry.status === "streaming");
+  }
+
+  function runProcessStatusText(run: ConversationRun): string {
+    const status = runExpansionStatus(run);
+    switch (status) {
+      case "active":
+        return "进行中";
+      case "completed":
+        return "已完成";
+      case "stopped":
+        return "已停止";
+      case "error":
+        return "错误";
+      default:
+        return status;
+    }
   }
 
   function createTurnStatus(status: "completed" | "stopped", text: string): HTMLElement {
@@ -334,20 +506,20 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     return article;
   }
 
-  function renderBlock(entry: AssistantConversationEntry, block: ConversationBlock): HTMLElement {
+  function renderBlock(block: ConversationBlock): HTMLElement {
     switch (block.kind) {
       case "thinking":
-        return renderThinkingBlock(entry, block);
+        return renderThinkingBlock(block);
       case "text":
         return renderTextBlock(block);
       case "tool":
-        return renderToolBlock(entry, block);
+        return renderToolBlock(block);
       default:
         return document.createElement("div");
     }
   }
 
-  function renderThinkingBlock(entry: AssistantConversationEntry, block: ThinkingConversationBlock): HTMLElement {
+  function renderThinkingBlock(block: ThinkingConversationBlock): HTMLElement {
     const expanded = isExpanded(block, block.streaming);
     const section = document.createElement("section");
     section.className = `conversation-view-thinking${block.streaming ? " streaming" : ""}`;
@@ -356,7 +528,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       expanded,
       label: block.streaming ? "正在思考" : "思考完成",
       meta: block.streaming ? "接收中" : `${block.text.length} 字`,
-      onToggle: () => toggleBlock(entry, block, !expanded),
+      onToggle: () => toggleBlock(block, !expanded),
     });
 
     const body = document.createElement("div");
@@ -390,7 +562,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     return container;
   }
 
-  function renderToolBlock(entry: AssistantConversationEntry, block: ToolConversationBlock): HTMLElement {
+  function renderToolBlock(block: ToolConversationBlock): HTMLElement {
     const active = block.status === "preparing" || block.status === "pending" || block.status === "running";
     const expanded = isExpanded(block, active || block.status === "failed" || block.status === "stopped");
     const section = document.createElement("section");
@@ -406,7 +578,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       label: block.name || "tool",
       meta: metaText,
       tool: true,
-      onToggle: () => toggleBlock(entry, block, !expanded),
+      onToggle: () => toggleBlock(block, !expanded),
     });
     if (block.toolCallId) toggle.title = block.toolCallId;
     if (block.status === "running" && block.startedAt) {
@@ -501,18 +673,43 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     return hint;
   }
 
-  function toggleBlock(entry: AssistantConversationEntry, block: ConversationBlock, expanded: boolean): void {
+  function toggleBlock(block: ConversationBlock, expanded: boolean): void {
     expandedOverrides.set(expansionKey(block), expanded);
-    const record = entryNodes.get(entry.id);
+    const record = blockNodes.get(block.id);
     if (!record) {
       render(currentState);
       return;
     }
-    const nextNode = renderEntry(entry);
+    const nextNode = renderBlock(block);
     record.node.replaceWith(nextNode);
     record.node = nextNode;
-    record.revision = entry.revision;
+    record.revision = block.revision;
     applyScrollPosition();
+  }
+
+  function toggleRun(run: ConversationRun, expanded: boolean): void {
+    runExpansionOverrides.set(runExpansionKey(run), expanded);
+    render(currentState);
+  }
+
+  function isRunExpanded(run: ConversationRun): boolean {
+    return runExpansionOverrides.get(runExpansionKey(run)) ?? automaticRunExpanded(run);
+  }
+
+  function automaticRunExpanded(run: ConversationRun): boolean {
+    return runExpansionStatus(run) !== "completed";
+  }
+
+  function runExpansionStatus(run: ConversationRun): ConversationRoundStatus {
+    if (run.round) return run.round.status;
+    if (run.entries.some((entry) => entry.status === "streaming")) return "active";
+    if (run.entries.some((entry) => entry.status === "error")) return "error";
+    if (run.entries.some((entry) => entry.status === "stopped")) return "stopped";
+    return "completed";
+  }
+
+  function runExpansionKey(run: ConversationRun): string {
+    return `${currentSessionId}:${run.key}:${runExpansionStatus(run)}`;
   }
 
   function isExpanded(block: ConversationBlock, automatic: boolean): boolean {
@@ -558,7 +755,8 @@ function contentSignature(entries: readonly ConversationEntry[]): string {
   return entries
     .map((entry) => {
       const blockCount = entry.kind === "assistant" ? entry.blocks.length : 0;
-      return `${entry.kind}:${entry.id}:${entry.revision}:${blockCount}`;
+      const round = entry.round ? `${entry.round.id}:${entry.round.status}` : "";
+      return `${entry.kind}:${entry.id}:${entry.revision}:${blockCount}:${round}`;
     })
     .join("|");
 }

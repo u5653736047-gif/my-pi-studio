@@ -228,6 +228,25 @@
   margin: 7px 0;
 }
 
+.conversation-view-process {
+  margin: 7px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 48%, transparent);
+}
+
+.conversation-view-process.active {
+  border-color: color-mix(in srgb, var(--running) 24%, transparent);
+}
+
+.conversation-view-process.error {
+  border-color: color-mix(in srgb, var(--danger) 24%, transparent);
+}
+
+.conversation-view-process.stopped {
+  border-color: color-mix(in srgb, var(--warning) 24%, transparent);
+}
+
 .conversation-view-trace-toggle {
   display: flex;
   align-items: center;
@@ -307,6 +326,21 @@
 
 .conversation-view-trace-chevron.expanded {
   transform: rotate(90deg);
+}
+
+.conversation-view-process-toggle {
+  min-height: 32px;
+  padding-right: 8px;
+}
+
+.conversation-view-process-body {
+  margin: 0 7px 7px 15px;
+  padding: 1px 0 2px 14px;
+  border-left: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
+}
+
+.conversation-view-process-body .conversation-view-notice {
+  margin: 7px 0;
 }
 
 .conversation-view-thinking-body,
