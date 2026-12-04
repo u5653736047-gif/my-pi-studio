@@ -692,6 +692,7 @@ func hasEvent(events []SessionEvent, kind, name string) bool {
 
 func hasStreamingWireEvents(service *Service, sessionID string) bool {
 	sawThinkingDelta := false
+	sawThinkingDuration := false
 	sawTextDelta := false
 	sawToolStartMetadata := false
 	for _, event := range service.SessionEvents(sessionID) {
@@ -710,6 +711,9 @@ func hasStreamingWireEvents(service *Service, sessionID string) bool {
 		case "thinking_delta":
 			delta, _ := update["delta"].(string)
 			sawThinkingDelta = sawThinkingDelta || delta != ""
+		case "thinking_end":
+			duration, ok := update["thinkingDurationMs"].(float64)
+			sawThinkingDuration = sawThinkingDuration || (ok && duration >= 0)
 		case "text_delta":
 			delta, _ := update["delta"].(string)
 			sawTextDelta = sawTextDelta || delta != ""
@@ -719,7 +723,7 @@ func hasStreamingWireEvents(service *Service, sessionID string) bool {
 			sawToolStartMetadata = sawToolStartMetadata || (id != "" && toolName == "ls")
 		}
 	}
-	return sawThinkingDelta && sawTextDelta && sawToolStartMetadata
+	return sawThinkingDelta && sawThinkingDuration && sawTextDelta && sawToolStartMetadata
 }
 
 func hasInvalidWireUpdate(service *Service, sessionID string) bool {

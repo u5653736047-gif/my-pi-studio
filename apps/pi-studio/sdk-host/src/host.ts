@@ -51,6 +51,7 @@ const FAUX_THINKING_TEXT = "我需要先查看项目目录。";
 const FAUX_TOKENS_PER_SECOND = 80;
 
 const sessions = new Map<string, HostedSession>();
+const thinkingClocks = new Map<string, { startedAt: number; lastDeltaAt?: number }>();
 
 let runtimePromise: Promise<any> | undefined;
 let faux: ReturnType<typeof fauxProvider> | undefined;
@@ -116,9 +117,48 @@ function hostEvent(name: string, data?: unknown, sessionId?: string) {
   send({ type: "host_event", name, data, ...(sessionId ? { sessionId } : {}) });
 }
 
-function wireSessionEvent(event: any) {
+function monotonicNowMs() {
+  return typeof performance === "undefined" ? Date.now() : performance.now();
+}
+
+function thinkingClockKey(sessionId: string, event: any, assistantMessageEvent: any): string {
+  const messageTime = event.message?.timestamp ?? assistantMessageEvent.partial?.timestamp ?? "unknown";
+  const contentIndex = assistantMessageEvent.contentIndex ?? 0;
+  return `${sessionId}:${messageTime}:${contentIndex}`;
+}
+
+function clearThinkingClocks(sessionId: string): void {
+  for (const key of thinkingClocks.keys()) {
+    if (key.startsWith(`${sessionId}:`)) thinkingClocks.delete(key);
+  }
+}
+
+function wireSessionEvent(event: any, sessionId: string) {
+  if (event?.type === "agent_end" || event?.type === "agent_settled") clearThinkingClocks(sessionId);
   if (event?.type !== "message_update") return event;
   const assistantMessageEvent = { ...(event.assistantMessageEvent ?? {}) };
+  if (
+    assistantMessageEvent.type === "thinking_start"
+    || assistantMessageEvent.type === "thinking_delta"
+    || assistantMessageEvent.type === "thinking_end"
+  ) {
+    const key = thinkingClockKey(sessionId, event, assistantMessageEvent);
+    if (assistantMessageEvent.type === "thinking_start") {
+      thinkingClocks.set(key, { startedAt: monotonicNowMs() });
+    } else if (assistantMessageEvent.type === "thinking_delta") {
+      const now = monotonicNowMs();
+      const clock = thinkingClocks.get(key) ?? { startedAt: now };
+      clock.lastDeltaAt = now;
+      thinkingClocks.set(key, clock);
+    } else {
+      const clock = thinkingClocks.get(key);
+      if (clock) {
+        const endedAt = clock.lastDeltaAt ?? monotonicNowMs();
+        assistantMessageEvent.thinkingDurationMs = Math.max(0, Math.round(endedAt - clock.startedAt));
+        thinkingClocks.delete(key);
+      }
+    }
+  }
   if (assistantMessageEvent.type === "toolcall_start") {
     const contentIndex = assistantMessageEvent.contentIndex;
     const partialContent = assistantMessageEvent.partial?.content;
@@ -340,7 +380,7 @@ async function ensureSession(command: Command) {
     agentDir: command.agentDir,
   };
   hosted.unsubscribe = result.session.subscribe((event: any) => {
-    send({ type: "event", sessionId, event: wireSessionEvent(event) });
+    send({ type: "event", sessionId, event: wireSessionEvent(event, sessionId) });
     if (event?.type === "session_info_changed") {
       publishSessionDisplayName(sessionId, hosted);
     }
@@ -418,6 +458,7 @@ async function disposeOne(sessionId: string, hosted: HostedSession) {
   hosted.unsubscribe = undefined;
   hosted.session.dispose();
   sessions.delete(sessionId);
+  clearThinkingClocks(sessionId);
 }
 
 async function disposeAll() {
