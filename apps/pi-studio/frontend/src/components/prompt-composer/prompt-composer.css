@@ -1,4 +1,5 @@
 .composer {
+  position: relative;
   flex: 0 0 auto;
   width: min(880px, calc(100% - 56px));
   margin: 0 auto 18px;
@@ -11,6 +12,19 @@
 
 .composer-centered {
   margin-bottom: 0;
+}
+
+.composer-workspace {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 2px;
+  max-width: calc(100% - 4px);
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .composer:focus-within {

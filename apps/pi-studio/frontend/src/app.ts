@@ -1,10 +1,6 @@
 import { onAuthLoginResult, onAuthPrompt, onSessionChanged, onSessionEvent, studioApi } from "./api/studio";
 import { createConversationView } from "./components/conversation-view/conversation-view";
 import {
-  createSessionDialog,
-  type CreateSessionFormInput,
-} from "./components/create-session-dialog/create-session-dialog";
-import {
   createNavigationRail,
   type NavigationRailView,
 } from "./components/navigation-rail/navigation-rail";
@@ -16,9 +12,11 @@ import { errorText } from "./lib/errors";
 import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
 import { ConversationStore } from "./state/conversation";
-import { isActive, SessionStore } from "./state/sessions";
+import { isActive, newSessionWorkspacePath, SessionStore } from "./state/sessions";
 
 const modelSelectionStorageKey = "pi-studio.model-selection";
+
+type WorkspaceMode = "no-session" | "draft" | "conversation";
 
 export async function startApp(root: HTMLElement): Promise<void> {
   root.replaceChildren();
@@ -32,12 +30,6 @@ export async function startApp(root: HTMLElement): Promise<void> {
   let defaultModelSelection = readStoredModelSelection();
   const conversationStore = new ConversationStore();
   const hydratedConversations = new Set<string>();
-  const dialog = createSessionDialog({
-    onPickProject: () => studioApi.pickProject(),
-    onSubmit(input) {
-      void createSession(input);
-    },
-  });
   const settingsDialog = createSettingsDialog({
     onConfigure(providerId) {
       void startAuthLogin(providerId);
@@ -66,14 +58,14 @@ export async function startApp(root: HTMLElement): Promise<void> {
   const composer = createPromptComposer({
     onSend: sendPrompt,
     onStop: stopSession,
-    onClose: closeSession,
   }, {
     modelSelector: modelSelector.element,
   });
   const conversationView = createConversationView();
   let navigationRail!: NavigationRailView;
   const sessionList = createSessionList({
-    onCreate: () => dialog.open(),
+    onCreate: createDefaultSession,
+    onCreateInWorkspace: createSessionInWorkspace,
     onSelect: selectSession,
     onCollapseChange(collapsed) {
       navigationRail.setSessionsExpanded(!collapsed);
@@ -86,7 +78,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onPickWorkspace: () => {
       void pickWorkspace();
     },
-    onCreateSession: () => dialog.open(),
+    onCreateSession: createDefaultSession,
     onOpenSettings: openSettings,
   });
   navigationRail.setSessionsExpanded(!sessionList.isCollapsed());
@@ -97,12 +89,14 @@ export async function startApp(root: HTMLElement): Promise<void> {
   workspace.className = "workspace";
   workspace.append(conversationView.element, composer.element);
   shell.append(navigationRail.element, sessionList.element, workspace);
-  root.append(shell, dialog.element, settingsDialog.element);
+  root.append(shell, settingsDialog.element);
 
   document.addEventListener("keydown", handleShortcut);
 
   let activeLogin: { loginId: string; providerId: string } | null = null;
   let providerCache: AuthProvider[] = [];
+  let draft: { projectPath: string; allowDuplicate: boolean } | null = null;
+  let creatingSession = false;
 
   let renderQueued = false;
 
@@ -117,18 +111,18 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   function render(): void {
     const selected = store.selected;
-    const isEmptySession = !selected || !selected.hasUserMessages;
-    workspace.classList.toggle("workspace-empty", isEmptySession);
+    const mode: WorkspaceMode = draft ? "draft" : selected ? "conversation" : "no-session";
+    workspace.dataset.mode = mode;
     sessionList.render(store.list(), store.selectedId);
     conversationView.render({
       session: selected,
       entries: selected ? conversationStore.entries(selected.id) : [],
     });
     composer.render({
-      placement: isEmptySession ? "center" : "bottom",
-      canSend: selected?.state === "running",
+      placement: mode === "conversation" ? "bottom" : "center",
+      workspacePath: draft?.projectPath ?? selected?.projectPath ?? "",
+      canSend: !creatingSession && (!selected || selected.state === "running" || selected.state === "error"),
       canStop: selected?.state === "busy",
-      canClose: Boolean(selected && isActive(selected.state)),
       error: selected?.lastError ?? "",
     });
     modelSelector.render({
@@ -142,6 +136,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   function selectSession(sessionId: string | null): void {
     composer.clearError();
+    if (sessionId) draft = null;
     store.select(sessionId);
     if (sessionId) void hydrateConversation(sessionId);
   }
@@ -162,15 +157,13 @@ export async function startApp(root: HTMLElement): Promise<void> {
     if (!(event.ctrlKey || event.metaKey)) {
       if (event.key === "Escape" && settingsDialog.isOpen) {
         settingsDialog.close();
-        return;
       }
-      if (event.key === "Escape" && dialog.isOpen) dialog.close();
       return;
     }
     const key = event.key.toLowerCase();
     if (key === "n") {
       event.preventDefault();
-      dialog.open();
+      if (!settingsDialog.isOpen) createDefaultSession();
     }
     if (key === "k") {
       event.preventDefault();
@@ -180,7 +173,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       event.preventDefault();
       sessionList.toggleCollapsed();
     }
-    if (key === "l" && store.selected?.state === "running") {
+    if (key === "l" && (!store.selected || store.selected.state === "running")) {
       event.preventDefault();
       composer.focusInput();
     }
@@ -190,57 +183,83 @@ export async function startApp(root: HTMLElement): Promise<void> {
     try {
       const projectPath = await studioApi.pickProject();
       if (!projectPath) return;
-      dialog.open(projectPath);
+      void startDraft(projectPath);
     } catch (cause) {
       composer.showError(errorText(cause));
     }
   }
 
-  async function createSession(input: CreateSessionFormInput): Promise<void> {
+  function createSessionInWorkspace(projectPath: string): void {
+    void startDraft(projectPath);
+  }
+
+  function createDefaultSession(): void {
+    const projectPath = draft?.projectPath ?? newSessionWorkspacePath(store.list(), store.selected);
+    if (!projectPath) {
+      void pickWorkspace();
+      return;
+    }
+    createSessionInWorkspace(projectPath);
+  }
+
+  async function startDraft(projectPath: string): Promise<void> {
     try {
-      const duplicates = await studioApi.projectSessions(input.projectPath);
+      const duplicates = await studioApi.projectSessions(projectPath);
       let allowDuplicate = false;
       if (duplicates.length > 0) {
         allowDuplicate = window.confirm(`这个项目已经有 ${duplicates.length} 个正在运行的会话。继续创建吗？`);
         if (!allowDuplicate) return;
       }
-      const info = await studioApi.createSession({
-        projectPath: input.projectPath,
-        allowDuplicate,
-        providerId: defaultModelSelection?.providerId,
-        modelId: defaultModelSelection?.modelId,
-        thinkingLevel: defaultModelSelection?.thinkingLevel,
-      });
-      store.upsert(info);
-      selectSession(info.id);
-      dialog.close();
-      dialog.reset();
-      composer.clearMessage();
+      draft = { projectPath, allowDuplicate };
+      store.select(null);
       composer.clearError();
       render();
       composer.focusInput();
     } catch (cause) {
-      dialog.showError(errorText(cause));
+      composer.showError(errorText(cause));
     }
   }
 
-  async function sendPrompt(message: string): Promise<void> {
-    const sessionId = store.selectedId;
-    if (!sessionId) return;
-    await studioApi.sendPrompt(sessionId, message);
+  async function sendPrompt(message: string): Promise<boolean> {
+    if (!draft) {
+      const sessionId = store.selectedId;
+      if (sessionId) {
+        await studioApi.sendPrompt(sessionId, message);
+        return true;
+      }
+    }
+    if (creatingSession) return false;
+    creatingSession = true;
+    render();
+    try {
+      if (!draft) {
+        const projectPath = await studioApi.pickProject();
+        if (!projectPath) return false;
+        draft = { projectPath, allowDuplicate: false };
+      }
+      const pending = draft;
+      const info = await studioApi.createSession({
+        projectPath: pending.projectPath,
+        allowDuplicate: pending.allowDuplicate,
+        providerId: defaultModelSelection?.providerId,
+        modelId: defaultModelSelection?.modelId,
+        thinkingLevel: defaultModelSelection?.thinkingLevel,
+      });
+      draft = null;
+      store.upsert(info);
+      selectSession(info.id);
+      await studioApi.sendPrompt(info.id, message);
+      return true;
+    } finally {
+      creatingSession = false;
+      render();
+    }
   }
 
   async function stopSession(): Promise<void> {
     const sessionId = store.selectedId;
     if (!sessionId) return;
     await studioApi.stopSession(sessionId);
-  }
-
-  async function closeSession(): Promise<void> {
-    const sessionId = store.selectedId;
-    if (!sessionId) return;
-    if (!window.confirm("关闭这个会话吗？Pi 进程会停止。")) return;
-    await studioApi.closeSession(sessionId);
   }
 
   function selectedSessionModel(): ModelSelection | null {

@@ -5,7 +5,6 @@ const (
 	SessionRunning  = "running"
 	SessionBusy     = "busy"
 	SessionStopping = "stopping"
-	SessionStopped  = "stopped"
 	SessionError    = "error"
 )
 

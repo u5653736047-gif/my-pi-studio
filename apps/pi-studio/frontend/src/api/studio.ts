@@ -18,9 +18,6 @@ export const studioApi = {
   async cancelAuthLogin(loginID: string): Promise<void> {
     await Studio.cancelAuthLogin(loginID);
   },
-  async closeSession(sessionID: string): Promise<void> {
-    await Studio.closeSession(sessionID);
-  },
   async createSession(input: CreateSessionInput): Promise<Session> {
     return toSession(await Studio.createSession(toGeneratedCreateSessionInput(input)));
   },

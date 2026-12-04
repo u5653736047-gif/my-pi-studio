@@ -2,12 +2,23 @@ import "./session-list.css";
 
 import type { Session } from "../../models/session";
 import { requiredElement } from "../../lib/dom";
-import { sessionMatches } from "../../state/sessions";
+import {
+  formatRelativeTime,
+  groupSessionsByWorkspace,
+  sessionMatches,
+  sessionWorkspaceKey,
+  stateLabel,
+} from "../../state/sessions";
+import type { SessionWorkspaceGroup } from "../../state/sessions";
 
 const collapseStorageKey = "pi-studio.sidebar-collapsed";
+const workspaceCollapseStorageKey = "pi-studio.session-list-workspaces-collapsed";
+const initialWorkspaceSessionCount = 10;
+const workspaceSessionPageSize = 10;
 
 export type SessionListCallbacks = {
   onCreate(): void;
+  onCreateInWorkspace(projectPath: string): void;
   onSelect(sessionId: string): void;
   onCollapseChange?(collapsed: boolean): void;
 };
@@ -34,9 +45,10 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
         </button>
       </div>
 
-      <button id="toggle-create" class="button primary new-session-button" type="button">
+      <button id="toggle-create" class="button new-session-button" type="button">
         <span class="button-icon">+</span>
         <span>新建会话</span>
+        <kbd>Ctrl N</kbd>
       </button>
 
       <div class="sidebar-section">
@@ -59,6 +71,8 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   let currentSessions: Session[] = [];
   let currentSelectedSessionId: string | null = null;
   let collapsed = readCollapsed();
+  const collapsedWorkspaceKeys = readCollapsedWorkspaces();
+  const visibleWorkspaceCounts = new Map<string, number>();
 
   applyCollapsed();
 
@@ -97,16 +111,52 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     }
   }
 
+  function readCollapsedWorkspaces(): Set<string> {
+    try {
+      const raw = window.localStorage.getItem(workspaceCollapseStorageKey);
+      if (!raw) return new Set();
+      const value = JSON.parse(raw) as unknown;
+      if (!Array.isArray(value)) return new Set();
+      return new Set(value.filter((item): item is string => typeof item === "string"));
+    } catch {
+      return new Set();
+    }
+  }
+
+  function writeCollapsedWorkspaces(): void {
+    try {
+      window.localStorage.setItem(workspaceCollapseStorageKey, JSON.stringify([...collapsedWorkspaceKeys]));
+    } catch {}
+  }
+
+  function toggleWorkspace(key: string): void {
+    if (collapsedWorkspaceKeys.has(key)) {
+      collapsedWorkspaceKeys.delete(key);
+    } else {
+      collapsedWorkspaceKeys.add(key);
+    }
+    writeCollapsedWorkspaces();
+    draw();
+  }
+
   function render(sessions: Session[], selectedSessionId: string | null): void {
+    const selectionChanged = selectedSessionId !== currentSelectedSessionId;
     currentSessions = sessions;
     currentSelectedSessionId = selectedSessionId;
+    if (selectionChanged && selectedSessionId) {
+      const selected = currentSessions.find((info) => info.id === selectedSessionId);
+      if (selected && collapsedWorkspaceKeys.delete(sessionWorkspaceKey(selected.projectPath))) {
+        writeCollapsedWorkspaces();
+      }
+    }
     draw();
   }
 
   function draw(): void {
     list.replaceChildren();
     const query = search.value.trim().toLowerCase();
-    const visibleSessions = query
+    const searching = query.length > 0;
+    const visibleSessions = searching
       ? currentSessions.filter((info) => sessionMatches(info, query))
       : currentSessions;
 
@@ -119,26 +169,116 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
       return;
     }
 
-    for (const info of visibleSessions) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = `session-item${info.id === currentSelectedSessionId ? " active" : ""}`;
-      button.addEventListener("click", () => callbacks.onSelect(info.id));
-
-      const status = document.createElement("span");
-      status.className = `session-status ${info.state}`;
-
-      const main = document.createElement("div");
-      main.className = "session-main";
-
-      const title = document.createElement("span");
-      title.className = "session-title";
-      title.textContent = info.name || "未命名会话";
-      main.append(title);
-      button.title = `${info.name || "未命名会话"}\n${info.projectPath}`;
-      button.append(status, main);
-      list.append(button);
+    for (const group of groupSessionsByWorkspace(visibleSessions)) {
+      list.append(drawWorkspaceGroup(group, searching));
     }
+  }
+
+  function drawWorkspaceGroup(group: SessionWorkspaceGroup, searching: boolean): HTMLElement {
+    const expanded = searching || !collapsedWorkspaceKeys.has(group.key);
+    const section = document.createElement("section");
+    section.className = "session-list-workspace-group";
+
+    const header = document.createElement("div");
+    header.className = "session-list-workspace-header";
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "session-list-workspace-toggle";
+    toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+    toggle.setAttribute("aria-label", `${group.name}，${group.sessions.length} 个会话`);
+    toggle.title = group.projectPath ? `${group.name}\n${group.projectPath}` : group.name;
+    toggle.addEventListener("click", () => toggleWorkspace(group.key));
+
+    const folder = document.createElement("span");
+    folder.className = "session-list-workspace-folder";
+    folder.innerHTML = `
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4.5 7a1.5 1.5 0 0 1 1.5-1.5h3.7l1.6 2h7.2a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 16.5V7Z" />
+        <path d="M4.5 10.5H20" />
+      </svg>
+    `;
+
+    const name = document.createElement("span");
+    name.className = "session-list-workspace-name";
+    name.textContent = group.name;
+
+    const chevron = document.createElement("span");
+    chevron.className = "session-list-workspace-chevron";
+    chevron.innerHTML = `
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m9 6 6 6-6 6" />
+      </svg>
+    `;
+
+    toggle.append(folder, name, chevron);
+
+    const addButton = document.createElement("button");
+    addButton.type = "button";
+    addButton.className = "session-list-workspace-add";
+    addButton.textContent = "+";
+    addButton.setAttribute("aria-label", `在 ${group.name} 中新建会话`);
+    addButton.title = `在 ${group.name} 中新建会话`;
+    addButton.addEventListener("click", () => callbacks.onCreateInWorkspace(group.projectPath));
+
+    header.append(toggle, addButton);
+    section.append(header);
+    if (expanded) section.append(drawWorkspaceSessions(group, searching));
+    return section;
+  }
+
+  function drawWorkspaceSessions(group: SessionWorkspaceGroup, searching: boolean): HTMLElement {
+    const items = document.createElement("div");
+    items.className = "session-list-workspace-items";
+
+    const visibleCount = visibleWorkspaceCounts.get(group.key) ?? initialWorkspaceSessionCount;
+    const renderedSessions = searching ? group.sessions : group.sessions.slice(0, visibleCount);
+    for (const info of renderedSessions) {
+      items.append(drawSessionItem(info));
+    }
+
+    if (!searching && group.sessions.length > renderedSessions.length) {
+      const loadMore = document.createElement("button");
+      loadMore.type = "button";
+      loadMore.className = "session-list-load-more";
+      loadMore.textContent = `显示更多（还有 ${group.sessions.length - renderedSessions.length} 个）`;
+      loadMore.addEventListener("click", () => {
+        visibleWorkspaceCounts.set(group.key, visibleCount + workspaceSessionPageSize);
+        draw();
+      });
+      items.append(loadMore);
+    }
+    return items;
+  }
+
+  function drawSessionItem(info: Session): HTMLButtonElement {
+    const title = info.name || "未命名会话";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `session-item${info.id === currentSelectedSessionId ? " active" : ""}`;
+    button.setAttribute("aria-label", `${title}，${stateLabel(info.state)}`);
+    button.title = `${title}\n${info.projectPath}`;
+    button.addEventListener("click", () => callbacks.onSelect(info.id));
+
+    const status = document.createElement("span");
+    status.className = `session-status ${info.state}`;
+
+    const main = document.createElement("div");
+    main.className = "session-main";
+
+    const titleElement = document.createElement("span");
+    titleElement.className = "session-title";
+    titleElement.textContent = title;
+
+    const timeElement = document.createElement("time");
+    timeElement.className = "session-list-item-time";
+    const rawTime = info.updatedAt || info.createdAt;
+    if (rawTime) timeElement.dateTime = rawTime;
+    timeElement.textContent = formatRelativeTime(rawTime) || stateLabel(info.state);
+
+    main.append(titleElement, timeElement);
+    button.append(status, main);
+    return button;
   }
 
   return {

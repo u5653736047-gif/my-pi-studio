@@ -1,0 +1,101 @@
+import type { Session } from "../models/session";
+import {
+  formatRelativeTime,
+  groupSessionsByWorkspace,
+  newSessionWorkspacePath,
+  sessionWorkspaceKey,
+  workspaceName,
+} from "./sessions";
+
+function assertEqual<T>(actual: T, expected: T, message: string): void {
+  if (!Object.is(actual, expected)) {
+    throw new Error(`${message}: expected ${String(expected)}, got ${String(actual)}`);
+  }
+}
+
+function makeSession(id: string, projectPath: string, updatedAt: string): Session {
+  return {
+    id,
+    name: id,
+    projectPath,
+    state: "running",
+    hasUserMessages: true,
+    model: "",
+    runtime: "",
+    createdAt: updatedAt,
+    updatedAt,
+  };
+}
+
+const groups = groupSessionsByWorkspace([
+  makeSession("old-alpha", "D:/CODE/alpha", "2026-12-03T10:00:00.000Z"),
+  makeSession("new-beta", "D:/CODE/beta", "2026-12-03T12:00:00.000Z"),
+  makeSession("new-alpha", "D:/CODE/alpha", "2026-12-03T11:00:00.000Z"),
+]);
+
+assertEqual(groups.length, 2, "workspace group count");
+assertEqual(groups[0]?.name, "beta", "workspace group order");
+assertEqual(groups[1]?.name, "alpha", "second workspace group");
+assertEqual(groups[1]?.sessions.map((info) => info.id).join(","), "new-alpha,old-alpha", "session order in workspace");
+
+assertEqual(workspaceName("D:/CODE/my-pi-studio/"), "my-pi-studio", "slash workspace name");
+assertEqual(workspaceName("D:\\CODE\\my-pi-studio"), "my-pi-studio", "backslash workspace name");
+assertEqual(workspaceName(""), "未知工作区", "empty workspace name");
+assertEqual(
+  sessionWorkspaceKey("D:/CODE/My-Pi-Studio/"),
+  sessionWorkspaceKey("D:\\CODE\\my-pi-studio"),
+  "workspace key normalization",
+);
+
+const now = Date.parse("2026-12-03T12:00:00.000Z");
+assertEqual(formatRelativeTime("2026-12-03T11:59:40.000Z", now), "刚刚", "relative seconds");
+assertEqual(formatRelativeTime("2026-12-03T11:48:00.000Z", now), "12 分钟前", "relative minutes");
+assertEqual(formatRelativeTime("2026-12-03T09:00:00.000Z", now), "3 小时前", "relative hours");
+assertEqual(formatRelativeTime("2026-12-02T10:00:00.000Z", now), "昨天", "relative yesterday");
+assertEqual(formatRelativeTime("2026-12-01T10:00:00.000Z", now), "2 天前", "relative days");
+assertEqual(formatRelativeTime(new Date(2026, 10, 1).toISOString(), now), "11月1日", "old date in current year");
+assertEqual(formatRelativeTime(new Date(2025, 10, 1).toISOString(), now), "2025年11月1日", "old date in previous year");
+
+const workspaceSessions = [
+  makeSession("old-workspace", "D:/CODE/old", "2026-12-03T10:00:00.000Z"),
+  makeSession("new-workspace", "D:/CODE/new", "2026-12-03T12:00:00.000Z"),
+];
+const selectedWorkspace = makeSession("selected-workspace", "D:/CODE/selected", "2026-12-03T09:00:00.000Z");
+assertEqual(
+  newSessionWorkspacePath(workspaceSessions, selectedWorkspace),
+  "D:/CODE/selected",
+  "new session uses selected workspace",
+);
+assertEqual(
+  newSessionWorkspacePath(workspaceSessions, undefined),
+  "D:/CODE/new",
+  "new session uses latest workspace",
+);
+assertEqual(
+  newSessionWorkspacePath(workspaceSessions, makeSession("selected-empty", "", "2026-12-03T13:00:00.000Z")),
+  "D:/CODE/new",
+  "new session ignores empty selected workspace",
+);
+assertEqual(
+  newSessionWorkspacePath([], undefined),
+  "",
+  "new session without sessions has no workspace",
+);
+
+const createdOnlySessions = [
+  {
+    ...makeSession("updated-empty", "D:/CODE/updated-empty", ""),
+    createdAt: "2026-12-03T10:00:00.000Z",
+  },
+  {
+    ...makeSession("created-only", "D:/CODE/created-only", ""),
+    createdAt: "2026-12-03T11:00:00.000Z",
+  },
+];
+assertEqual(
+  newSessionWorkspacePath(createdOnlySessions, undefined),
+  "D:/CODE/created-only",
+  "new session uses creation time when update time is empty",
+);
+
+console.log("sessions state tests passed");

@@ -19,8 +19,17 @@
     var(--bg);
 }
 
-.workspace.workspace-empty {
+.workspace[data-mode="no-session"],
+.workspace[data-mode="draft"] {
   justify-content: center;
+}
+
+.workspace[data-mode="no-session"] .conversation-view {
+  flex: 0 0 auto;
+}
+
+.workspace[data-mode="draft"] .conversation-view {
+  display: none;
 }
 
 @media (max-width: 1040px) {

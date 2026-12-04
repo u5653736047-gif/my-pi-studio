@@ -44,7 +44,6 @@ type sessionState struct {
 	agentDir             string
 	authPath             string
 	sessionFile          string
-	piSessionID          string
 	pendingName          string
 	hostShutdownExpected bool
 	opMu                 sync.Mutex
@@ -183,7 +182,7 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 		s.mu.Unlock()
 		return errors.New("会话不存在")
 	}
-	if state.info.State != SessionRunning {
+	if state.info.State != SessionRunning && state.info.State != SessionError {
 		s.mu.Unlock()
 		return errors.New("会话当前不能接收消息")
 	}
@@ -284,14 +283,10 @@ func (s *Service) SetSessionModel(sessionID string, selection ModelSelection) er
 	if thinkingLevel == "" {
 		thinkingLevel = "medium"
 	}
-	info, host, ok := s.sessionSnapshot(sessionID)
+	_, host, ok := s.sessionSnapshot(sessionID)
 	if !ok {
 		return errors.New("会话不存在")
 	}
-	if info.State == SessionStopped {
-		return errors.New("会话已经停止")
-	}
-
 	if host == nil {
 		s.mutateSession(sessionID, func(state *sessionState) {
 			state.info.Model = providerID + "/" + modelID
@@ -430,8 +425,7 @@ func (s *Service) initializeSessionHost(sessionID string, host *hostProcess) err
 
 	firstCreate := false
 	s.mutateSession(sessionID, func(state *sessionState) {
-		firstCreate = state.piSessionID == ""
-		state.piSessionID = created.SessionID
+		firstCreate = state.sessionFile == ""
 		state.sessionFile = created.SessionFile
 		state.pendingName = ""
 		state.info.Runtime = created.Runtime
@@ -516,29 +510,30 @@ func (s *Service) StopSession(sessionID string) error {
 	return nil
 }
 
-func (s *Service) CloseSession(sessionID string) error {
+func (s *Service) ShutdownAll() {
+	for _, info := range s.ListSessions() {
+		s.shutdownHostForExit(info.ID)
+	}
+	s.settingsMu.Lock()
+	host := s.settingsHost
+	s.settingsMu.Unlock()
+	if host != nil {
+		if err := host.shutdown(5 * time.Second); err != nil {
+			host.kill()
+		}
+	}
+}
+
+func (s *Service) shutdownHostForExit(sessionID string) {
 	s.mu.Lock()
 	state, ok := s.sessions[sessionID]
 	s.mu.Unlock()
 	if !ok {
-		return nil
+		return
 	}
 
 	state.opMu.Lock()
 	defer state.opMu.Unlock()
-
-	info, _, ok := s.sessionSnapshot(sessionID)
-	if !ok {
-		return nil
-	}
-	if info.State == SessionStopped {
-		s.closeEventLog(sessionID)
-		return nil
-	}
-
-	s.mutateSession(sessionID, func(state *sessionState) {
-		state.info.State = SessionStopping
-	})
 
 	s.mu.Lock()
 	host := state.host
@@ -551,28 +546,7 @@ func (s *Service) CloseSession(sessionID string) error {
 			host.kill()
 		}
 	}
-	s.mutateSession(sessionID, func(state *sessionState) {
-		state.info.State = SessionStopped
-		state.host = nil
-		state.hostShutdownExpected = false
-	})
-	s.recordEvent(sessionID, "system", "closed", nil)
 	s.closeEventLog(sessionID)
-	return nil
-}
-
-func (s *Service) ShutdownAll() {
-	for _, info := range s.ListSessions() {
-		_ = s.CloseSession(info.ID)
-	}
-	s.settingsMu.Lock()
-	host := s.settingsHost
-	s.settingsMu.Unlock()
-	if host != nil {
-		if err := host.shutdown(5 * time.Second); err != nil {
-			host.kill()
-		}
-	}
 }
 
 func (s *Service) ListAuthProviders() ([]AuthProviderInfo, error) {
@@ -952,7 +926,7 @@ func (s *Service) handleHostExit(sessionID string, host *hostProcess, err error)
 	state.host = nil
 	expected := state.hostShutdownExpected
 	state.hostShutdownExpected = false
-	if state.info.State != SessionStopped && state.info.State != SessionError {
+	if state.info.State != SessionError {
 		if expected {
 			if state.info.State == SessionStarting || state.info.State == SessionBusy || state.info.State == SessionStopping {
 				state.info.State = SessionRunning
@@ -1086,7 +1060,7 @@ func samePath(a, b string) bool {
 
 func isActive(state string) bool {
 	switch state {
-	case SessionStarting, SessionRunning, SessionBusy, SessionStopping:
+	case SessionStarting, SessionRunning, SessionBusy, SessionStopping, SessionError:
 		return true
 	default:
 		return false

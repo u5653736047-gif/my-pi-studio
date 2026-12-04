@@ -9,6 +9,7 @@
     "generate": "mygo generate",
     "dev:web": "vite frontend",
     "build:web": "tsc -p frontend --noEmit && vite build frontend",
+    "test:web": "bun frontend/src/state/sessions.test.ts",
     "typecheck": "tsc -p frontend --noEmit"
   },
   "dependencies": {

@@ -6,15 +6,14 @@ import { errorText } from "../../lib/errors";
 export type PromptComposerState = {
   canSend: boolean;
   canStop: boolean;
-  canClose: boolean;
   error: string;
   placement: "center" | "bottom";
+  workspacePath?: string;
 };
 
 export type PromptComposerCallbacks = {
-  onSend(message: string): Promise<void>;
+  onSend(message: string): Promise<boolean>;
   onStop(): Promise<void>;
-  onClose(): Promise<void>;
 };
 
 export type PromptComposerView = {
@@ -38,6 +37,7 @@ export function createPromptComposer(
   element.id = "prompt-form";
   element.className = "composer";
   element.innerHTML = `
+    <div class="composer-workspace" hidden></div>
     <div class="composer-input-wrap">
       <textarea id="prompt-input" rows="2" placeholder="给 Pi 分配一个任务" disabled></textarea>
     </div>
@@ -45,17 +45,16 @@ export function createPromptComposer(
     <div class="composer-footer">
       <div class="composer-actions">
         <button id="stop-button" class="button danger subtle" type="button" disabled hidden>停止</button>
-        <button id="close-session-button" class="button subtle" type="button" disabled hidden>关闭会话</button>
         <button id="send-button" class="button primary send-button" type="submit" disabled>发送</button>
       </div>
     </div>
   `;
 
   const input = requiredElement<HTMLTextAreaElement>(element, "#prompt-input");
+  const workspace = requiredElement<HTMLDivElement>(element, ".composer-workspace");
   const error = requiredElement<HTMLDivElement>(element, "#composer-error");
   const sendButton = requiredElement<HTMLButtonElement>(element, "#send-button");
   const stopButton = requiredElement<HTMLButtonElement>(element, "#stop-button");
-  const closeSessionButton = requiredElement<HTMLButtonElement>(element, "#close-session-button");
   if (options.modelSelector) sendButton.before(options.modelSelector);
 
   let externalError = "";
@@ -78,17 +77,15 @@ export function createPromptComposer(
     void runAction(callbacks.onStop);
   });
 
-  closeSessionButton.addEventListener("click", () => {
-    void runAction(callbacks.onClose);
-  });
-
   async function send(): Promise<void> {
     const message = input.value.trim();
     if (!message) return;
     try {
-      await callbacks.onSend(message);
-      input.value = "";
-      resizeInput();
+      const sent = await callbacks.onSend(message);
+      if (sent) {
+        input.value = "";
+        resizeInput();
+      }
       clearLocalError();
     } catch (cause) {
       setLocalError(errorText(cause));
@@ -106,13 +103,15 @@ export function createPromptComposer(
 
   function render(state: PromptComposerState): void {
     externalError = state.error;
+    const workspacePath = state.workspacePath ?? "";
     element.classList.toggle("composer-centered", state.placement === "center");
+    workspace.textContent = workspacePath;
+    workspace.title = workspacePath;
+    workspace.hidden = state.placement !== "center" || workspacePath.length === 0;
     input.disabled = !state.canSend;
     sendButton.disabled = !state.canSend;
     stopButton.disabled = !state.canStop;
     stopButton.hidden = !state.canStop;
-    closeSessionButton.disabled = !state.canClose;
-    closeSessionButton.hidden = !state.canClose;
     renderError();
   }
 

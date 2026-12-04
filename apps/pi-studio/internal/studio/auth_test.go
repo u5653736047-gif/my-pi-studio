@@ -178,7 +178,6 @@ func TestSessionModelSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer service.CloseSession(info.ID)
 	if info.ModelProviderID != anthropic.ID || info.ModelID != model.ID {
 		t.Fatalf("created model: %s/%s", info.ModelProviderID, info.ModelID)
 	}

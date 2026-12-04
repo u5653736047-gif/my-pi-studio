@@ -2,6 +2,17 @@ import type { Session } from "../models/session";
 
 export type SessionListener = () => void;
 
+export type SessionWorkspaceGroup = {
+  key: string;
+  projectPath: string;
+  name: string;
+  sessions: Session[];
+};
+
+type MutableSessionWorkspaceGroup = SessionWorkspaceGroup & {
+  latestTime: number;
+};
+
 export class SessionStore {
   private readonly sessions = new Map<string, Session>();
   private readonly listeners = new Set<SessionListener>();
@@ -63,11 +74,73 @@ export function sessionMatches(info: Session, query: string): boolean {
 }
 
 export function sortedSessions(infos: Iterable<Session>): Session[] {
-  return [...infos].sort((a, b) => {
-    const aTime = Date.parse(a.updatedAt || a.createdAt || "") || 0;
-    const bTime = Date.parse(b.updatedAt || b.createdAt || "") || 0;
-    return bTime - aTime;
+  return [...infos].sort((a, b) => sessionTime(b) - sessionTime(a));
+}
+
+export function newSessionWorkspacePath(infos: Iterable<Session>, selected: Session | undefined): string {
+  if (selected?.projectPath) return selected.projectPath;
+  return sortedSessions(infos)[0]?.projectPath ?? "";
+}
+
+export function groupSessionsByWorkspace(infos: Iterable<Session>): SessionWorkspaceGroup[] {
+  const groups = new Map<string, MutableSessionWorkspaceGroup>();
+  for (const info of sortedSessions(infos)) {
+    const projectPath = info.projectPath;
+    const key = sessionWorkspaceKey(projectPath);
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key,
+        projectPath,
+        name: workspaceName(projectPath),
+        sessions: [],
+        latestTime: 0,
+      };
+      groups.set(key, group);
+    }
+    group.sessions.push(info);
+    group.latestTime = Math.max(group.latestTime, sessionTime(info));
+  }
+  return [...groups.values()].sort((a, b) => {
+    return b.latestTime - a.latestTime || a.name.localeCompare(b.name, "zh-Hans-CN");
   });
+}
+
+export function workspaceName(projectPath: string): string {
+  const trimmed = projectPath.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return "未知工作区";
+  const parts = trimmed.split(/[\\/]/).filter(Boolean);
+  return parts.at(-1) ?? trimmed;
+}
+
+export function formatRelativeTime(value: string, now = Date.now()): string {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return "";
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  const diff = Math.max(0, now - time);
+  if (diff < minute) return "刚刚";
+  if (diff < hour) return `${Math.floor(diff / minute)} 分钟前`;
+  if (diff < day) return `${Math.floor(diff / hour)} 小时前`;
+  if (diff < 2 * day) return "昨天";
+  if (diff < 7 * day) return `${Math.floor(diff / day)} 天前`;
+
+  const date = new Date(time);
+  const month = date.getMonth() + 1;
+  const dayOfMonth = date.getDate();
+  if (date.getFullYear() === new Date(now).getFullYear()) {
+    return `${month}月${dayOfMonth}日`;
+  }
+  return `${date.getFullYear()}年${month}月${dayOfMonth}日`;
+}
+
+export function sessionWorkspaceKey(projectPath: string): string {
+  return projectPath.trim().replace(/[\\/]+$/, "").replace(/\//g, "\\").toLowerCase();
+}
+
+function sessionTime(info: Session): number {
+  return Date.parse(info.updatedAt || info.createdAt || "") || 0;
 }
 
 export function stateLabel(state: string): string {
@@ -80,8 +153,6 @@ export function stateLabel(state: string): string {
       return "运行中";
     case "stopping":
       return "停止中";
-    case "stopped":
-      return "已停止";
     case "error":
       return "错误";
     default:
@@ -90,5 +161,11 @@ export function stateLabel(state: string): string {
 }
 
 export function isActive(state: string): boolean {
-  return state === "starting" || state === "running" || state === "busy" || state === "stopping";
+  return (
+    state === "starting" ||
+    state === "running" ||
+    state === "busy" ||
+    state === "stopping" ||
+    state === "error"
+  );
 }

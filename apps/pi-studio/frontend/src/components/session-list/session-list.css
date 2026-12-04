@@ -25,7 +25,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 22px 20px 16px;
+  padding: 18px 16px 10px;
 }
 
 .session-list-title {
@@ -65,15 +65,36 @@
   transition: transform 160ms ease;
 }
 
-
 .new-session-button {
-  width: calc(100% - 40px);
-  min-height: 38px;
-  margin: 0 20px 18px;
+  justify-content: flex-start;
+  width: calc(100% - 32px);
+  min-height: 36px;
+  margin: 0 16px 12px;
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--text);
+}
+
+.new-session-button:not(:disabled):hover {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.new-session-button kbd {
+  margin-left: auto;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bg-soft) 68%, transparent);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 1.4;
 }
 
 .sidebar-section {
-  padding: 0 20px 12px;
+  padding: 0 16px 10px;
 }
 
 .section-count {
@@ -86,7 +107,7 @@
   border-radius: 9px;
   background: var(--surface-muted);
   color: var(--text-soft);
-  font-size: 13px;
+  font-size: 12px;
   letter-spacing: 0;
 }
 
@@ -94,10 +115,10 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 34px;
+  height: 32px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--surface) 72%, transparent);
   color: var(--muted);
   transition:
@@ -133,12 +154,12 @@
 .session-list {
   flex: 1;
   min-height: 0;
-  padding: 2px 10px 12px;
+  padding: 0 8px 12px;
   overflow-y: auto;
 }
 
 .empty-sessions {
-  margin: 12px 10px;
+  margin: 12px 8px;
   padding: 18px 14px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-medium);
@@ -148,16 +169,122 @@
   text-align: center;
 }
 
+.session-list-workspace-group {
+  margin: 2px 0 5px;
+}
+
+.session-list-workspace-header {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  height: 30px;
+}
+
+.session-list-workspace-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.session-list-workspace-toggle:hover {
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  color: var(--text);
+}
+
+.session-list-workspace-folder {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.session-list-workspace-folder svg,
+.session-list-workspace-chevron svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.session-list-workspace-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 640;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-list-workspace-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+  transition: transform 130ms ease;
+}
+
+.session-list-workspace-toggle[aria-expanded="true"] .session-list-workspace-chevron {
+  transform: rotate(90deg);
+}
+
+.session-list-workspace-add {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.session-list-workspace-add:hover {
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--text);
+}
+
+.session-list-workspace-items {
+  padding: 1px 0 4px 15px;
+}
+
 .session-item {
   display: grid;
   width: 100%;
-  grid-template-columns: 12px minmax(0, 1fr);
+  grid-template-columns: 10px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  margin: 2px 0;
-  padding: 11px 10px;
+  gap: 8px;
+  margin: 1px 0;
+  padding: 7px 8px;
   border: 1px solid transparent;
-  border-radius: 11px;
+  border-radius: 9px;
   background: transparent;
   color: var(--text);
   cursor: pointer;
@@ -165,18 +292,17 @@
 }
 
 .session-item:hover {
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  background: color-mix(in srgb, var(--surface) 66%, transparent);
 }
 
 .session-item.active {
-  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
   background: var(--surface);
-  box-shadow: var(--shadow-small);
 }
 
 .session-status {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--muted);
 }
@@ -196,20 +322,48 @@
   background: var(--warning);
 }
 
-.session-status.stopped {
-  background: var(--muted);
-}
-
 .session-main {
   min-width: 0;
 }
 
 .session-title {
+  display: block;
   overflow: hidden;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 610;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.session-list-item-time {
+  display: block;
+  overflow: hidden;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-list-load-more {
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  text-align: left;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.session-list-load-more:hover {
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  color: var(--text);
 }
 
 @keyframes pulse-dot {

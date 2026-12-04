@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 const storedSessionVersion = 1
@@ -72,10 +73,16 @@ func (s *Service) restoreSessions() {
 	})
 	for _, item := range restored {
 		changed, interrupted := normalizeRestoredSession(&item.info)
+		agentDir := filepath.Join(s.userData, "sessions", item.id, "agent")
+		sessionFile := findSessionFile(filepath.Join(agentDir, "sessions"))
+		if !item.info.HasUserMessages && sessionFile == "" {
+			continue
+		}
 		state := &sessionState{
-			info:     item.info,
-			agentDir: filepath.Join(s.userData, "sessions", item.id, "agent"),
-			authPath: filepath.Join(s.userData, "auth.json"),
+			info:        item.info,
+			agentDir:    agentDir,
+			authPath:    filepath.Join(s.userData, "auth.json"),
+			sessionFile: sessionFile,
 		}
 		if changed {
 			if err := s.writeSessionInfoLocked(state); err != nil {
@@ -98,15 +105,35 @@ func normalizeRestoredSession(info *SessionInfo) (changed, interrupted bool) {
 		info.State = SessionError
 		info.LastError = "应用退出时本轮运行中断"
 		return true, true
-	case SessionRunning:
-		info.State = SessionStopped
-		return true, false
-	case "":
-		info.State = SessionStopped
-		return true, false
-	default:
+	case SessionRunning, SessionError:
 		return false, false
+	default:
+		info.State = SessionRunning
+		return true, false
 	}
+}
+
+func findSessionFile(dir string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	var newest string
+	var newestTime time.Time
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		if newest == "" || info.ModTime().After(newestTime) {
+			newest = filepath.Join(dir, entry.Name())
+			newestTime = info.ModTime()
+		}
+	}
+	return newest
 }
 
 func readStoredSession(path string) (SessionInfo, error) {

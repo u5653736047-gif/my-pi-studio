@@ -47,9 +47,6 @@ func TestServicePromptFlow(t *testing.T) {
 	if !hasStreamingWireEvents(service, info.ID) {
 		t.Fatal("message_update does not contain streaming deltas and tool metadata")
 	}
-	if err := service.CloseSession(info.ID); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestServiceRestartsHostForEachPrompt(t *testing.T) {
@@ -86,9 +83,6 @@ func TestServiceRestartsHostForEachPrompt(t *testing.T) {
 	if !strings.Contains(string(data), firstPrompt) || !strings.Contains(string(data), secondPrompt) {
 		t.Fatal("session file does not contain both prompts")
 	}
-	if err := service.CloseSession(info.ID); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestServiceEventsSurviveRestart(t *testing.T) {
@@ -102,9 +96,7 @@ func TestServiceEventsSurviveRestart(t *testing.T) {
 	waitFor(t, 10*time.Second, func() bool {
 		return promptDoneCount(service, info.ID) == 1 && hostExitCount(service, info.ID) == 1
 	})
-	if err := service.CloseSession(info.ID); err != nil {
-		t.Fatal(err)
-	}
+	service.ShutdownAll()
 
 	beforeEvents := service.SessionEvents(info.ID)
 	if len(beforeEvents) == 0 || !eventsInOrder(beforeEvents) {
@@ -130,7 +122,7 @@ func TestServiceEventsSurviveRestart(t *testing.T) {
 	if restored.ID == "" {
 		t.Fatal("session was not restored")
 	}
-	if restored.State != SessionStopped || restored.ProjectPath != projectPath {
+	if restored.State != SessionRunning || restored.ProjectPath != projectPath {
 		t.Fatalf("restored session: state=%s path=%q", restored.State, restored.ProjectPath)
 	}
 	afterEvents := restarted.SessionEvents(info.ID)
@@ -154,6 +146,71 @@ func TestServiceEventsSurviveRestart(t *testing.T) {
 	}
 }
 
+func TestRestoredSessionCanSendPrompt(t *testing.T) {
+	service, tempDir := newTestService(t)
+	projectPath := makeProject(t, tempDir, "续传项目")
+	info := createTestSession(t, service, projectPath)
+
+	firstPrompt := "重启前的消息。"
+	if err := service.SendPrompt(info.ID, firstPrompt); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return promptDoneCount(service, info.ID) == 1 && !currentSessionHasHost(service, info.ID)
+	})
+	sessionFile := currentSessionFile(service, info.ID)
+	if sessionFile == "" {
+		t.Fatal("session file is empty after first prompt")
+	}
+	service.ShutdownAll()
+
+	restarted := NewService()
+	defer restarted.ShutdownAll()
+	var restored SessionInfo
+	for _, item := range restarted.ListSessions() {
+		if item.ID == info.ID {
+			restored = item
+			break
+		}
+	}
+	if restored.ID == "" {
+		t.Fatal("session was not restored")
+	}
+	if restored.State != SessionRunning {
+		t.Fatalf("restored session state: %s", restored.State)
+	}
+	if currentSessionFile(restarted, info.ID) != sessionFile {
+		t.Fatal("restored session did not reload the session file")
+	}
+
+	secondPrompt := "重启后的消息。"
+	if err := restarted.SendPrompt(info.ID, secondPrompt); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return promptDoneCount(restarted, info.ID) == 2 && !currentSessionHasHost(restarted, info.ID)
+	})
+	if currentSessionFile(restarted, info.ID) != sessionFile {
+		t.Fatal("prompt after restart did not reopen the same session file")
+	}
+	data, err := os.ReadFile(sessionFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), firstPrompt) || !strings.Contains(string(data), secondPrompt) {
+		t.Fatal("session file does not contain prompts from before and after restart")
+	}
+	createdCount := 0
+	for _, event := range restarted.SessionEvents(info.ID) {
+		if event.Kind == "system" && event.Name == "created" {
+			createdCount++
+		}
+	}
+	if createdCount != 1 {
+		t.Fatalf("created event count: %d", createdCount)
+	}
+}
+
 func TestInterruptedSessionRestoredAsError(t *testing.T) {
 	tempDir := t.TempDir()
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(tempDir, "user-data"))
@@ -167,12 +224,13 @@ func TestInterruptedSessionRestoredAsError(t *testing.T) {
 	metadata, err := json.Marshal(storedSession{
 		Version: storedSessionVersion,
 		Info: SessionInfo{
-			ID:          sessionID,
-			Name:        "中断会话",
-			ProjectPath: filepath.Join(tempDir, "项目"),
-			State:       SessionBusy,
-			CreatedAt:   time.Now().Format(time.RFC3339),
-			UpdatedAt:   time.Now().Format(time.RFC3339),
+			ID:              sessionID,
+			Name:            "中断会话",
+			ProjectPath:     filepath.Join(tempDir, "项目"),
+			State:           SessionBusy,
+			HasUserMessages: true,
+			CreatedAt:       time.Now().Format(time.RFC3339),
+			UpdatedAt:       time.Now().Format(time.RFC3339),
 		},
 	})
 	if err != nil {
@@ -204,6 +262,163 @@ func TestInterruptedSessionRestoredAsError(t *testing.T) {
 	}
 }
 
+func TestLegacyStoppedSessionRestoredAsRunning(t *testing.T) {
+	tempDir := t.TempDir()
+	mygo.App.SetPath(mygo.PathUserData, filepath.Join(tempDir, "user-data"))
+	mygo.App.SetPath(mygo.PathLogs, filepath.Join(tempDir, "logs"))
+
+	sessionID := "s-legacy01"
+	sessionDir := filepath.Join(tempDir, "user-data", "sessions", sessionID)
+	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := json.Marshal(storedSession{
+		Version: storedSessionVersion,
+		Info: SessionInfo{
+			ID:              sessionID,
+			Name:            "旧版关闭的会话",
+			ProjectPath:     filepath.Join(tempDir, "项目"),
+			State:           "stopped",
+			HasUserMessages: true,
+			CreatedAt:       time.Now().Format(time.RFC3339),
+			UpdatedAt:       time.Now().Format(time.RFC3339),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sessionDir, "session.json"), metadata, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	service := NewService()
+	defer service.ShutdownAll()
+	items := service.ListSessions()
+	if len(items) != 1 {
+		t.Fatalf("restored session count: %d", len(items))
+	}
+	if items[0].State != SessionRunning {
+		t.Fatalf("legacy stopped session state: %s", items[0].State)
+	}
+}
+
+func TestInterruptedSessionCanSendAfterRestore(t *testing.T) {
+	service, tempDir := newTestService(t)
+	projectPath := makeProject(t, tempDir, "中断续传项目")
+	info := createTestSession(t, service, projectPath)
+
+	firstPrompt := "中断前的消息。"
+	if err := service.SendPrompt(info.ID, firstPrompt); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return promptDoneCount(service, info.ID) == 1 && !currentSessionHasHost(service, info.ID)
+	})
+	sessionFile := currentSessionFile(service, info.ID)
+	if sessionFile == "" {
+		t.Fatal("session file is empty after first prompt")
+	}
+	service.ShutdownAll()
+
+	sessionJSONPath := filepath.Join(tempDir, "user-data", "sessions", info.ID, "session.json")
+	data, err := os.ReadFile(sessionJSONPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored storedSession
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	stored.Info.State = SessionBusy
+	data, err = json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sessionJSONPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	restarted := NewService()
+	defer restarted.ShutdownAll()
+	if state := currentSessionState(restarted, info.ID); state != SessionError {
+		t.Fatalf("restored session state: %s", state)
+	}
+
+	secondPrompt := "中断后的消息。"
+	if err := restarted.SendPrompt(info.ID, secondPrompt); err != nil {
+		t.Fatalf("error session rejected prompt: %v", err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return promptDoneCount(restarted, info.ID) == 2 && !currentSessionHasHost(restarted, info.ID)
+	})
+	if state := currentSessionState(restarted, info.ID); state != SessionRunning {
+		t.Fatalf("state after recovery: %s", state)
+	}
+	if currentSessionFile(restarted, info.ID) != sessionFile {
+		t.Fatal("recovery prompt did not reopen the same session file")
+	}
+	content, err := os.ReadFile(sessionFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), firstPrompt) || !strings.Contains(string(content), secondPrompt) {
+		t.Fatal("session file does not contain both prompts")
+	}
+}
+
+func TestEmptySessionNotRestored(t *testing.T) {
+	tempDir := t.TempDir()
+	mygo.App.SetPath(mygo.PathUserData, filepath.Join(tempDir, "user-data"))
+	mygo.App.SetPath(mygo.PathLogs, filepath.Join(tempDir, "logs"))
+
+	writeRestoredSession(t, tempDir, "s-empty01", SessionRunning, false)
+	writeRestoredSession(t, tempDir, "s-filled1", SessionRunning, true)
+
+	service := NewService()
+	defer service.ShutdownAll()
+	items := service.ListSessions()
+	if len(items) != 1 {
+		t.Fatalf("restored session count: %d", len(items))
+	}
+	if items[0].ID != "s-filled1" {
+		t.Fatalf("restored session: %s", items[0].ID)
+	}
+}
+
+func writeRestoredSession(t *testing.T, tempDir, sessionID, state string, withPiFile bool) {
+	t.Helper()
+	sessionDir := filepath.Join(tempDir, "user-data", "sessions", sessionID)
+	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := json.Marshal(storedSession{
+		Version: storedSessionVersion,
+		Info: SessionInfo{
+			ID:          sessionID,
+			Name:        sessionID,
+			ProjectPath: filepath.Join(tempDir, "项目"),
+			State:       state,
+			CreatedAt:   time.Now().Format(time.RFC3339),
+			UpdatedAt:   time.Now().Format(time.RFC3339),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sessionDir, "session.json"), metadata, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if withPiFile {
+		piDir := filepath.Join(sessionDir, "agent", "sessions")
+		if err := os.MkdirAll(piDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(piDir, "session.jsonl"), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestServiceConcurrentSessions(t *testing.T) {
 	service, tempDir := newTestService(t)
 	projectA := makeProject(t, tempDir, "项目 A")
@@ -224,12 +439,6 @@ func TestServiceConcurrentSessions(t *testing.T) {
 		return currentSessionState(service, infoA.ID) == SessionRunning && currentSessionState(service, infoB.ID) == SessionRunning &&
 			!currentSessionHasHost(service, infoA.ID) && !currentSessionHasHost(service, infoB.ID)
 	})
-	if err := service.CloseSession(infoA.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := service.CloseSession(infoB.ID); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestStopSession(t *testing.T) {
@@ -252,45 +461,20 @@ func TestStopSession(t *testing.T) {
 	if !sessionWasAborted(service, info.ID) {
 		t.Fatal("session was not aborted")
 	}
-	if err := service.CloseSession(info.ID); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestCloseBusySession(t *testing.T) {
-	service, tempDir := newTestService(t)
-	projectPath := makeProject(t, tempDir, "关闭项目")
-	info := createTestSession(t, service, projectPath)
-
-	if err := service.SendPrompt(info.ID, "请输出较长的测试回复。"); err != nil {
-		t.Fatal(err)
-	}
-	if err := service.CloseSession(info.ID); err != nil {
-		t.Fatal(err)
-	}
-	if currentSessionState(service, info.ID) != SessionStopped {
-		t.Fatalf("state after close: %s", currentSessionState(service, info.ID))
-	}
-	if currentSessionHasHost(service, info.ID) {
-		t.Fatal("close session left an SDK host running")
-	}
 }
 
 func TestDuplicateProjectNeedsConfirmation(t *testing.T) {
 	service, tempDir := newTestService(t)
 	projectPath := makeProject(t, tempDir, "重复项目")
-	first := createTestSession(t, service, projectPath)
-	defer service.CloseSession(first.ID)
+	createTestSession(t, service, projectPath)
 
 	_, err := service.CreateSession(CreateSessionInput{ProjectPath: projectPath})
 	if err == nil {
 		t.Fatal("expected duplicate project error")
 	}
-	second, err := service.CreateSession(CreateSessionInput{ProjectPath: projectPath, AllowDuplicate: true})
-	if err != nil {
+	if _, err := service.CreateSession(CreateSessionInput{ProjectPath: projectPath, AllowDuplicate: true}); err != nil {
 		t.Fatal(err)
 	}
-	defer service.CloseSession(second.ID)
 }
 
 func TestCreateSessionNameUsesPiNormalization(t *testing.T) {
@@ -303,7 +487,6 @@ func TestCreateSessionNameUsesPiNormalization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer service.CloseSession(info.ID)
 	if info.Name != "兼容 会话" {
 		t.Fatalf("pi session name: %q", info.Name)
 	}
@@ -326,7 +509,9 @@ func newTestService(t *testing.T) (*Service, string) {
 	tempDir := t.TempDir()
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(tempDir, "user-data"))
 	mygo.App.SetPath(mygo.PathLogs, filepath.Join(tempDir, "logs"))
-	return NewService(), tempDir
+	service := NewService()
+	t.Cleanup(service.ShutdownAll)
+	return service, tempDir
 }
 
 func makeProject(t *testing.T, root, name string) string {

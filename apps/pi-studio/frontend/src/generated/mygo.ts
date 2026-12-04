@@ -97,7 +97,6 @@ export interface SessionInfo {
 export const Studio = {
   answerAuthPrompt: bind<[string, string], void>("Studio.AnswerAuthPrompt", (promptID: string, value: string) => [promptID, value]),
   cancelAuthLogin: bind<[string], void>("Studio.CancelAuthLogin", (loginID: string) => [loginID]),
-  closeSession: bind<[string], void>("Studio.CloseSession", (sessionID: string) => [sessionID]),
   createSession: bind<[CreateSessionInput], SessionInfo>("Studio.CreateSession", (input: CreateSessionInput) => [input]),
   listAuthProviders: bind<[], AuthProviderInfo[]>("Studio.ListAuthProviders", () => []),
   listConfiguredModelProviders: bind<[], ModelProviderInfo[]>("Studio.ListConfiguredModelProviders", () => []),
