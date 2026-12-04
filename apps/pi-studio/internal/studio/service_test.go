@@ -21,9 +21,6 @@ func TestServicePromptFlow(t *testing.T) {
 	if info.HasUserMessages {
 		t.Fatal("new session has user messages")
 	}
-	if currentSessionHasHost(service, info.ID) {
-		t.Fatal("create session started an SDK host")
-	}
 
 	promptText := "请测试当前目录。"
 	if err := service.SendPrompt(info.ID, promptText); err != nil {
@@ -39,7 +36,7 @@ func TestServicePromptFlow(t *testing.T) {
 		return currentSessionName(service, info.ID) == promptText
 	})
 	waitFor(t, 5*time.Second, func() bool {
-		return currentSessionState(service, info.ID) == SessionRunning && !currentSessionHasHost(service, info.ID)
+		return currentSessionState(service, info.ID) == SessionRunning
 	})
 	if hasInvalidWireUpdate(service, info.ID) {
 		t.Fatal("message_update contains cumulative data")
@@ -49,7 +46,7 @@ func TestServicePromptFlow(t *testing.T) {
 	}
 }
 
-func TestServiceRestartsHostForEachPrompt(t *testing.T) {
+func TestServiceReusesRuntimeAcrossPrompts(t *testing.T) {
 	service, tempDir := newTestService(t)
 	projectPath := makeProject(t, tempDir, "连续 对话")
 	info := createTestSession(t, service, projectPath)
@@ -59,11 +56,17 @@ func TestServiceRestartsHostForEachPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, func() bool {
-		return promptDoneCount(service, info.ID) == 1 && !currentSessionHasHost(service, info.ID)
+		return promptDoneCount(service, info.ID) == 1 && currentSessionState(service, info.ID) == SessionRunning
 	})
 	sessionFile := currentSessionFile(service, info.ID)
 	if sessionFile == "" {
 		t.Fatal("session file is empty after first prompt")
+	}
+	service.runtimeMu.Lock()
+	firstRuntime := service.runtime
+	service.runtimeMu.Unlock()
+	if firstRuntime == nil {
+		t.Fatal("runtime process is missing after first prompt")
 	}
 
 	secondPrompt := "第二轮测试消息。"
@@ -71,10 +74,16 @@ func TestServiceRestartsHostForEachPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, func() bool {
-		return promptDoneCount(service, info.ID) == 2 && hostExitCount(service, info.ID) == 2 && !currentSessionHasHost(service, info.ID)
+		return promptDoneCount(service, info.ID) == 2 && currentSessionState(service, info.ID) == SessionRunning
 	})
 	if currentSessionFile(service, info.ID) != sessionFile {
-		t.Fatal("second prompt did not reopen the first session file")
+		t.Fatal("second prompt did not continue the first session file")
+	}
+	service.runtimeMu.Lock()
+	secondRuntime := service.runtime
+	service.runtimeMu.Unlock()
+	if secondRuntime != firstRuntime {
+		t.Fatal("runtime process was restarted between prompts")
 	}
 	data, err := os.ReadFile(sessionFile)
 	if err != nil {
@@ -94,7 +103,7 @@ func TestServiceEventsSurviveRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, func() bool {
-		return promptDoneCount(service, info.ID) == 1 && hostExitCount(service, info.ID) == 1
+		return promptDoneCount(service, info.ID) == 1 && currentSessionState(service, info.ID) == SessionRunning
 	})
 	service.ShutdownAll()
 
@@ -156,7 +165,7 @@ func TestRestoredSessionCanSendPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, func() bool {
-		return promptDoneCount(service, info.ID) == 1 && !currentSessionHasHost(service, info.ID)
+		return promptDoneCount(service, info.ID) == 1 && currentSessionState(service, info.ID) == SessionRunning
 	})
 	sessionFile := currentSessionFile(service, info.ID)
 	if sessionFile == "" {
@@ -188,7 +197,7 @@ func TestRestoredSessionCanSendPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, func() bool {
-		return promptDoneCount(restarted, info.ID) == 2 && !currentSessionHasHost(restarted, info.ID)
+		return promptDoneCount(restarted, info.ID) == 2 && currentSessionState(restarted, info.ID) == SessionRunning
 	})
 	if currentSessionFile(restarted, info.ID) != sessionFile {
 		t.Fatal("prompt after restart did not reopen the same session file")
@@ -312,7 +321,7 @@ func TestInterruptedSessionCanSendAfterRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, 10*time.Second, func() bool {
-		return promptDoneCount(service, info.ID) == 1 && !currentSessionHasHost(service, info.ID)
+		return promptDoneCount(service, info.ID) == 1 && currentSessionState(service, info.ID) == SessionRunning
 	})
 	sessionFile := currentSessionFile(service, info.ID)
 	if sessionFile == "" {
@@ -349,7 +358,7 @@ func TestInterruptedSessionCanSendAfterRestore(t *testing.T) {
 		t.Fatalf("error session rejected prompt: %v", err)
 	}
 	waitFor(t, 10*time.Second, func() bool {
-		return promptDoneCount(restarted, info.ID) == 2 && !currentSessionHasHost(restarted, info.ID)
+		return promptDoneCount(restarted, info.ID) == 2 && currentSessionState(restarted, info.ID) == SessionRunning
 	})
 	if state := currentSessionState(restarted, info.ID); state != SessionRunning {
 		t.Fatalf("state after recovery: %s", state)
@@ -436,8 +445,120 @@ func TestServiceConcurrentSessions(t *testing.T) {
 		return promptDone(service, infoA.ID) && promptDone(service, infoB.ID)
 	})
 	waitFor(t, 5*time.Second, func() bool {
-		return currentSessionState(service, infoA.ID) == SessionRunning && currentSessionState(service, infoB.ID) == SessionRunning &&
-			!currentSessionHasHost(service, infoA.ID) && !currentSessionHasHost(service, infoB.ID)
+		return currentSessionState(service, infoA.ID) == SessionRunning && currentSessionState(service, infoB.ID) == SessionRunning
+	})
+}
+
+func TestRuntimeCrashRecovery(t *testing.T) {
+	service, tempDir := newTestService(t)
+	projectPath := makeProject(t, tempDir, "崩溃 项目")
+	info := createTestSession(t, service, projectPath)
+
+	firstPrompt := "崩溃前的消息。"
+	if err := service.SendPrompt(info.ID, firstPrompt); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return currentSessionState(service, info.ID) == SessionBusy
+	})
+	sessionFile := currentSessionFile(service, info.ID)
+	if sessionFile == "" {
+		t.Fatal("session file is empty before crash")
+	}
+
+	service.runtimeMu.Lock()
+	crashed := service.runtime
+	service.runtimeMu.Unlock()
+	if crashed == nil {
+		t.Fatal("runtime process is missing during prompt")
+	}
+	crashed.kill()
+
+	waitFor(t, 10*time.Second, func() bool {
+		return currentSessionState(service, info.ID) == SessionError
+	})
+
+	secondPrompt := "崩溃后的消息。"
+	if err := service.SendPrompt(info.ID, secondPrompt); err != nil {
+		t.Fatalf("error session rejected prompt after crash: %v", err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return promptDoneCount(service, info.ID) == 1 && currentSessionState(service, info.ID) == SessionRunning
+	})
+	service.runtimeMu.Lock()
+	restarted := service.runtime
+	service.runtimeMu.Unlock()
+	if restarted == nil || restarted == crashed {
+		t.Fatal("runtime process was not restarted after crash")
+	}
+	if currentSessionFile(service, info.ID) != sessionFile {
+		t.Fatal("recovery prompt did not reopen the same session file")
+	}
+	data, err := os.ReadFile(sessionFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), secondPrompt) {
+		t.Fatal("session file does not contain the recovery prompt")
+	}
+}
+
+func TestConcurrentSessionsShareRuntime(t *testing.T) {
+	service, tempDir := newTestService(t)
+	projectA := makeProject(t, tempDir, "共享 项目 A")
+	projectB := makeProject(t, tempDir, "共享 项目 B")
+	infoA := createTestSession(t, service, projectA)
+	infoB := createTestSession(t, service, projectB)
+
+	if err := service.SendPrompt(infoA.ID, "共享测试 A。"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SendPrompt(infoB.ID, "共享测试 B。"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 12*time.Second, func() bool {
+		return promptDone(service, infoA.ID) && promptDone(service, infoB.ID)
+	})
+	waitFor(t, 5*time.Second, func() bool {
+		return currentSessionState(service, infoA.ID) == SessionRunning && currentSessionState(service, infoB.ID) == SessionRunning
+	})
+	if !hasStreamingWireEvents(service, infoA.ID) || !hasStreamingWireEvents(service, infoB.ID) {
+		t.Fatal("a concurrent session is missing streaming events")
+	}
+}
+
+func TestShutdownAllWithActivePrompt(t *testing.T) {
+	service, tempDir := newTestService(t)
+	projectPath := makeProject(t, tempDir, "退出 项目")
+	info := createTestSession(t, service, projectPath)
+
+	firstPrompt := "退出前的消息。"
+	if err := service.SendPrompt(info.ID, firstPrompt); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return currentSessionState(service, info.ID) == SessionBusy
+	})
+
+	done := make(chan struct{})
+	go func() {
+		service.ShutdownAll()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("ShutdownAll did not finish while a prompt was active")
+	}
+
+	restarted := NewService()
+	defer restarted.ShutdownAll()
+	secondPrompt := "退出后的消息。"
+	if err := restarted.SendPrompt(info.ID, secondPrompt); err != nil {
+		t.Fatalf("session rejected prompt after shutdown restart: %v", err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return promptDoneCount(restarted, info.ID) >= 1 && currentSessionState(restarted, info.ID) == SessionRunning
 	})
 }
 
@@ -456,7 +577,7 @@ func TestStopSession(t *testing.T) {
 		return promptDone(service, info.ID)
 	})
 	waitFor(t, 5*time.Second, func() bool {
-		return currentSessionState(service, info.ID) == SessionRunning && !currentSessionHasHost(service, info.ID)
+		return currentSessionState(service, info.ID) == SessionRunning
 	})
 	if !sessionWasAborted(service, info.ID) {
 		t.Fatal("session was not aborted")
@@ -545,16 +666,6 @@ func promptDoneCount(service *Service, sessionID string) int {
 	count := 0
 	for _, event := range service.SessionEvents(sessionID) {
 		if event.Kind == "host" && event.Name == "prompt_done" {
-			count++
-		}
-	}
-	return count
-}
-
-func hostExitCount(service *Service, sessionID string) int {
-	count := 0
-	for _, event := range service.SessionEvents(sessionID) {
-		if event.Kind == "system" && event.Name == "host_exit" {
 			count++
 		}
 	}
@@ -673,13 +784,6 @@ func currentSessionHasUserMessages(service *Service, sessionID string) bool {
 		}
 	}
 	return false
-}
-
-func currentSessionHasHost(service *Service, sessionID string) bool {
-	service.mu.Lock()
-	defer service.mu.Unlock()
-	state, ok := service.sessions[sessionID]
-	return ok && state.host != nil
 }
 
 func currentSessionFile(service *Service, sessionID string) string {

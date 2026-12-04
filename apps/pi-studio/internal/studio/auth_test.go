@@ -221,16 +221,11 @@ func TestSessionModelSelection(t *testing.T) {
 		t.Fatalf("stored model selection: %s/%s/%s", stored.Info.ModelProviderID, stored.Info.ModelID, stored.Info.ThinkingLevel)
 	}
 
-	host, err := service.startSessionHost(info.ID)
+	host, err := service.ensureRuntime()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.initializeSessionHost(info.ID, host); err != nil {
-		host.kill()
-		t.Fatal(err)
-	}
-	if err := host.shutdown(5 * time.Second); err != nil {
-		host.kill()
+	if err := service.ensureHostedSession(info.ID, host); err != nil {
 		t.Fatal(err)
 	}
 	for _, item := range service.ListSessions() {

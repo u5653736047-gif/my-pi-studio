@@ -1,6 +1,6 @@
-import readline from "node:readline";
 import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import {
   createAgentSession,
   DefaultResourceLoader,
@@ -20,14 +20,13 @@ import {
 type Command = {
   id?: string;
   type?: string;
+  sessionId?: string;
   cwd?: string;
   agentDir?: string;
   authPath?: string;
   sessionFile?: string;
   message?: string;
   name?: string;
-  scriptedText?: string;
-  tokensPerSecond?: number;
   providerId?: string;
   modelId?: string;
   thinkingLevel?: string;
@@ -36,12 +35,25 @@ type Command = {
   value?: string;
 };
 
-let session: any;
-let sessionManager: any;
-let sessionModelRuntime: any;
-let unsubscribe: (() => void) | undefined;
-let activePrompt: Promise<void> | undefined;
-let lastSessionDisplayName = "";
+type HostedSession = {
+  session: any;
+  sessionManager: any;
+  unsubscribe: (() => void) | undefined;
+  activePrompt: Promise<void> | undefined;
+  lastDisplayName: string;
+  usesFaux: boolean;
+  cwd: string;
+  agentDir: string;
+};
+
+const FAUX_FINAL_TEXT = "Pi Studio 框架运行成功。";
+const FAUX_THINKING_TEXT = "我需要先查看项目目录。";
+const FAUX_TOKENS_PER_SECOND = 80;
+
+const sessions = new Map<string, HostedSession>();
+
+let runtimePromise: Promise<any> | undefined;
+let faux: ReturnType<typeof fauxProvider> | undefined;
 
 type AuthLoginState = {
   controller: AbortController;
@@ -55,7 +67,6 @@ type PendingPrompt = {
   reject: (error: Error) => void;
 };
 
-let authRuntime: any;
 let promptSequence = 0;
 const activeLogins = new Map<string, AuthLoginState>();
 const pendingPrompts = new Map<string, PendingPrompt>();
@@ -101,8 +112,8 @@ function respond(id: string | undefined, success: boolean, data?: unknown, error
   });
 }
 
-function hostEvent(name: string, data?: unknown) {
-  send({ type: "host_event", name, data });
+function hostEvent(name: string, data?: unknown, sessionId?: string) {
+  send({ type: "host_event", name, data, ...(sessionId ? { sessionId } : {}) });
 }
 
 function wireSessionEvent(event: any) {
@@ -133,6 +144,39 @@ function normalizeThinkingLevel(value: string | undefined): string {
   return level && thinkingLevels.has(level) ? level : "medium";
 }
 
+async function getRuntime(command: Command) {
+  if (runtimePromise) return runtimePromise;
+  if (!command.authPath) throw new Error("command requires authPath");
+  const authPath = command.authPath;
+  runtimePromise = (async () => {
+    const runtime = await ModelRuntime.create({
+      authPath,
+      modelsPath: null,
+      refreshOnCreate: false,
+    });
+    faux = fauxProvider({
+      tokensPerSecond: FAUX_TOKENS_PER_SECOND,
+      models: [
+        {
+          id: "faux-1",
+          name: "Faux Test Model",
+          reasoning: true,
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 128000,
+          maxTokens: 16384,
+        },
+      ],
+    });
+    runtime.registerNativeProvider(faux.provider);
+    return runtime;
+  })();
+  runtimePromise.catch(() => {
+    runtimePromise = undefined;
+  });
+  return runtimePromise;
+}
+
 async function findAvailableModel(runtime: any, providerId: string, modelId: string) {
   const auth = await runtime.checkAuth(providerId);
   if (!auth) throw new Error(`Provider is not configured: ${providerId}`);
@@ -140,6 +184,18 @@ async function findAvailableModel(runtime: any, providerId: string, modelId: str
   const model = models.find((item: any) => item.id === modelId);
   if (!model) throw new Error(`Unknown or unavailable model: ${providerId}/${modelId}`);
   return model;
+}
+
+async function targetModel(command: Command) {
+  const runtime = await getRuntime(command);
+  if (command.providerId || command.modelId) {
+    if (!command.providerId || !command.modelId) {
+      throw new Error("model selection requires providerId and modelId together");
+    }
+    return { model: await findAvailableModel(runtime, command.providerId, command.modelId), usesFaux: false };
+  }
+  if (!faux) throw new Error("faux provider is not registered");
+  return { model: faux.getModel(), usesFaux: true };
 }
 
 function messageText(content: unknown): string {
@@ -151,9 +207,9 @@ function messageText(content: unknown): string {
     .join(" ");
 }
 
-function firstUserMessageText(): string {
-  if (!sessionManager) return "";
-  for (const entry of sessionManager.getEntries()) {
+function firstUserMessageText(hosted: HostedSession): string {
+  if (!hosted.sessionManager) return "";
+  for (const entry of hosted.sessionManager.getEntries()) {
     if (entry?.type !== "message" || entry.message?.role !== "user") continue;
     const text = messageText(entry.message.content).trim();
     if (text) return text;
@@ -161,67 +217,85 @@ function firstUserMessageText(): string {
   return "";
 }
 
-function currentSessionDisplayName(fallbackUserMessage = ""): string {
-  const explicitName = typeof session?.sessionName === "string" ? session.sessionName.trim() : "";
+function currentSessionDisplayName(hosted: HostedSession, fallbackUserMessage = ""): string {
+  const explicitName = typeof hosted.session?.sessionName === "string" ? hosted.session.sessionName.trim() : "";
   if (explicitName) return explicitName;
-  return firstUserMessageText() || fallbackUserMessage.trim();
+  return firstUserMessageText(hosted) || fallbackUserMessage.trim();
 }
 
-function publishSessionDisplayName(fallbackUserMessage = ""): void {
-  const name = currentSessionDisplayName(fallbackUserMessage);
-  if (name === lastSessionDisplayName) return;
-  lastSessionDisplayName = name;
-  hostEvent("session_display_name", { name });
+function publishSessionDisplayName(sessionId: string, hosted: HostedSession, fallbackUserMessage = ""): void {
+  const name = currentSessionDisplayName(hosted, fallbackUserMessage);
+  if (name === hosted.lastDisplayName) return;
+  hosted.lastDisplayName = name;
+  hostEvent("session_display_name", { name }, sessionId);
 }
 
-async function createSession(command: Command) {
-  if (session) throw new Error("Session already exists");
-  if (!command.cwd) throw new Error("create requires cwd");
-  if (!command.agentDir) throw new Error("create requires agentDir");
+function requireSessionId(command: Command): string {
+  const sessionId = command.sessionId?.trim();
+  if (!sessionId) throw new Error("command requires sessionId");
+  return sessionId;
+}
+
+function requireHostedSession(command: Command): HostedSession {
+  const sessionId = requireSessionId(command);
+  const hosted = sessions.get(sessionId);
+  if (!hosted) throw new Error("Session does not exist");
+  return hosted;
+}
+
+function describeSession(sessionId: string, hosted: HostedSession, command: Command) {
+  const model = hosted.session.model;
+  return {
+    cwd: hosted.cwd,
+    agentDir: hosted.agentDir,
+    runtime: runtimeName(),
+    runtimeVersion: process.version,
+    sessionId: hosted.session.sessionId,
+    sessionFile: hosted.session.sessionFile,
+    displayName: currentSessionDisplayName(hosted),
+    model: model ? `${model.provider}/${model.id}` : "",
+    providerId: model?.provider ?? "",
+    modelId: model?.id ?? "",
+    thinkingLevel: hosted.session.thinkingLevel ?? normalizeThinkingLevel(command.thinkingLevel),
+  };
+}
+
+async function reconcileModel(sessionId: string, hosted: HostedSession, command: Command): Promise<void> {
+  const thinkingLevel = normalizeThinkingLevel(command.thinkingLevel);
+  const wantsFaux = !command.providerId && !command.modelId;
+  const current = hosted.session.model;
+  if (!wantsFaux) {
+    if (current?.provider === command.providerId && current?.id === command.modelId && hosted.session.thinkingLevel === thinkingLevel) {
+      return;
+    }
+  } else if (hosted.usesFaux && hosted.session.thinkingLevel === thinkingLevel) {
+    return;
+  }
+  const { model, usesFaux } = await targetModel(command);
+  if (current?.provider !== model.provider || current?.id !== model.id) {
+    await hosted.session.setModel(model);
+  }
+  hosted.session.setThinkingLevel(thinkingLevel);
+  hosted.usesFaux = usesFaux;
+}
+
+async function ensureSession(command: Command) {
+  const sessionId = requireSessionId(command);
+  const existing = sessions.get(sessionId);
+  if (existing) {
+    await reconcileModel(sessionId, existing, command);
+    return describeSession(sessionId, existing, command);
+  }
+
+  if (!command.cwd) throw new Error("ensure requires cwd");
+  if (!command.agentDir) throw new Error("ensure requires agentDir");
 
   const cwdStat = await stat(command.cwd).catch(() => undefined);
   if (!cwdStat?.isDirectory()) throw new Error(`cwd is not a directory: ${command.cwd}`);
   await mkdir(command.agentDir, { recursive: true });
 
-  const faux = fauxProvider({
-    tokensPerSecond: command.tokensPerSecond ?? 160,
-    models: [
-      {
-        id: "faux-1",
-        name: "Faux Test Model",
-        reasoning: true,
-        input: ["text"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 128000,
-        maxTokens: 16384,
-      },
-    ],
-  });
-
-  const finalText = command.scriptedText ?? "Pi Studio SDK 试验完成。";
-  faux.setResponses([
-    fauxAssistantMessage([
-      fauxThinking("我需要先查看项目目录。"),
-      fauxToolCall("ls", { path: "." }),
-    ]),
-    fauxAssistantMessage([fauxText(finalText)]),
-  ]);
-
-  const modelRuntime = await ModelRuntime.create({
-    authPath: command.authPath ?? join(command.agentDir, "auth.json"),
-    modelsPath: null,
-    refreshOnCreate: false,
-  });
-  modelRuntime.registerNativeProvider(faux.provider);
-
-  let model = faux.getModel();
+  const { model, usesFaux } = await targetModel(command);
   const thinkingLevel = normalizeThinkingLevel(command.thinkingLevel);
-  if (command.providerId || command.modelId) {
-    if (!command.providerId || !command.modelId) {
-      throw new Error("create requires providerId and modelId together");
-    }
-    model = await findAvailableModel(modelRuntime, command.providerId, command.modelId);
-  }
 
   const settingsManager = SettingsManager.inMemory({
     cacheWarming: "off",
@@ -247,7 +321,7 @@ async function createSession(command: Command) {
   const result = await createAgentSession({
     cwd: command.cwd,
     model,
-    modelRuntime,
+    modelRuntime: await getRuntime(command),
     settingsManager,
     sessionManager: manager,
     resourceLoader,
@@ -255,54 +329,65 @@ async function createSession(command: Command) {
     thinkingLevel,
   });
 
-  session = result.session;
-  sessionManager = manager;
-  sessionModelRuntime = modelRuntime;
-  lastSessionDisplayName = "";
-  unsubscribe = session.subscribe((event: any) => {
-    send({ type: "event", event: wireSessionEvent(event) });
-    if (event?.type === "session_info_changed") {
-      publishSessionDisplayName();
-    }
-    if (event?.type === "message_end" && event.message?.role === "user") {
-      publishSessionDisplayName(messageText(event.message.content));
-    }
-  });
-  const requestedName = command.name?.trim();
-  if (requestedName) session.setSessionName(requestedName);
-  publishSessionDisplayName();
-
-  return {
+  const hosted: HostedSession = {
+    session: result.session,
+    sessionManager: manager,
+    unsubscribe: undefined,
+    activePrompt: undefined,
+    lastDisplayName: "",
+    usesFaux,
     cwd: command.cwd,
     agentDir: command.agentDir,
-    runtime: runtimeName(),
-    runtimeVersion: process.version,
-    sessionId: session.sessionId,
-    sessionFile: session.sessionFile,
-    displayName: currentSessionDisplayName(),
-    model: `${model.provider}/${model.id}`,
-    providerId: model.provider,
-    modelId: model.id,
-    thinkingLevel: session.thinkingLevel ?? thinkingLevel,
   };
+  hosted.unsubscribe = result.session.subscribe((event: any) => {
+    send({ type: "event", sessionId, event: wireSessionEvent(event) });
+    if (event?.type === "session_info_changed") {
+      publishSessionDisplayName(sessionId, hosted);
+    }
+    if (event?.type === "message_end" && event.message?.role === "user") {
+      publishSessionDisplayName(sessionId, hosted, messageText(event.message.content));
+    }
+  });
+  sessions.set(sessionId, hosted);
+
+  const requestedName = command.name?.trim();
+  if (requestedName) result.session.setSessionName(requestedName);
+  publishSessionDisplayName(sessionId, hosted);
+
+  return describeSession(sessionId, hosted, command);
 }
 
 async function startPrompt(command: Command) {
-  if (!session) throw new Error("Session does not exist");
-  if (activePrompt) throw new Error("A prompt is already active");
+  const sessionId = requireSessionId(command);
+  const hosted = requireHostedSession(command);
+  if (hosted.activePrompt) throw new Error("A prompt is already active");
   const message = command.message ?? "请完成测试。";
 
-  activePrompt = (async () => {
+  if (hosted.usesFaux && faux) {
+    const step = () => (context: any) => {
+      const last = context?.messages?.at(-1);
+      if (last?.role === "toolResult") {
+        return fauxAssistantMessage([fauxText(FAUX_FINAL_TEXT)]);
+      }
+      return fauxAssistantMessage([
+        fauxThinking(FAUX_THINKING_TEXT),
+        fauxToolCall("ls", { path: "." }),
+      ]);
+    };
+    faux.appendResponses([step(), step()]);
+  }
+
+  hosted.activePrompt = (async () => {
     try {
-      await session.prompt(message);
-      hostEvent("prompt_done", { success: true });
+      await hosted.session.prompt(message);
+      hostEvent("prompt_done", { success: true }, sessionId);
     } catch (error) {
       hostEvent("prompt_done", {
         success: false,
         error: error instanceof Error ? error.message : String(error),
-      });
+      }, sessionId);
     } finally {
-      activePrompt = undefined;
+      hosted.activePrompt = undefined;
     }
   })();
 
@@ -310,53 +395,49 @@ async function startPrompt(command: Command) {
 }
 
 async function setSessionModel(command: Command) {
-  if (!session) throw new Error("Session does not exist");
-  if (!sessionModelRuntime) throw new Error("Session model runtime does not exist");
+  const sessionId = requireSessionId(command);
   if (!command.providerId) throw new Error("set_model requires providerId");
   if (!command.modelId) throw new Error("set_model requires modelId");
 
-  const model = await findAvailableModel(sessionModelRuntime, command.providerId, command.modelId);
-  await session.setModel(model);
-  session.setThinkingLevel(normalizeThinkingLevel(command.thinkingLevel));
+  const hosted = sessions.get(sessionId);
+  if (!hosted) {
+    return {
+      model: `${command.providerId}/${command.modelId}`,
+      providerId: command.providerId,
+      modelId: command.modelId,
+      thinkingLevel: normalizeThinkingLevel(command.thinkingLevel),
+    };
+  }
 
-  return {
-    model: `${model.provider}/${model.id}`,
-    providerId: model.provider,
-    modelId: model.id,
-    thinkingLevel: session.thinkingLevel ?? normalizeThinkingLevel(command.thinkingLevel),
-  };
+  await reconcileModel(sessionId, hosted, command);
+  return describeSession(sessionId, hosted, command);
 }
 
-async function disposeSession() {
+async function disposeOne(sessionId: string, hosted: HostedSession) {
+  hosted.unsubscribe?.();
+  hosted.unsubscribe = undefined;
+  hosted.session.dispose();
+  sessions.delete(sessionId);
+}
+
+async function disposeAll() {
   abortAuthLogins("Host is shutting down");
-  unsubscribe?.();
-  unsubscribe = undefined;
-  if (session) {
-    session.dispose();
-    session = undefined;
-    sessionManager = undefined;
-    sessionModelRuntime = undefined;
-    lastSessionDisplayName = "";
+  for (const [sessionId, hosted] of [...sessions]) {
+    try {
+      await disposeOne(sessionId, hosted);
+    } catch (error) {
+      console.error(error);
+    }
   }
-  if (authRuntime) {
-    await authRuntime.settleCredentialWrites().catch(() => undefined);
+  if (runtimePromise) {
+    const runtime = await runtimePromise.catch(() => undefined);
+    await runtime?.settleCredentialWrites().catch(() => undefined);
   }
   return { disposed: true };
 }
 
-async function getAuthRuntime(command: Command) {
-  if (authRuntime) return authRuntime;
-  if (!command.authPath) throw new Error("auth command requires authPath");
-  authRuntime = await ModelRuntime.create({
-    authPath: command.authPath,
-    modelsPath: null,
-    refreshOnCreate: false,
-  });
-  return authRuntime;
-}
-
 async function listAuthProviders(command: Command) {
-  const runtime = await getAuthRuntime(command);
+  const runtime = await getRuntime(command);
   const credentials = await runtime.listCredentials();
   const credentialTypes = new Map(credentials.map((info: any) => [info.providerId, info.type]));
   const providers = [];
@@ -373,7 +454,7 @@ async function listAuthProviders(command: Command) {
 }
 
 async function listConfiguredModelProviders(command: Command) {
-  const runtime = await getAuthRuntime(command);
+  const runtime = await getRuntime(command);
   const credentials = await runtime.listCredentials();
   const providers = [];
   const seen = new Set<string>();
@@ -428,7 +509,7 @@ function requestAuthPrompt(loginId: string, providerId: string, prompt: any): Pr
 }
 
 async function startAuthLogin(command: Command) {
-  const runtime = await getAuthRuntime(command);
+  const runtime = await getRuntime(command);
   const providerId = command.providerId;
   const loginId = command.loginId;
   if (!providerId) throw new Error("auth_login requires providerId");
@@ -512,7 +593,7 @@ function abortAuthLogins(reason: string) {
 }
 
 async function logoutAuthProvider(command: Command) {
-  const runtime = await getAuthRuntime(command);
+  const runtime = await getRuntime(command);
   if (!command.providerId) throw new Error("auth_logout requires providerId");
   await runtime.logout(command.providerId);
   return { loggedOut: true };
@@ -527,8 +608,8 @@ async function handleCommand(command: Command) {
         pid: process.pid,
       });
       return;
-    case "create":
-      respond(command.id, true, await createSession(command));
+    case "ensure":
+      respond(command.id, true, await ensureSession(command));
       return;
     case "prompt":
       respond(command.id, true, await startPrompt(command));
@@ -536,11 +617,12 @@ async function handleCommand(command: Command) {
     case "set_model":
       respond(command.id, true, await setSessionModel(command));
       return;
-    case "abort":
-      if (!session) throw new Error("Session does not exist");
-      await session.abort();
+    case "abort": {
+      const hosted = requireHostedSession(command);
+      await hosted.session.abort();
       respond(command.id, true, { aborted: true });
       return;
+    }
     case "auth_providers":
       respond(command.id, true, await listAuthProviders(command));
       return;
@@ -559,11 +641,8 @@ async function handleCommand(command: Command) {
     case "auth_logout":
       respond(command.id, true, await logoutAuthProvider(command));
       return;
-    case "dispose":
-      respond(command.id, true, await disposeSession());
-      return;
     case "shutdown": {
-      const data = await disposeSession();
+      const data = await disposeAll();
       respond(command.id, true, data);
       setTimeout(() => process.exit(0), 20);
       return;
@@ -595,18 +674,23 @@ hostEvent("ready", {
   pid: process.pid,
 });
 
-const lines = readline.createInterface({
-  input: process.stdin,
-  crlfDelay: Infinity,
-});
-
+const decoder = new StringDecoder("utf8");
+let bufferedInput = "";
 let commandChain = Promise.resolve();
 
-lines.on("line", (line) => {
-  if (!line.trim()) return;
-  commandChain = commandChain.then(() => handleLine(line)).catch((error) => {
-    console.error(error);
-  });
+process.stdin.on("data", (chunk: Buffer) => {
+  bufferedInput += decoder.write(chunk);
+  for (;;) {
+    const newline = bufferedInput.indexOf("\n");
+    if (newline < 0) break;
+    let line = bufferedInput.slice(0, newline);
+    bufferedInput = bufferedInput.slice(newline + 1);
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+    if (!line.trim()) continue;
+    commandChain = commandChain.then(() => handleLine(line)).catch((error) => {
+      console.error(error);
+    });
+  }
 });
 
 process.on("unhandledRejection", (error) => {

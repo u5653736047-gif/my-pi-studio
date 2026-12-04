@@ -15,6 +15,7 @@ var AuthLoginResult = mygo.NewEvent[studio.AuthLoginResult]("auth:loginResult")
 
 func main() {
 	service := studio.NewService()
+	service.WarmRuntime()
 	service.OnSessionInfo = func(info studio.SessionInfo) {
 		if err := SessionChanged.Broadcast(info); err != nil {
 			log.Printf("send session state: %v", err)

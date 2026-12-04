@@ -13,8 +13,8 @@
 - 第一版使用 `@earendil-works/pi-coding-agent` 的 SDK。
 - 正式项目使用 Pi SDK 1.6.1。
 - Pi SDK 版本和 Pi CLI 版本保持一致。
-- Go 后端使用 JSONL over stdio 控制 SDK 辅助进程。
-- Go 后端为每条正在处理的用户消息启动一个 SDK 辅助进程。
+- Go 后端使用 JSONL over stdio 控制 SDK 宿主进程。
+- Go 后端启动一个长寿命的 SDK 宿主进程。这个进程在内存中托管全部 Pi 会话。
 - RPC 不是第一版的主要集成方式。
 
 ## 第一版目标
@@ -29,7 +29,7 @@
 
 - `apps/pi-studio` 是第一版应用框架。
 - `apps/pi-studio/main.go` 创建 MyGo 窗口并绑定 Go 服务。
-- `apps/pi-studio/internal/studio` 管理会话和 SDK 辅助进程。
+- `apps/pi-studio/internal/studio` 管理会话和 SDK 宿主进程。
 - `apps/pi-studio/sdk-host/src/host.ts` 运行 Pi SDK。
 - `apps/pi-studio/frontend` 是 Web 前端。
 - `apps/pi-studio/frontend/src/main.ts` 是前端入口。
@@ -68,13 +68,16 @@
 - API key 配置使用 `ModelRuntime.login` 执行各模型适配器自己的登录流程。
 - 登录流程的提问通过 stdio 转发到设置对话框。
 - 凭证保存在用户数据目录的 `auth.json` 中。
-- 所有会话和设置辅助进程共享同一个 `auth.json`。
-- Go 后端按需启动一个专用的设置辅助进程处理凭证操作。
-- 创建会话时不会启动 SDK 辅助进程。
-- 用户发送消息时，Go 后端启动新的 SDK 辅助进程。
-- Agent 回复完成后，Go 后端停止这个 SDK 辅助进程。
-- SDK 辅助进程是控制台程序。
-- Go 后端使用 `CREATE_NO_WINDOW` 标志启动辅助进程，避免弹出控制台窗口。
+- 全部会话和凭证操作共享同一个 `auth.json`。
+- 应用启动时，Go 后端预热一个长寿命的 SDK 宿主进程。
+- SDK 宿主进程在内存中托管全部 Pi 会话，进程内只有一个共享的 `ModelRuntime`。
+- 凭证操作和会话命令都发给同一个 SDK 宿主进程。
+- 创建会话时不会在宿主进程中创建 Pi 会话。
+- 用户发送消息时，Go 后端通过 `ensure` 命令按需创建或复用内存中的 Pi 会话。
+- Agent 回复完成后，Pi 会话留在内存中复用。SDK 宿主进程继续运行。
+- SDK 宿主进程崩溃后，进行中的会话标记为错误。下一条消息重启进程并从 Pi 会话文件恢复。
+- SDK 宿主进程是控制台程序。
+- Go 后端使用 `CREATE_NO_WINDOW` 标志启动宿主进程，避免弹出控制台窗口。
 - 当前页面流式显示 Pi 的思考、工具调用和回复内容。
 - 思考内容和工具详情在运行完成后折叠。
 - 会话面板的新建按钮、导航栏的新建按钮和 Ctrl+N 使用同一个默认新建流程。
@@ -99,10 +102,11 @@
 - 模型选择器先显示已配置的模型服务，再显示模型，最后显示思考强度。
 - 应用把模型选择保存为本机默认值，并把该默认值传给新会话。
 - 用户修改模型选择时，应用同时修改当前活动会话的模型。
-- 如果用户没有选择模型，SDK 辅助进程使用 faux provider。
-- 如果用户选择模型，SDK 辅助进程使用真实的模型服务。
-- 第一条用户消息使用 `SessionManager.create` 创建 Pi 会话文件。
-- 后续用户消息使用 `SessionManager.open` 打开既有 Pi 会话文件。
+- 如果用户没有选择模型，Pi 会话使用 faux provider。
+- 如果用户选择模型，Pi 会话使用真实的模型服务。
+- 会话第一次在宿主进程中创建时使用 `SessionManager.create` 创建 Pi 会话文件。
+- 宿主进程重启后，第一条消息使用 `SessionManager.open` 打开既有 Pi 会话文件。
+- 进程没有重启时，后续消息直接复用内存中的 Pi 会话。
 - Go 后端把会话信息写入用户数据目录中的 `sessions/<会话 ID>/session.json`。
 - Go 后端把运行事件写入用户数据目录中的 `sessions/<会话 ID>/events.jsonl`。
 - 应用启动时恢复已经保存的会话和事件。
@@ -152,7 +156,7 @@
 - 编译后的 `pi-sdk-host.exe` 大约是 121.8 MiB。
 - 文件体积主要来自 Bun 运行时。
 - Windows 安装包大约是 44.5 MiB。
-- 安装包较小是因为安装程序压缩了 SDK 辅助进程。
+- 安装包较小是因为安装程序压缩了 SDK 宿主进程。
 
 ## 验证命令
 

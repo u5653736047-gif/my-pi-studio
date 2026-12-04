@@ -27,8 +27,8 @@ type Service struct {
 	sequence     int64
 	userData     string
 
-	settingsMu     sync.Mutex
-	settingsHost   *hostProcess
+	runtimeMu      sync.Mutex
+	runtime        *hostProcess
 	settingsLogins map[string]string
 
 	OnSessionInfo     func(SessionInfo)
@@ -38,15 +38,13 @@ type Service struct {
 }
 
 type sessionState struct {
-	info                 SessionInfo
-	host                 *hostProcess
-	eventFile            *os.File
-	agentDir             string
-	authPath             string
-	sessionFile          string
-	pendingName          string
-	hostShutdownExpected bool
-	opMu                 sync.Mutex
+	info        SessionInfo
+	eventFile   *os.File
+	agentDir    string
+	authPath    string
+	sessionFile string
+	pendingName string
+	opMu        sync.Mutex
 }
 
 func NewService() *Service {
@@ -186,10 +184,6 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 		s.mu.Unlock()
 		return errors.New("会话当前不能接收消息")
 	}
-	if state.host != nil {
-		s.mu.Unlock()
-		return errors.New("SDK 辅助进程仍在运行")
-	}
 	state.info.State = SessionStarting
 	state.info.LastError = ""
 	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
@@ -212,33 +206,20 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 		state.info.HasUserMessages = true
 	})
 
-	host, err := s.startSessionHost(sessionID)
+	host, err := s.ensureRuntime()
 	if err != nil {
-		s.setSessionError(sessionID, "启动 SDK 辅助进程失败", err)
+		s.setSessionError(sessionID, "启动 SDK 宿主进程失败", err)
 		return err
 	}
 
-	s.mu.Lock()
-	if state.info.State != SessionStarting || state.host != nil {
-		s.mu.Unlock()
-		host.kill()
-		return errors.New("会话状态已改变")
-	}
-	state.host = host
-	state.hostShutdownExpected = false
-	s.mu.Unlock()
-
-	if err := s.initializeSessionHost(sessionID, host); err != nil {
-		s.detachSessionHost(sessionID, host)
-		host.kill()
+	if err := s.ensureHostedSession(sessionID, host); err != nil {
 		s.setSessionError(sessionID, "准备 Pi 会话失败", err)
 		return err
 	}
 
 	s.mu.Lock()
-	if state.info.State != SessionStarting || state.host != host {
+	if state.info.State != SessionStarting {
 		s.mu.Unlock()
-		host.kill()
 		return errors.New("会话状态已改变")
 	}
 	state.info.State = SessionBusy
@@ -249,21 +230,18 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	response, err := host.call(ctx, map[string]any{
-		"id":      sessionID + "-prompt-" + fmt.Sprint(time.Now().UnixNano()),
-		"type":    "prompt",
-		"message": message,
+		"id":        sessionID + "-prompt-" + fmt.Sprint(time.Now().UnixNano()),
+		"type":      "prompt",
+		"sessionId": sessionID,
+		"message":   message,
 	})
 	cancel()
 	if err != nil {
-		s.detachSessionHost(sessionID, host)
-		host.kill()
 		s.setSessionError(sessionID, "发送消息失败", err)
 		return err
 	}
 	if response.Success == nil || !*response.Success {
 		err := errors.New(response.Error)
-		s.detachSessionHost(sessionID, host)
-		host.kill()
 		s.setSessionError(sessionID, "发送消息失败", err)
 		return err
 	}
@@ -283,10 +261,14 @@ func (s *Service) SetSessionModel(sessionID string, selection ModelSelection) er
 	if thinkingLevel == "" {
 		thinkingLevel = "medium"
 	}
-	_, host, ok := s.sessionSnapshot(sessionID)
+	s.mu.Lock()
+	_, ok := s.sessions[sessionID]
+	s.mu.Unlock()
 	if !ok {
 		return errors.New("会话不存在")
 	}
+
+	host := s.runtimeIfAlive()
 	if host == nil {
 		s.mutateSession(sessionID, func(state *sessionState) {
 			state.info.Model = providerID + "/" + modelID
@@ -307,6 +289,7 @@ func (s *Service) SetSessionModel(sessionID string, selection ModelSelection) er
 	response, err := host.call(ctx, map[string]any{
 		"id":            sessionID + "-model-" + fmt.Sprint(time.Now().UnixNano()),
 		"type":          "set_model",
+		"sessionId":     sessionID,
 		"providerId":    providerID,
 		"modelId":       modelID,
 		"thinkingLevel": thinkingLevel,
@@ -343,7 +326,14 @@ func (s *Service) SetSessionModel(sessionID string, selection ModelSelection) er
 	return nil
 }
 
-func (s *Service) startSessionHost(sessionID string) (*hostProcess, error) {
+// ensureRuntime 返回运行中的 SDK 宿主进程。进程不存在或已退出时启动新进程。
+func (s *Service) ensureRuntime() (*hostProcess, error) {
+	s.runtimeMu.Lock()
+	defer s.runtimeMu.Unlock()
+	if s.runtime != nil && !s.runtime.exitedState() {
+		return s.runtime, nil
+	}
+
 	program, err := hostExecutable()
 	if err != nil {
 		return nil, err
@@ -352,24 +342,41 @@ func (s *Service) startSessionHost(sessionID string) (*hostProcess, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	s.mu.Lock()
-	state, ok := s.sessions[sessionID]
-	if !ok {
-		s.mu.Unlock()
-		return nil, errors.New("会话不存在")
+	if err := os.MkdirAll(s.userData, 0o755); err != nil {
+		return nil, err
 	}
-	projectPath := state.info.ProjectPath
-	s.mu.Unlock()
 
-	stderrPath := filepath.Join(logsDir, "sdk-host-"+sessionID+".log")
-	return startHostProcess(program, projectPath, stderrPath,
-		func(message wireMessage) { s.handleHostMessage(sessionID, message) },
-		func(host *hostProcess, err error) { s.handleHostExit(sessionID, host, err) },
+	stderrPath := filepath.Join(logsDir, "sdk-host.log")
+	host, err := startHostProcess(program, s.userData, stderrPath,
+		func(message wireMessage) { s.handleRuntimeMessage(message) },
+		func(host *hostProcess, err error) { s.handleRuntimeExit(host, err) },
 	)
+	if err != nil {
+		return nil, err
+	}
+	s.runtime = host
+	return host, nil
 }
 
-func (s *Service) initializeSessionHost(sessionID string, host *hostProcess) error {
+func (s *Service) runtimeIfAlive() *hostProcess {
+	s.runtimeMu.Lock()
+	defer s.runtimeMu.Unlock()
+	if s.runtime == nil || s.runtime.exitedState() {
+		return nil
+	}
+	return s.runtime
+}
+
+// WarmRuntime 提前启动 SDK 宿主进程。失败在使用时才会暴露。
+func (s *Service) WarmRuntime() {
+	go func() {
+		if _, err := s.ensureRuntime(); err != nil {
+			log.Printf("warm sdk host: %v", err)
+		}
+	}()
+}
+
+func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error {
 	s.mu.Lock()
 	state, ok := s.sessions[sessionID]
 	if !ok {
@@ -377,16 +384,15 @@ func (s *Service) initializeSessionHost(sessionID string, host *hostProcess) err
 		return errors.New("会话不存在")
 	}
 	command := map[string]any{
-		"id":              sessionID + "-create-" + fmt.Sprint(time.Now().UnixNano()),
-		"type":            "create",
-		"cwd":             state.info.ProjectPath,
-		"agentDir":        state.agentDir,
-		"authPath":        state.authPath,
-		"providerId":      state.info.ModelProviderID,
-		"modelId":         state.info.ModelID,
-		"thinkingLevel":   state.info.ThinkingLevel,
-		"scriptedText":    "Pi Studio 框架运行成功。",
-		"tokensPerSecond": 80,
+		"id":            sessionID + "-ensure-" + fmt.Sprint(time.Now().UnixNano()),
+		"type":          "ensure",
+		"sessionId":     sessionID,
+		"cwd":           state.info.ProjectPath,
+		"agentDir":      state.agentDir,
+		"authPath":      state.authPath,
+		"providerId":    state.info.ModelProviderID,
+		"modelId":       state.info.ModelID,
+		"thinkingLevel": state.info.ThinkingLevel,
 	}
 	if state.sessionFile != "" {
 		command["sessionFile"] = state.sessionFile
@@ -450,52 +456,34 @@ func (s *Service) initializeSessionHost(sessionID string, host *hostProcess) err
 	return nil
 }
 
-func (s *Service) detachSessionHost(sessionID string, host *hostProcess) {
-	s.mu.Lock()
-	state, ok := s.sessions[sessionID]
-	if ok && state.host == host {
-		state.host = nil
-		state.hostShutdownExpected = false
-	}
-	s.mu.Unlock()
-}
-
-func (s *Service) shutdownSessionHost(sessionID string) {
-	s.mu.Lock()
-	state, ok := s.sessions[sessionID]
-	if !ok || state.host == nil {
-		s.mu.Unlock()
-		return
-	}
-	host := state.host
-	state.hostShutdownExpected = true
-	s.mu.Unlock()
-
-	if err := host.shutdown(5 * time.Second); err != nil {
-		s.setSessionError(sessionID, "停止 SDK 辅助进程失败", err)
-		host.kill()
-	}
-}
-
 func (s *Service) StopSession(sessionID string) error {
-	info, host, ok := s.sessionSnapshot(sessionID)
+	s.mu.Lock()
+	state, ok := s.sessions[sessionID]
 	if !ok {
+		s.mu.Unlock()
 		return errors.New("会话不存在")
 	}
-	if host == nil {
-		return errors.New("SDK 辅助进程不存在")
-	}
-	if info.State != SessionBusy {
+	busy := state.info.State == SessionBusy
+	s.mu.Unlock()
+	if !busy {
 		return nil
 	}
 
+	host := s.runtimeIfAlive()
+	if host == nil {
+		return errors.New("SDK 宿主进程不存在")
+	}
+
 	s.mutateSession(sessionID, func(state *sessionState) {
-		state.info.State = SessionStopping
+		if state.info.State == SessionBusy {
+			state.info.State = SessionStopping
+		}
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	response, err := host.call(ctx, map[string]any{
-		"id":   sessionID + "-abort-" + fmt.Sprint(time.Now().UnixNano()),
-		"type": "abort",
+		"id":        sessionID + "-abort-" + fmt.Sprint(time.Now().UnixNano()),
+		"type":      "abort",
+		"sessionId": sessionID,
 	})
 	cancel()
 	if err != nil {
@@ -511,46 +499,21 @@ func (s *Service) StopSession(sessionID string) error {
 }
 
 func (s *Service) ShutdownAll() {
+	s.runtimeMu.Lock()
+	host := s.runtime
+	s.runtimeMu.Unlock()
+	if host != nil {
+		if err := host.shutdown(5 * time.Second); err != nil {
+			host.kill()
+		}
+	}
 	for _, info := range s.ListSessions() {
-		s.shutdownHostForExit(info.ID)
+		s.closeEventLog(info.ID)
 	}
-	s.settingsMu.Lock()
-	host := s.settingsHost
-	s.settingsMu.Unlock()
-	if host != nil {
-		if err := host.shutdown(5 * time.Second); err != nil {
-			host.kill()
-		}
-	}
-}
-
-func (s *Service) shutdownHostForExit(sessionID string) {
-	s.mu.Lock()
-	state, ok := s.sessions[sessionID]
-	s.mu.Unlock()
-	if !ok {
-		return
-	}
-
-	state.opMu.Lock()
-	defer state.opMu.Unlock()
-
-	s.mu.Lock()
-	host := state.host
-	if host != nil {
-		state.hostShutdownExpected = true
-	}
-	s.mu.Unlock()
-	if host != nil {
-		if err := host.shutdown(5 * time.Second); err != nil {
-			host.kill()
-		}
-	}
-	s.closeEventLog(sessionID)
 }
 
 func (s *Service) ListAuthProviders() ([]AuthProviderInfo, error) {
-	host, authPath, err := s.settingsHostWithAuthPath()
+	host, authPath, err := s.runtimeWithAuthPath()
 	if err != nil {
 		return nil, err
 	}
@@ -577,7 +540,7 @@ func (s *Service) ListAuthProviders() ([]AuthProviderInfo, error) {
 }
 
 func (s *Service) ListConfiguredModelProviders() ([]ModelProviderInfo, error) {
-	host, authPath, err := s.settingsHostWithAuthPath()
+	host, authPath, err := s.runtimeWithAuthPath()
 	if err != nil {
 		return nil, err
 	}
@@ -612,13 +575,13 @@ func (s *Service) StartAuthLogin(providerID, loginID string) (AuthLoginStart, er
 	if loginID == "" {
 		return AuthLoginStart{}, errors.New("登录标识不能为空")
 	}
-	host, authPath, err := s.settingsHostWithAuthPath()
+	host, authPath, err := s.runtimeWithAuthPath()
 	if err != nil {
 		return AuthLoginStart{}, err
 	}
-	s.settingsMu.Lock()
+	s.runtimeMu.Lock()
 	s.settingsLogins[loginID] = providerID
-	s.settingsMu.Unlock()
+	s.runtimeMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	response, err := host.call(ctx, map[string]any{
 		"id":         fmt.Sprintf("auth-login-%d", time.Now().UnixNano()),
@@ -640,9 +603,9 @@ func (s *Service) StartAuthLogin(providerID, loginID string) (AuthLoginStart, er
 }
 
 func (s *Service) forgetAuthLogin(loginID string) {
-	s.settingsMu.Lock()
+	s.runtimeMu.Lock()
 	delete(s.settingsLogins, loginID)
-	s.settingsMu.Unlock()
+	s.runtimeMu.Unlock()
 }
 
 func (s *Service) AnswerAuthPrompt(promptID, value string) error {
@@ -650,7 +613,7 @@ func (s *Service) AnswerAuthPrompt(promptID, value string) error {
 	if promptID == "" {
 		return errors.New("提问标识不能为空")
 	}
-	host, _, err := s.settingsHostWithAuthPath()
+	host, _, err := s.runtimeWithAuthPath()
 	if err != nil {
 		return err
 	}
@@ -676,7 +639,7 @@ func (s *Service) CancelAuthLogin(loginID string) error {
 	if loginID == "" {
 		return errors.New("登录标识不能为空")
 	}
-	host, _, err := s.settingsHostWithAuthPath()
+	host, _, err := s.runtimeWithAuthPath()
 	if err != nil {
 		return err
 	}
@@ -701,7 +664,7 @@ func (s *Service) RemoveAuthCredential(providerID string) error {
 	if providerID == "" {
 		return errors.New("模型服务不能为空")
 	}
-	host, authPath, err := s.settingsHostWithAuthPath()
+	host, authPath, err := s.runtimeWithAuthPath()
 	if err != nil {
 		return err
 	}
@@ -730,8 +693,8 @@ func (s *Service) authPath() (string, error) {
 	return filepath.Join(userData, "auth.json"), nil
 }
 
-func (s *Service) settingsHostWithAuthPath() (*hostProcess, string, error) {
-	host, err := s.ensureSettingsHost()
+func (s *Service) runtimeWithAuthPath() (*hostProcess, string, error) {
+	host, err := s.ensureRuntime()
 	if err != nil {
 		return nil, "", err
 	}
@@ -742,40 +705,43 @@ func (s *Service) settingsHostWithAuthPath() (*hostProcess, string, error) {
 	return host, authPath, nil
 }
 
-func (s *Service) ensureSettingsHost() (*hostProcess, error) {
-	s.settingsMu.Lock()
-	defer s.settingsMu.Unlock()
-	if s.settingsHost != nil {
-		return s.settingsHost, nil
+func (s *Service) mutateSession(id string, update func(*sessionState)) (SessionInfo, bool) {
+	s.mu.Lock()
+	state, ok := s.sessions[id]
+	if !ok {
+		s.mu.Unlock()
+		return SessionInfo{}, false
 	}
-	program, err := hostExecutable()
-	if err != nil {
-		return nil, err
+	update(state)
+	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
+	if err := s.writeSessionInfoLocked(state); err != nil {
+		log.Printf("write session info: %v", err)
 	}
-	userData, err := mygo.App.Path(mygo.PathUserData)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(userData, 0o755); err != nil {
-		return nil, err
-	}
-	logsDir, err := mygo.App.Path(mygo.PathLogs)
-	if err != nil {
-		return nil, err
-	}
-	stderrPath := filepath.Join(logsDir, "sdk-host-settings.log")
-	host, err := startHostProcess(program, userData, stderrPath,
-		func(message wireMessage) { s.handleSettingsHostMessage(message) },
-		func(_ *hostProcess, err error) { s.handleSettingsHostExit(err) },
-	)
-	if err != nil {
-		return nil, err
-	}
-	s.settingsHost = host
-	return host, nil
+	info := state.info
+	s.mu.Unlock()
+	s.emitInfo(info)
+	return info, true
 }
 
-func (s *Service) handleSettingsHostMessage(message wireMessage) {
+func (s *Service) setSessionError(id, prefix string, err error) {
+	message := prefix + ": " + err.Error()
+	s.mutateSession(id, func(state *sessionState) {
+		state.info.State = SessionError
+		state.info.LastError = message
+	})
+	s.recordEvent(id, "error", "session_error", map[string]any{"message": message})
+}
+
+// handleRuntimeMessage 按 sessionId 把消息路由到会话逻辑或进程级逻辑。
+func (s *Service) handleRuntimeMessage(message wireMessage) {
+	if message.SessionID != "" {
+		s.handleSessionHostMessage(message.SessionID, message)
+		return
+	}
+	s.handleProcessHostMessage(message)
+}
+
+func (s *Service) handleProcessHostMessage(message wireMessage) {
 	switch message.Type {
 	case "auth_prompt":
 		request := AuthPromptRequest{
@@ -810,69 +776,12 @@ func (s *Service) handleSettingsHostMessage(message wireMessage) {
 		if s.OnAuthLoginResult != nil {
 			s.OnAuthLoginResult(result)
 		}
+	case "invalid":
+		log.Printf("invalid sdk host output: %s", message.Error)
 	}
 }
 
-func (s *Service) handleSettingsHostExit(err error) {
-	s.settingsMu.Lock()
-	s.settingsHost = nil
-	logins := s.settingsLogins
-	s.settingsLogins = map[string]string{}
-	s.settingsMu.Unlock()
-	message := "设置辅助进程退出"
-	if err != nil {
-		message += ": " + err.Error()
-	}
-	for loginID, providerID := range logins {
-		if s.OnAuthLoginResult != nil {
-			s.OnAuthLoginResult(AuthLoginResult{
-				LoginID:    loginID,
-				ProviderID: providerID,
-				Success:    false,
-				Error:      message,
-			})
-		}
-	}
-}
-
-func (s *Service) sessionSnapshot(id string) (SessionInfo, *hostProcess, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	state, ok := s.sessions[id]
-	if !ok {
-		return SessionInfo{}, nil, false
-	}
-	return state.info, state.host, true
-}
-
-func (s *Service) mutateSession(id string, update func(*sessionState)) (SessionInfo, bool) {
-	s.mu.Lock()
-	state, ok := s.sessions[id]
-	if !ok {
-		s.mu.Unlock()
-		return SessionInfo{}, false
-	}
-	update(state)
-	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
-	if err := s.writeSessionInfoLocked(state); err != nil {
-		log.Printf("write session info: %v", err)
-	}
-	info := state.info
-	s.mu.Unlock()
-	s.emitInfo(info)
-	return info, true
-}
-
-func (s *Service) setSessionError(id, prefix string, err error) {
-	message := prefix + ": " + err.Error()
-	s.mutateSession(id, func(state *sessionState) {
-		state.info.State = SessionError
-		state.info.LastError = message
-	})
-	s.recordEvent(id, "error", "session_error", map[string]any{"message": message})
-}
-
-func (s *Service) handleHostMessage(sessionID string, message wireMessage) {
+func (s *Service) handleSessionHostMessage(sessionID string, message wireMessage) {
 	switch message.Type {
 	case "event":
 		name, _ := message.Event["type"].(string)
@@ -905,8 +814,10 @@ func (s *Service) handleHostMessage(sessionID string, message wireMessage) {
 						}
 					}
 				}
+				if state.info.State != SessionError {
+					state.info.State = SessionRunning
+				}
 			})
-			go s.shutdownSessionHost(sessionID)
 		}
 	case "invalid":
 		s.recordEvent(sessionID, "error", "invalid_host_output", map[string]any{
@@ -916,43 +827,48 @@ func (s *Service) handleHostMessage(sessionID string, message wireMessage) {
 	}
 }
 
-func (s *Service) handleHostExit(sessionID string, host *hostProcess, err error) {
-	s.mu.Lock()
-	state, ok := s.sessions[sessionID]
-	if !ok || state.host != host {
-		s.mu.Unlock()
-		return
+// handleRuntimeExit 处理宿主进程退出。进行中的会话标记为错误，下一条消息会触发进程重启。
+func (s *Service) handleRuntimeExit(host *hostProcess, err error) {
+	s.runtimeMu.Lock()
+	if s.runtime == host {
+		s.runtime = nil
 	}
-	state.host = nil
-	expected := state.hostShutdownExpected
-	state.hostShutdownExpected = false
-	if state.info.State != SessionError {
-		if expected {
-			if state.info.State == SessionStarting || state.info.State == SessionBusy || state.info.State == SessionStopping {
-				state.info.State = SessionRunning
-			}
-		} else {
-			state.info.State = SessionError
-			if err != nil {
-				state.info.LastError = "SDK 辅助进程退出: " + err.Error()
-			} else {
-				state.info.LastError = "SDK 辅助进程提前退出"
-			}
+	logins := s.settingsLogins
+	s.settingsLogins = map[string]string{}
+	s.runtimeMu.Unlock()
+
+	for loginID, providerID := range logins {
+		message := "SDK 宿主进程退出"
+		if err != nil {
+			message += ": " + err.Error()
+		}
+		if s.OnAuthLoginResult != nil {
+			s.OnAuthLoginResult(AuthLoginResult{
+				LoginID:    loginID,
+				ProviderID: providerID,
+				Success:    false,
+				Error:      message,
+			})
 		}
 	}
-	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
-	if err := s.writeSessionInfoLocked(state); err != nil {
-		log.Printf("write session info: %v", err)
-	}
-	info := state.info
-	s.mu.Unlock()
-	s.emitInfo(info)
 
-	data := map[string]any{"expected": expected}
-	if err != nil {
-		data["error"] = err.Error()
+	s.mu.Lock()
+	interrupted := []string{}
+	for id, state := range s.sessions {
+		switch state.info.State {
+		case SessionStarting, SessionBusy, SessionStopping:
+			interrupted = append(interrupted, id)
+		}
 	}
-	s.recordEvent(sessionID, "system", "host_exit", data)
+	s.mu.Unlock()
+
+	for _, id := range interrupted {
+		if err != nil {
+			s.setSessionError(id, "SDK 宿主进程退出", err)
+		} else {
+			s.setSessionError(id, "SDK 宿主进程退出", errors.New("进程提前退出"))
+		}
+	}
 }
 
 func (s *Service) recordEvent(sessionID, kind, name string, data any) {

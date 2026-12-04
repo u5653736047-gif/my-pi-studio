@@ -110,6 +110,8 @@ export const Studio = {
   shutdownAll: bind<[], void>("Studio.ShutdownAll", () => []),
   startAuthLogin: bind<[string, string], AuthLoginStart>("Studio.StartAuthLogin", (providerID: string, loginID: string) => [providerID, loginID]),
   stopSession: bind<[string], void>("Studio.StopSession", (sessionID: string) => [sessionID]),
+  /** WarmRuntime 提前启动 SDK 宿主进程。失败在使用时才会暴露。 */
+  warmRuntime: bind<[], void>("Studio.WarmRuntime", () => []),
 } as const;
 
 // ---- Events ----

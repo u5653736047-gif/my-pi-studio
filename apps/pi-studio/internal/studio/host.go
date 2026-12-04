@@ -17,6 +17,7 @@ import (
 type wireMessage struct {
 	Type       string          `json:"type"`
 	ID         string          `json:"id"`
+	SessionID  string          `json:"sessionId,omitempty"`
 	Success    *bool           `json:"success"`
 	Data       json.RawMessage `json:"data,omitempty"`
 	Error      string          `json:"error,omitempty"`
@@ -193,6 +194,12 @@ func (hp *hostProcess) removePending(id string) {
 	hp.mu.Lock()
 	delete(hp.pending, id)
 	hp.mu.Unlock()
+}
+
+func (hp *hostProcess) exitedState() bool {
+	hp.mu.Lock()
+	defer hp.mu.Unlock()
+	return hp.exited
 }
 
 func (hp *hostProcess) shutdown(timeout time.Duration) error {
