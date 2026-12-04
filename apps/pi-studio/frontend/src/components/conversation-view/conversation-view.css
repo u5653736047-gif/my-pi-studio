@@ -230,21 +230,6 @@
 
 .conversation-view-process {
   margin: 7px 0;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--surface) 48%, transparent);
-}
-
-.conversation-view-process.active {
-  border-color: color-mix(in srgb, var(--running) 24%, transparent);
-}
-
-.conversation-view-process.error {
-  border-color: color-mix(in srgb, var(--danger) 24%, transparent);
-}
-
-.conversation-view-process.stopped {
-  border-color: color-mix(in srgb, var(--warning) 24%, transparent);
 }
 
 .conversation-view-trace-toggle {
@@ -334,9 +319,8 @@
 }
 
 .conversation-view-process-body {
-  margin: 0 7px 7px 15px;
-  padding: 1px 0 2px 14px;
-  border-left: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
+  margin: 0;
+  padding: 0;
 }
 
 .conversation-view-process-body .conversation-view-notice {
@@ -345,13 +329,8 @@
 
 .conversation-view-thinking-body,
 .conversation-view-tool-body {
-  margin: 1px 0 5px 9px;
-  padding: 1px 0 7px 14px;
-  border-left: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
-}
-
-.conversation-view-tool-body {
-  border-left-color: color-mix(in srgb, var(--running) 22%, var(--line));
+  margin: 1px 0 5px 20px;
+  padding: 0 0 6px;
 }
 
 .conversation-view-thinking-body {
@@ -377,11 +356,8 @@
 .conversation-view-tool-code {
   max-height: 260px;
   margin: 0;
-  padding: 9px 10px;
+  padding: 0;
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--surface-muted) 88%, transparent);
   color: var(--text-soft);
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   font-size: 12px;
@@ -390,9 +366,12 @@
   white-space: pre-wrap;
 }
 
-.conversation-view-tool.failed .conversation-view-tool-code {
-  border-color: color-mix(in srgb, var(--danger) 24%, transparent);
-  background: color-mix(in srgb, var(--danger-soft) 72%, transparent);
+.conversation-view-tool.failed .conversation-view-trace-meta {
+  color: var(--danger);
+}
+
+.conversation-view-tool.failed .conversation-view-tool-section.output .conversation-view-tool-code {
+  color: var(--danger);
 }
 
 .conversation-view-tool-hint {

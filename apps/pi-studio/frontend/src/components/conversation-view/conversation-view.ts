@@ -527,7 +527,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const toggle = createTraceToggle({
       expanded,
       label: block.streaming ? "正在思考" : "思考完成",
-      meta: block.streaming ? "接收中" : `${block.text.length} 字`,
+      meta: block.streaming ? "接收中" : thinkingMeta(block),
       onToggle: () => toggleBlock(block, !expanded),
     });
 
@@ -759,6 +759,17 @@ function contentSignature(entries: readonly ConversationEntry[]): string {
       return `${entry.kind}:${entry.id}:${entry.revision}:${blockCount}:${round}`;
     })
     .join("|");
+}
+
+function thinkingMeta(block: ThinkingConversationBlock): string {
+  const parts: string[] = [];
+  if (block.durationMs !== undefined) parts.push(formatDuration(block.durationMs));
+  if (block.reasoningTokens !== undefined) parts.push(`${formatTokenCount(block.reasoningTokens)} tokens`);
+  return parts.join(" · ");
+}
+
+function formatTokenCount(count: number): string {
+  return Math.round(count).toLocaleString("zh-CN");
 }
 
 function thinkingText(block: ThinkingConversationBlock): string {
