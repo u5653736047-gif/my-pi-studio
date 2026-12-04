@@ -21,6 +21,10 @@ export type ThinkingConversationBlock = {
   text: string;
   streaming: boolean;
   redacted: boolean;
+  startedAt?: string;
+  lastDeltaAt?: string;
+  durationMs?: number;
+  reasoningTokens?: number;
 };
 
 export type TextConversationBlock = {
@@ -352,6 +356,7 @@ function applyMessageUpdate(projection: ConversationProjection, event: SessionEv
     case "thinking_start": {
       const block = ensureThinkingBlock(entry, contentIndex);
       block.streaming = true;
+      block.startedAt = event.time;
       touchBlock(entry, block);
       return;
     }
@@ -359,6 +364,8 @@ function applyMessageUpdate(projection: ConversationProjection, event: SessionEv
       const block = ensureThinkingBlock(entry, contentIndex);
       block.text += stringField(update, "delta");
       block.streaming = true;
+      block.startedAt = block.startedAt || event.time;
+      block.lastDeltaAt = event.time;
       touchBlock(entry, block);
       return;
     }
@@ -366,6 +373,8 @@ function applyMessageUpdate(projection: ConversationProjection, event: SessionEv
       const block = ensureThinkingBlock(entry, contentIndex);
       block.text = stringField(update, "content");
       block.streaming = false;
+      block.durationMs = optionalNumberField(update, "thinkingDurationMs") ?? durationBetween(block.startedAt, block.lastDeltaAt ?? event.time);
+      block.reasoningTokens = optionalNumberField(asObject(data.usage), "reasoning") ?? block.reasoningTokens;
       touchBlock(entry, block);
       return;
     }
@@ -401,6 +410,7 @@ function applyMessageEnd(projection: ConversationProjection, event: SessionEvent
   if (!message || stringField(message, "role") !== "assistant") return;
   const entry = projection.activeAssistant ?? createFallbackAssistant(projection, event);
   finalizeAssistantContent(projection, entry, message.content);
+  applyReasoningUsage(entry, asObject(message.usage));
   entry.stopReason = stringField(message, "stopReason");
   entry.errorMessage = stringField(message, "errorMessage");
   if (entry.errorMessage || entry.stopReason === "error") entry.status = "error";
@@ -496,6 +506,19 @@ function finalizeAssistantContent(projection: ConversationProjection, entry: Ass
         break;
     }
   }
+}
+
+function applyReasoningUsage(entry: AssistantConversationEntry, usage: JsonObject | undefined): void {
+  const reasoningTokens = optionalNumberField(usage, "reasoning");
+  if (reasoningTokens === undefined) return;
+  const thinkingBlocks = entry.blocks.filter(
+    (block): block is ThinkingConversationBlock => block.kind === "thinking",
+  );
+  if (thinkingBlocks.length !== 1) return;
+  const block = thinkingBlocks[0];
+  if (!block || block.reasoningTokens === reasoningTokens) return;
+  block.reasoningTokens = reasoningTokens;
+  touchBlock(entry, block);
 }
 
 function applyToolCall(
@@ -779,4 +802,17 @@ function booleanField(object: JsonObject | undefined, key: string): boolean {
 function numberField(object: JsonObject | undefined, key: string): number {
   const value = object?.[key];
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function optionalNumberField(object: JsonObject | undefined, key: string): number | undefined {
+  const value = object?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function durationBetween(startedAt: string | undefined, endedAt: string): number | undefined {
+  if (!startedAt) return undefined;
+  const started = Date.parse(startedAt);
+  const ended = Date.parse(endedAt);
+  if (!Number.isFinite(started) || !Number.isFinite(ended) || ended < started) return undefined;
+  return ended - started;
 }

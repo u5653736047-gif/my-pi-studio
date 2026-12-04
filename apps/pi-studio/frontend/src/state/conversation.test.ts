@@ -1,6 +1,6 @@
 import type { SessionEvent } from "../models/session";
 import { ConversationStore } from "./conversation";
-import type { AssistantConversationEntry, ConversationRound, ToolConversationBlock } from "./conversation";
+import type { AssistantConversationEntry, ConversationRound, ThinkingConversationBlock, ToolConversationBlock } from "./conversation";
 
 function assertEqual<T>(actual: T, expected: T, message: string): void {
   if (!Object.is(actual, expected)) {
@@ -29,6 +29,10 @@ function assistantEntries(store: ConversationStore): AssistantConversationEntry[
 
 function toolBlocks(entry: AssistantConversationEntry): ToolConversationBlock[] {
   return entry.blocks.filter((block): block is ToolConversationBlock => block.kind === "tool");
+}
+
+function thinkingBlocks(entry: AssistantConversationEntry): ThinkingConversationBlock[] {
+  return entry.blocks.filter((block): block is ThinkingConversationBlock => block.kind === "thinking");
 }
 
 function requireAssistant(store: ConversationStore): AssistantConversationEntry {
@@ -109,6 +113,42 @@ const timedTool = toolBlocks(requireAssistant(timed))[0];
 assertEqual(timedTool?.startedAt, "2026-12-04T10:03:00.000Z", "tool keeps start time");
 assertEqual(timedTool?.endedAt, "2026-12-04T10:03:01.200Z", "tool keeps end time");
 assertEqual(timedTool?.durationMs, 1200, "tool keeps duration");
+
+const timedThinkingStore = new ConversationStore();
+timedThinkingStore.ingest(event(1, "pi", "message_start", { message: { role: "assistant" } }, "2026-12-04T10:04:00.000Z"));
+timedThinkingStore.ingest(event(2, "pi", "message_update", {
+  assistantMessageEvent: { type: "thinking_start", contentIndex: 0 },
+}, "2026-12-04T10:04:00.100Z"));
+timedThinkingStore.ingest(event(3, "pi", "message_update", {
+  assistantMessageEvent: { type: "thinking_end", contentIndex: 0, content: "检查目录", thinkingDurationMs: 275 },
+  usage: { input: 10, output: 90, cacheRead: 0, cacheWrite: 0, reasoning: 76, totalTokens: 100 },
+}, "2026-12-04T10:04:00.500Z"));
+const timedThinking = thinkingBlocks(requireAssistant(timedThinkingStore))[0];
+assertEqual(timedThinking?.durationMs, 275, "thinking keeps host-measured duration");
+assertEqual(timedThinking?.reasoningTokens, 76, "thinking keeps reasoning tokens");
+
+const finalUsageThinkingStore = new ConversationStore();
+finalUsageThinkingStore.ingest(event(1, "pi", "message_start", { message: { role: "assistant" } }, "2026-12-04T10:05:00.000Z"));
+finalUsageThinkingStore.ingest(event(2, "pi", "message_update", {
+  assistantMessageEvent: { type: "thinking_start", contentIndex: 0 },
+}, "2026-12-04T10:05:00.100Z"));
+finalUsageThinkingStore.ingest(event(3, "pi", "message_update", {
+  assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "检查目录" },
+}, "2026-12-04T10:05:00.300Z"));
+finalUsageThinkingStore.ingest(event(4, "pi", "message_update", {
+  assistantMessageEvent: { type: "thinking_end", contentIndex: 0, content: "检查目录" },
+}, "2026-12-04T10:05:00.900Z"));
+finalUsageThinkingStore.ingest(event(5, "pi", "message_end", {
+  message: {
+    role: "assistant",
+    content: [{ type: "thinking", thinking: "检查目录" }],
+    stopReason: "stop",
+    usage: { input: 10, output: 150, cacheRead: 0, cacheWrite: 0, reasoning: 140, totalTokens: 160 },
+  },
+}, "2026-12-04T10:05:01.000Z"));
+const finalUsageThinking = thinkingBlocks(requireAssistant(finalUsageThinkingStore))[0];
+assertEqual(finalUsageThinking?.durationMs, 200, "thinking falls back to the last delta time");
+assertEqual(finalUsageThinking?.reasoningTokens, 140, "single thinking block keeps final reasoning tokens");
 
 const roundLifecycle = new ConversationStore();
 roundLifecycle.ingest(event(1, "user", "prompt", { text: "修改代码" }));
