@@ -6,6 +6,13 @@ export type ToolConversationStatus = "preparing" | "pending" | "running" | "comp
 
 export type AssistantConversationStatus = "streaming" | "completed" | "stopped" | "error";
 
+export type ConversationRoundStatus = "active" | "completed" | "stopped" | "error";
+
+export type ConversationRound = {
+  id: string;
+  status: ConversationRoundStatus;
+};
+
 export type ThinkingConversationBlock = {
   kind: "thinking";
   id: string;
@@ -49,6 +56,7 @@ export type UserConversationEntry = {
   revision: number;
   time: string;
   text: string;
+  round?: ConversationRound;
 };
 
 export type AssistantConversationEntry = {
@@ -60,6 +68,7 @@ export type AssistantConversationEntry = {
   stopReason: string;
   errorMessage: string;
   blocks: ConversationBlock[];
+  round?: ConversationRound;
 };
 
 export type NoticeConversationEntry = {
@@ -69,6 +78,7 @@ export type NoticeConversationEntry = {
   time: string;
   tone: "info" | "error";
   text: string;
+  round?: ConversationRound;
 };
 
 export type ConversationEntry = UserConversationEntry | AssistantConversationEntry | NoticeConversationEntry;
@@ -84,6 +94,7 @@ type ConversationProjection = {
   entries: ConversationEntry[];
   activeAssistant?: AssistantConversationEntry;
   lastAssistant?: AssistantConversationEntry;
+  activeRound?: ConversationRound;
   toolBlocks: Map<string, IndexedToolBlock>;
 };
 
@@ -188,12 +199,18 @@ function applyUserEvent(projection: ConversationProjection, event: SessionEvent)
   const data = asObject(event.data);
   const text = stringField(data, "text").trim();
   if (!text) return;
+  const round: ConversationRound = {
+    id: `round-${event.sequence}`,
+    status: "active",
+  };
+  projection.activeRound = round;
   projection.entries.push({
     kind: "user",
     id: `user-${event.sequence}`,
     revision: 0,
     time: event.time,
     text,
+    round,
   });
 }
 
@@ -202,7 +219,11 @@ function applyHostEvent(projection: ConversationProjection, event: SessionEvent)
   const data = asObject(event.data);
   if (!data) return;
   if (booleanField(data, "success")) {
+    const round = projection.activeRound;
+    const terminal = round ? terminalAssistantEntry(projection, round) : projection.lastAssistant;
     finishStreaming(projection, "completed");
+    const failed = terminal?.status === "error" || terminal?.stopReason === "error" || Boolean(terminal?.errorMessage);
+    settleRound(projection, failed ? "error" : "completed");
     return;
   }
   markRunError(projection, event, stringField(data, "error") || "本轮运行失败");
@@ -220,10 +241,15 @@ function applySystemEvent(projection: ConversationProjection, event: SessionEven
 }
 
 function markRunError(projection: ConversationProjection, event: SessionEvent, text: string): void {
+  const round = projection.activeRound;
   const settled = settleProjection(projection, "error", event.time);
-  const target = settled.at(-1) ?? (projection.lastAssistant?.status === "error" ? projection.lastAssistant : undefined);
+  const target =
+    settled.filter((entry) => entry.round === round).at(-1) ??
+    (projection.lastAssistant?.status === "error" && projection.lastAssistant.round === round
+      ? projection.lastAssistant
+      : undefined);
   if (!target) {
-    addNotice(projection, event, "error", text);
+    addNotice(projection, event, "error", text, round);
     return;
   }
   target.errorMessage = text;
@@ -261,8 +287,9 @@ function applyPiEvent(projection: ConversationProjection, event: SessionEvent): 
         finishStreaming(projection, "completed");
         return;
       }
+      const round = projection.activeRound;
       const settled = settleProjection(projection, "stopped", event.time);
-      if (settled.length === 0) addNotice(projection, event, "info", "本轮运行已停止");
+      if (settled.length === 0) addNotice(projection, event, "info", "本轮运行已停止", round);
       return;
     }
     case "auto_retry_start": {
@@ -290,7 +317,7 @@ function applyMessageStart(projection: ConversationProjection, event: SessionEve
   const message = asObject(data.message);
   if (!message || stringField(message, "role") !== "assistant") return;
   finishStreaming(projection, "completed");
-  const entry = createAssistantEntry(event);
+  const entry = createAssistantEntry(event, projection.activeRound);
   projection.entries.push(entry);
   projection.activeAssistant = entry;
   projection.lastAssistant = entry;
@@ -376,7 +403,7 @@ function applyMessageEnd(projection: ConversationProjection, event: SessionEvent
   finalizeAssistantContent(projection, entry, message.content);
   entry.stopReason = stringField(message, "stopReason");
   entry.errorMessage = stringField(message, "errorMessage");
-  if (entry.errorMessage) entry.status = "error";
+  if (entry.errorMessage || entry.stopReason === "error") entry.status = "error";
   entry.revision += 1;
   projection.activeAssistant = undefined;
   projection.lastAssistant = entry;
@@ -416,7 +443,7 @@ function applyToolExecutionEnd(projection: ConversationProjection, event: Sessio
   touchBlock(entry, block);
 }
 
-function createAssistantEntry(event: SessionEvent): AssistantConversationEntry {
+function createAssistantEntry(event: SessionEvent, round?: ConversationRound): AssistantConversationEntry {
   return {
     kind: "assistant",
     id: `assistant-${event.sequence}`,
@@ -426,11 +453,12 @@ function createAssistantEntry(event: SessionEvent): AssistantConversationEntry {
     stopReason: "",
     errorMessage: "",
     blocks: [],
+    round,
   };
 }
 
 function createFallbackAssistant(projection: ConversationProjection, event: SessionEvent): AssistantConversationEntry {
-  const entry = createAssistantEntry(event);
+  const entry = createAssistantEntry(event, projection.activeRound);
   projection.entries.push(entry);
   projection.activeAssistant = entry;
   projection.lastAssistant = entry;
@@ -617,7 +645,10 @@ function finishStreaming(
     if (entry.status !== "streaming") continue;
     entry.status = status;
     for (const block of entry.blocks) {
-      if (block.kind === "text" || block.kind === "thinking") block.streaming = false;
+      if ((block.kind === "text" || block.kind === "thinking") && block.streaming) {
+        block.streaming = false;
+        block.revision += 1;
+      }
     }
     entry.revision += 1;
     finished.push(entry);
@@ -626,11 +657,30 @@ function finishStreaming(
   return finished;
 }
 
+function terminalAssistantEntry(
+  projection: ConversationProjection,
+  round: ConversationRound,
+): AssistantConversationEntry | undefined {
+  for (let index = projection.entries.length - 1; index >= 0; index -= 1) {
+    const entry = projection.entries[index];
+    if (entry?.kind === "assistant" && entry.round === round) return entry;
+  }
+  return undefined;
+}
+
+function settleRound(projection: ConversationProjection, status: "completed" | "stopped" | "error"): void {
+  const round = projection.activeRound;
+  if (!round || round.status !== "active") return;
+  round.status = status;
+  projection.activeRound = undefined;
+}
+
 function settleProjection(
   projection: ConversationProjection,
   status: "stopped" | "error",
   endedAt = "",
 ): AssistantConversationEntry[] {
+  settleRound(projection, status);
   const finished = finishStreaming(projection, status);
   for (const entry of finished) {
     for (const block of entry.blocks) {
@@ -654,6 +704,7 @@ function addNotice(
   event: SessionEvent,
   tone: "info" | "error",
   text: string,
+  round = projection.activeRound,
 ): void {
   projection.entries.push({
     kind: "notice",
@@ -662,6 +713,7 @@ function addNotice(
     time: event.time,
     tone,
     text,
+    round,
   });
 }
 

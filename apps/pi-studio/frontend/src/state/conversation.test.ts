@@ -1,6 +1,6 @@
 import type { SessionEvent } from "../models/session";
 import { ConversationStore } from "./conversation";
-import type { AssistantConversationEntry, ToolConversationBlock } from "./conversation";
+import type { AssistantConversationEntry, ConversationRound, ToolConversationBlock } from "./conversation";
 
 function assertEqual<T>(actual: T, expected: T, message: string): void {
   if (!Object.is(actual, expected)) {
@@ -35,6 +35,20 @@ function requireAssistant(store: ConversationStore): AssistantConversationEntry 
   const entry = assistantEntries(store)[0];
   if (!entry) throw new Error("missing assistant entry");
   return entry;
+}
+
+function requireRound(store: ConversationStore): ConversationRound {
+  const entry = store.entries("s-test").find((item) => item.kind === "user");
+  if (entry?.kind !== "user" || !entry.round) throw new Error("missing conversation round");
+  return entry.round;
+}
+
+function conversationRounds(store: ConversationStore): ConversationRound[] {
+  const rounds: ConversationRound[] = [];
+  for (const entry of store.entries("s-test")) {
+    if (entry.kind === "user" && entry.round) rounds.push(entry.round);
+  }
+  return rounds;
 }
 
 const completed = new ConversationStore();
@@ -95,5 +109,118 @@ const timedTool = toolBlocks(requireAssistant(timed))[0];
 assertEqual(timedTool?.startedAt, "2026-12-04T10:03:00.000Z", "tool keeps start time");
 assertEqual(timedTool?.endedAt, "2026-12-04T10:03:01.200Z", "tool keeps end time");
 assertEqual(timedTool?.durationMs, 1200, "tool keeps duration");
+
+const roundLifecycle = new ConversationStore();
+roundLifecycle.ingest(event(1, "user", "prompt", { text: "修改代码" }));
+const lifecycleRound = requireRound(roundLifecycle);
+roundLifecycle.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+roundLifecycle.ingest(event(3, "pi", "message_end", {
+  message: { role: "assistant", content: [{ type: "text", text: "我先检查。" }], stopReason: "toolUse" },
+}));
+assertEqual(lifecycleRound.status, "active", "message_end does not complete the round");
+roundLifecycle.ingest(event(4, "pi", "message_start", { message: { role: "assistant" } }));
+assertEqual(lifecycleRound.status, "active", "a later message_start does not complete the round");
+assertTrue(assistantEntries(roundLifecycle).every((entry) => entry.round === lifecycleRound), "assistant entries share the prompt round");
+roundLifecycle.ingest(event(5, "pi", "auto_retry_start", { attempt: 1, maxAttempts: 2 }));
+const retryNotice = roundLifecycle.entries("s-test").find((entry) => entry.kind === "notice");
+assertTrue(retryNotice?.round === lifecycleRound, "round notices share the prompt round");
+roundLifecycle.ingest(event(6, "pi", "turn_end", {}));
+assertEqual(lifecycleRound.status, "active", "turn_end does not complete the round");
+roundLifecycle.ingest(event(7, "pi", "agent_end", {}));
+assertEqual(lifecycleRound.status, "active", "agent_end does not complete the round");
+roundLifecycle.ingest(event(8, "host", "prompt_done", { success: true }));
+assertEqual(lifecycleRound.status, "completed", "prompt_done success completes the round");
+
+const stoppedRound = new ConversationStore();
+stoppedRound.ingest(event(1, "user", "prompt", { text: "停止任务" }));
+stoppedRound.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+const stopped = requireRound(stoppedRound);
+stoppedRound.ingest(event(3, "pi", "agent_settled", { aborted: true }));
+assertEqual(stopped.status, "stopped", "aborted agent_settled stops the round");
+stoppedRound.ingest(event(4, "host", "prompt_done", { success: true }));
+assertEqual(stopped.status, "stopped", "later success does not overwrite a stopped round");
+
+const errorRound = new ConversationStore();
+errorRound.ingest(event(1, "user", "prompt", { text: "失败任务" }));
+errorRound.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+const failedRound = requireRound(errorRound);
+errorRound.ingest(event(3, "error", "session_error", { message: "模型请求失败" }));
+assertEqual(failedRound.status, "error", "session error marks the round error");
+errorRound.ingest(event(4, "host", "prompt_done", { success: true }));
+assertEqual(failedRound.status, "error", "later success does not overwrite an error round");
+
+const failedDoneRound = new ConversationStore();
+failedDoneRound.ingest(event(1, "user", "prompt", { text: "宿主失败" }));
+failedDoneRound.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+const failedDone = requireRound(failedDoneRound);
+failedDoneRound.ingest(event(3, "host", "prompt_done", { success: false, error: "宿主调用失败" }));
+assertEqual(failedDone.status, "error", "prompt_done failure marks the round error");
+
+const hostExitRound = new ConversationStore();
+hostExitRound.ingest(event(1, "user", "prompt", { text: "宿主退出" }));
+hostExitRound.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+const hostExit = requireRound(hostExitRound);
+hostExitRound.ingest(event(3, "system", "host_exit", {}));
+assertEqual(hostExit.status, "stopped", "host_exit stops the round");
+
+const lateErrorStore = new ConversationStore();
+lateErrorStore.ingest(event(1, "user", "prompt", { text: "完成任务" }));
+lateErrorStore.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+lateErrorStore.ingest(event(3, "pi", "message_end", {
+  message: { role: "assistant", content: [{ type: "text", text: "完成" }], stopReason: "stop" },
+}));
+lateErrorStore.ingest(event(4, "host", "prompt_done", { success: true }));
+const completedLateRound = requireRound(lateErrorStore);
+lateErrorStore.ingest(event(5, "error", "session_error", { message: "宿主输出无效" }));
+assertEqual(completedLateRound.status, "completed", "late error does not rewrite a completed round");
+const lateNotice = lateErrorStore.entries("s-test").find((entry) => entry.kind === "notice");
+assertTrue(lateNotice?.round === undefined, "late error notice stays outside the completed round");
+
+const consecutiveErrors = new ConversationStore();
+consecutiveErrors.ingest(event(1, "user", "prompt", { text: "第一次任务" }));
+consecutiveErrors.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+consecutiveErrors.ingest(event(3, "error", "session_error", { message: "第一次模型失败" }));
+consecutiveErrors.ingest(event(4, "user", "prompt", { text: "第二次任务" }));
+consecutiveErrors.ingest(event(5, "host", "prompt_done", { success: false, error: "第二次启动失败" }));
+const errorRounds = conversationRounds(consecutiveErrors);
+assertEqual(errorRounds[0]?.status, "error", "the first round keeps its error state");
+assertEqual(errorRounds[1]?.status, "error", "the second round receives its own error state");
+assertEqual(
+  assistantEntries(consecutiveErrors)[0]?.errorMessage,
+  "第一次模型失败",
+  "a new-round startup error does not overwrite the previous assistant",
+);
+const secondErrorNotice = consecutiveErrors.entries("s-test").find((entry) => entry.kind === "notice");
+assertTrue(secondErrorNotice?.round === errorRounds[1], "a pre-assistant error notice joins the active round");
+assertEqual(
+  secondErrorNotice?.kind === "notice" ? secondErrorNotice.text : "",
+  "第二次启动失败",
+  "the active round shows the new error text",
+);
+
+const terminalModelError = new ConversationStore();
+terminalModelError.ingest(event(1, "user", "prompt", { text: "模型失败" }));
+terminalModelError.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+terminalModelError.ingest(event(3, "pi", "message_end", {
+  message: { role: "assistant", content: [], stopReason: "error", errorMessage: "模型不可用" },
+}));
+const terminalErrorRound = requireRound(terminalModelError);
+terminalModelError.ingest(event(4, "host", "prompt_done", { success: true }));
+assertEqual(terminalErrorRound.status, "error", "a terminal assistant error makes a successful prompt an error round");
+
+const recoveredRetry = new ConversationStore();
+recoveredRetry.ingest(event(1, "user", "prompt", { text: "重试任务" }));
+recoveredRetry.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+recoveredRetry.ingest(event(3, "pi", "message_end", {
+  message: { role: "assistant", content: [], stopReason: "error", errorMessage: "临时模型失败" },
+}));
+recoveredRetry.ingest(event(4, "pi", "auto_retry_start", { attempt: 1, maxAttempts: 2, errorMessage: "临时模型失败" }));
+recoveredRetry.ingest(event(5, "pi", "message_start", { message: { role: "assistant" } }));
+recoveredRetry.ingest(event(6, "pi", "message_end", {
+  message: { role: "assistant", content: [{ type: "text", text: "重试后完成" }], stopReason: "stop" },
+}));
+const recoveredRound = requireRound(recoveredRetry);
+recoveredRetry.ingest(event(7, "host", "prompt_done", { success: true }));
+assertEqual(recoveredRound.status, "completed", "a successful retry completes the round");
 
 console.log("conversation state tests passed");
