@@ -9,12 +9,13 @@
     "generate": "mygo generate",
     "dev:web": "vite frontend",
     "build:web": "tsc -p frontend --noEmit && vite build frontend",
-    "test:web": "bun frontend/src/state/sessions.test.ts",
+    "test:web": "bun frontend/src/state/sessions.test.ts && bun frontend/src/state/conversation.test.ts",
     "typecheck": "tsc -p frontend --noEmit"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.6.1",
     "@earendil-works/pi-coding-agent": "1.6.1",
+    "marked": "18.0.11",
     "mygo-runtime": "0.10.0"
   },
   "devDependencies": {

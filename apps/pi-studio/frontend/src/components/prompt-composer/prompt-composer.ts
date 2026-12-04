@@ -4,8 +4,10 @@ import { requiredElement } from "../../lib/dom";
 import { errorText } from "../../lib/errors";
 
 export type PromptComposerState = {
+  canEdit: boolean;
   canSend: boolean;
   canStop: boolean;
+  draftKey: string;
   error: string;
   placement: "center" | "bottom";
   workspacePath?: string;
@@ -59,6 +61,9 @@ export function createPromptComposer(
 
   let externalError = "";
   let localError = "";
+  let currentDraftKey = "";
+  let currentCanSend = false;
+  const drafts = new Map<string, string>();
 
   element.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -78,12 +83,14 @@ export function createPromptComposer(
   });
 
   async function send(): Promise<void> {
+    if (!currentCanSend) return;
     const message = input.value.trim();
     if (!message) return;
     try {
       const sent = await callbacks.onSend(message);
       if (sent) {
         input.value = "";
+        drafts.delete(currentDraftKey);
         resizeInput();
       }
       clearLocalError();
@@ -103,16 +110,37 @@ export function createPromptComposer(
 
   function render(state: PromptComposerState): void {
     externalError = state.error;
+    currentCanSend = state.canSend;
+    if (state.draftKey !== currentDraftKey) {
+      const previousDraftKey = currentDraftKey;
+      const previousText = input.value;
+      saveCurrentDraft();
+      currentDraftKey = state.draftKey;
+      const carryWelcomeDraft = previousDraftKey === "welcome" && currentDraftKey.startsWith("draft:") && !drafts.has(currentDraftKey);
+      input.value = drafts.get(currentDraftKey) ?? (carryWelcomeDraft ? previousText : "");
+      if (carryWelcomeDraft) drafts.delete(previousDraftKey);
+      resizeInput();
+    }
     const workspacePath = state.workspacePath ?? "";
     element.classList.toggle("composer-centered", state.placement === "center");
     workspace.textContent = workspacePath;
     workspace.title = workspacePath;
     workspace.hidden = state.placement !== "center" || workspacePath.length === 0;
-    input.disabled = !state.canSend;
+    input.disabled = !state.canEdit;
+    input.placeholder = state.canEdit && !state.canSend ? "运行中可以先写下一条消息" : "给 Pi 分配一个任务";
     sendButton.disabled = !state.canSend;
     stopButton.disabled = !state.canStop;
     stopButton.hidden = !state.canStop;
     renderError();
+  }
+
+  function saveCurrentDraft(): void {
+    if (!currentDraftKey) return;
+    if (input.value) {
+      drafts.set(currentDraftKey, input.value);
+    } else {
+      drafts.delete(currentDraftKey);
+    }
   }
 
   function resizeInput(): void {
@@ -140,6 +168,7 @@ export function createPromptComposer(
     render,
     clearMessage() {
       input.value = "";
+      drafts.delete(currentDraftKey);
       resizeInput();
     },
     clearError: clearLocalError,

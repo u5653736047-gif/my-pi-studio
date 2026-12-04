@@ -2,7 +2,9 @@ import type { SessionEvent } from "../models/session";
 
 export type ConversationListener = () => void;
 
-export type ToolConversationStatus = "preparing" | "pending" | "running" | "completed" | "failed";
+export type ToolConversationStatus = "preparing" | "pending" | "running" | "completed" | "failed" | "stopped";
+
+export type AssistantConversationStatus = "streaming" | "completed" | "stopped" | "error";
 
 export type ThinkingConversationBlock = {
   kind: "thinking";
@@ -35,6 +37,8 @@ export type ToolConversationBlock = {
   status: ToolConversationStatus;
   isError: boolean;
   durationMs?: number;
+  startedAt?: string;
+  endedAt?: string;
 };
 
 export type ConversationBlock = ThinkingConversationBlock | TextConversationBlock | ToolConversationBlock;
@@ -52,7 +56,7 @@ export type AssistantConversationEntry = {
   id: string;
   revision: number;
   time: string;
-  streaming: boolean;
+  status: AssistantConversationStatus;
   stopReason: string;
   errorMessage: string;
   blocks: ConversationBlock[];
@@ -196,22 +200,34 @@ function applyUserEvent(projection: ConversationProjection, event: SessionEvent)
 function applyHostEvent(projection: ConversationProjection, event: SessionEvent): void {
   if (event.name !== "prompt_done") return;
   const data = asObject(event.data);
-  if (!data || booleanField(data, "success")) return;
-  const text = stringField(data, "error") || "本轮运行失败";
-  settleProjection(projection, true);
-  addNotice(projection, event, "error", text);
+  if (!data) return;
+  if (booleanField(data, "success")) {
+    finishStreaming(projection, "completed");
+    return;
+  }
+  markRunError(projection, event, stringField(data, "error") || "本轮运行失败");
 }
 
 function applyErrorEvent(projection: ConversationProjection, event: SessionEvent): void {
   const data = asObject(event.data);
   const text = stringField(data, "message") || stringField(data, "error") || "会话发生错误";
-  settleProjection(projection, true);
-  addNotice(projection, event, "error", text);
+  markRunError(projection, event, text);
 }
 
 function applySystemEvent(projection: ConversationProjection, event: SessionEvent): void {
   if (event.name !== "host_exit" && event.name !== "closed") return;
-  settleProjection(projection, true);
+  settleProjection(projection, "stopped", event.time);
+}
+
+function markRunError(projection: ConversationProjection, event: SessionEvent, text: string): void {
+  const settled = settleProjection(projection, "error", event.time);
+  const target = settled.at(-1) ?? (projection.lastAssistant?.status === "error" ? projection.lastAssistant : undefined);
+  if (!target) {
+    addNotice(projection, event, "error", text);
+    return;
+  }
+  target.errorMessage = text;
+  target.revision += 1;
 }
 
 function applyPiEvent(projection: ConversationProjection, event: SessionEvent): void {
@@ -237,12 +253,18 @@ function applyPiEvent(projection: ConversationProjection, event: SessionEvent): 
       applyToolExecutionEnd(projection, event, data);
       return;
     case "agent_end":
-      finishStreaming(projection);
+      finishStreaming(projection, "completed");
       return;
-    case "agent_settled":
-      settleProjection(projection, booleanField(data, "aborted"));
-      if (booleanField(data, "aborted")) addNotice(projection, event, "info", "本轮运行已停止");
+    case "agent_settled": {
+      const aborted = booleanField(data, "aborted");
+      if (!aborted) {
+        finishStreaming(projection, "completed");
+        return;
+      }
+      const settled = settleProjection(projection, "stopped", event.time);
+      if (settled.length === 0) addNotice(projection, event, "info", "本轮运行已停止");
       return;
+    }
     case "auto_retry_start": {
       const attempt = numberField(data, "attempt");
       const maxAttempts = numberField(data, "maxAttempts");
@@ -267,7 +289,7 @@ function applyPiEvent(projection: ConversationProjection, event: SessionEvent): 
 function applyMessageStart(projection: ConversationProjection, event: SessionEvent, data: JsonObject): void {
   const message = asObject(data.message);
   if (!message || stringField(message, "role") !== "assistant") return;
-  finishStreaming(projection);
+  finishStreaming(projection, "completed");
   const entry = createAssistantEntry(event);
   projection.entries.push(entry);
   projection.activeAssistant = entry;
@@ -352,9 +374,9 @@ function applyMessageEnd(projection: ConversationProjection, event: SessionEvent
   if (!message || stringField(message, "role") !== "assistant") return;
   const entry = projection.activeAssistant ?? createFallbackAssistant(projection, event);
   finalizeAssistantContent(projection, entry, message.content);
-  entry.streaming = false;
   entry.stopReason = stringField(message, "stopReason");
   entry.errorMessage = stringField(message, "errorMessage");
+  if (entry.errorMessage) entry.status = "error";
   entry.revision += 1;
   projection.activeAssistant = undefined;
   projection.lastAssistant = entry;
@@ -366,6 +388,7 @@ function applyToolExecutionStart(projection: ConversationProjection, event: Sess
   const { entry, block } = target;
   block.status = "running";
   block.name = stringField(data, "toolName") || block.name;
+  block.startedAt = block.startedAt || event.time;
   if ("args" in data) block.argumentsText = formatJson(data.args);
   indexToolBlock(projection, entry, block);
   touchBlock(entry, block);
@@ -387,6 +410,7 @@ function applyToolExecutionEnd(projection: ConversationProjection, event: Sessio
   block.isError = booleanField(data, "isError");
   block.status = block.isError ? "failed" : "completed";
   block.output = toolResultText(data.result);
+  block.endedAt = event.time;
   const durationMs = numberField(data, "durationMs");
   block.durationMs = durationMs > 0 ? durationMs : undefined;
   touchBlock(entry, block);
@@ -398,7 +422,7 @@ function createAssistantEntry(event: SessionEvent): AssistantConversationEntry {
     id: `assistant-${event.sequence}`,
     revision: 0,
     time: event.time,
-    streaming: true,
+    status: "streaming",
     stopReason: "",
     errorMessage: "",
     blocks: [],
@@ -583,35 +607,46 @@ function touchBlock(entry: AssistantConversationEntry, block: ConversationBlock)
   entry.revision += 1;
 }
 
-function finishStreaming(projection: ConversationProjection): void {
+function finishStreaming(
+  projection: ConversationProjection,
+  status: AssistantConversationStatus,
+): AssistantConversationEntry[] {
+  const finished: AssistantConversationEntry[] = [];
   for (const entry of projection.entries) {
     if (entry.kind !== "assistant") continue;
-    if (!entry.streaming) continue;
-    entry.streaming = false;
+    if (entry.status !== "streaming") continue;
+    entry.status = status;
     for (const block of entry.blocks) {
       if (block.kind === "text" || block.kind === "thinking") block.streaming = false;
     }
     entry.revision += 1;
+    finished.push(entry);
   }
   projection.activeAssistant = undefined;
+  return finished;
 }
 
-function settleProjection(projection: ConversationProjection, aborted: boolean): void {
-  finishStreaming(projection);
-  for (const entry of projection.entries) {
-    if (entry.kind !== "assistant") continue;
+function settleProjection(
+  projection: ConversationProjection,
+  status: "stopped" | "error",
+  endedAt = "",
+): AssistantConversationEntry[] {
+  const finished = finishStreaming(projection, status);
+  for (const entry of finished) {
     for (const block of entry.blocks) {
       if (block.kind !== "tool") continue;
       if (block.status !== "preparing" && block.status !== "pending" && block.status !== "running") continue;
-      block.status = "failed";
-      block.isError = true;
+      block.status = status === "stopped" ? "stopped" : "failed";
+      block.isError = status === "error";
+      if (!block.endedAt && endedAt) block.endedAt = endedAt;
       if (!block.output) {
-        block.output = aborted ? "工具执行已停止。" : "工具执行没有返回结果。";
+        block.output = status === "stopped" ? "工具执行已停止。" : "工具执行没有返回结果。";
       }
       block.revision += 1;
       entry.revision += 1;
     }
   }
+  return finished;
 }
 
 function addNotice(

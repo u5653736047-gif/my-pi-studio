@@ -12,7 +12,7 @@ import { errorText } from "./lib/errors";
 import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
 import { ConversationStore } from "./state/conversation";
-import { isActive, newSessionWorkspacePath, SessionStore } from "./state/sessions";
+import { isActive, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
 
 const modelSelectionStorageKey = "pi-studio.model-selection";
 
@@ -30,6 +30,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
   let defaultModelSelection = readStoredModelSelection();
   const conversationStore = new ConversationStore();
   const hydratedConversations = new Set<string>();
+  const hydratingConversations = new Set<string>();
+  const conversationErrors = new Map<string, string>();
   const settingsDialog = createSettingsDialog({
     onConfigure(providerId) {
       void startAuthLogin(providerId);
@@ -61,7 +63,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }, {
     modelSelector: modelSelector.element,
   });
-  const conversationView = createConversationView();
+  const conversationView = createConversationView({
+    onRetry(sessionId) {
+      void hydrateConversation(sessionId);
+    },
+  });
   let navigationRail!: NavigationRailView;
   const sessionList = createSessionList({
     onCreate: createDefaultSession,
@@ -117,13 +123,17 @@ export async function startApp(root: HTMLElement): Promise<void> {
     conversationView.render({
       session: selected,
       entries: selected ? conversationStore.entries(selected.id) : [],
+      loading: selected ? hydratingConversations.has(selected.id) : false,
+      error: selected ? conversationErrors.get(selected.id) ?? "" : "",
     });
     composer.render({
       placement: mode === "conversation" ? "bottom" : "center",
       workspacePath: draft?.projectPath ?? selected?.projectPath ?? "",
+      canEdit: !creatingSession && (!selected || isActive(selected.state)),
       canSend: !creatingSession && (!selected || selected.state === "running" || selected.state === "error"),
       canStop: selected?.state === "busy",
-      error: selected?.lastError ?? "",
+      draftKey: draft ? `draft:${sessionWorkspaceKey(draft.projectPath)}` : selected ? `session:${selected.id}` : "welcome",
+      error: "",
     });
     modelSelector.render({
       providers: modelProviders,
@@ -142,14 +152,19 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }
 
   async function hydrateConversation(sessionId: string): Promise<void> {
-    if (hydratedConversations.has(sessionId)) return;
-    hydratedConversations.add(sessionId);
+    if (hydratedConversations.has(sessionId) || hydratingConversations.has(sessionId)) return;
+    hydratingConversations.add(sessionId);
+    conversationErrors.delete(sessionId);
+    scheduleRender();
     try {
       const events = await studioApi.sessionEvents(sessionId);
       conversationStore.replaceEvents(sessionId, events);
+      hydratedConversations.add(sessionId);
     } catch (cause) {
-      hydratedConversations.delete(sessionId);
-      if (store.selectedId === sessionId) composer.showError(errorText(cause));
+      conversationErrors.set(sessionId, errorText(cause));
+    } finally {
+      hydratingConversations.delete(sessionId);
+      scheduleRender();
     }
   }
 

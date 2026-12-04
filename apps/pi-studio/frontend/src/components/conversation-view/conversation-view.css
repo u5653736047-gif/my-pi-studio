@@ -1,4 +1,5 @@
 .conversation-view {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -395,6 +396,214 @@
   border-color: color-mix(in srgb, var(--danger) 25%, transparent);
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+.conversation-view-bottom-button {
+  position: absolute;
+  right: 34px;
+  bottom: 20px;
+  z-index: 3;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
+  box-shadow: var(--shadow-small);
+  color: var(--text-soft);
+  cursor: pointer;
+  font-size: 12px;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    transform 120ms ease;
+}
+
+.conversation-view-bottom-button:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.conversation-view-bottom-button.unread {
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
+  color: var(--accent-strong);
+}
+
+.conversation-view-load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.conversation-view-load-error-text {
+  color: var(--danger);
+}
+
+.conversation-view-retry-button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--danger);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.conversation-view-retry-button:hover {
+  border-color: var(--danger);
+}
+
+.conversation-view-turn-status {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.conversation-view-turn-status.stopped {
+  color: var(--warning);
+}
+
+.conversation-view-turn-status.completed {
+  color: var(--success);
+}
+
+.conversation-view-markdown {
+  white-space: normal;
+}
+
+.conversation-view-markdown > :first-child {
+  margin-top: 0;
+}
+
+.conversation-view-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.conversation-view-markdown p,
+.conversation-view-markdown ul,
+.conversation-view-markdown ol,
+.conversation-view-markdown blockquote,
+.conversation-view-markdown table {
+  margin: 8px 0;
+}
+
+.conversation-view-markdown h1,
+.conversation-view-markdown h2,
+.conversation-view-markdown h3,
+.conversation-view-markdown h4 {
+  margin: 14px 0 7px;
+  line-height: 1.35;
+}
+
+.conversation-view-markdown h1 {
+  font-size: 19px;
+}
+
+.conversation-view-markdown h2 {
+  font-size: 17px;
+}
+
+.conversation-view-markdown h3,
+.conversation-view-markdown h4 {
+  font-size: 15px;
+}
+
+.conversation-view-markdown ul,
+.conversation-view-markdown ol {
+  padding-left: 22px;
+}
+
+.conversation-view-markdown li + li {
+  margin-top: 3px;
+}
+
+.conversation-view-markdown a {
+  color: var(--accent-strong);
+}
+
+.conversation-view-markdown blockquote {
+  padding: 1px 0 1px 12px;
+  border-left: 3px solid var(--line-strong);
+  color: var(--text-soft);
+}
+
+.conversation-view-markdown code {
+  padding: 1px 4px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-muted);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.conversation-view-code-block {
+  position: relative;
+  margin: 9px 0;
+}
+
+.conversation-view-code-block pre {
+  max-height: 420px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-muted) 90%, transparent);
+  color: var(--text-soft);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre;
+}
+
+.conversation-view-code-block pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+}
+
+.conversation-view-copy-button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11px;
+  opacity: 0;
+  transition:
+    opacity 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.conversation-view-code-block:hover .conversation-view-copy-button,
+.conversation-view-copy-button:focus-visible {
+  opacity: 1;
+}
+
+.conversation-view-copy-button:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.conversation-view-markdown table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+}
+
+.conversation-view-markdown th,
+.conversation-view-markdown td {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
 }
 
 @keyframes conversation-view-fade-up {

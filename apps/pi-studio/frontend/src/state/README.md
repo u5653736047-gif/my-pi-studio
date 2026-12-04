@@ -7,6 +7,7 @@
 ```text
 state/
 ├── README.md  # 当前目录说明
+├── conversation.test.ts  # 会话事件聚合测试
 ├── conversation.ts  # 会话事件流式聚合逻辑
 ├── sessions.test.ts  # 会话状态逻辑测试
 └── sessions.ts  # 会话状态、排序、搜索和状态文字
