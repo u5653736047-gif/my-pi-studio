@@ -45,6 +45,7 @@ export function createPromptComposer(
     </div>
     <div id="composer-error" class="composer-error hidden" role="alert"></div>
     <div class="composer-footer">
+      <span class="prompt-composer-hint">Enter 发送，Shift+Enter 换行</span>
       <div class="composer-actions">
         <button id="stop-button" class="button danger subtle" type="button" disabled hidden>停止</button>
         <button id="send-button" class="button primary send-button" type="submit" disabled>发送</button>
@@ -70,7 +71,10 @@ export function createPromptComposer(
     void send();
   });
 
-  input.addEventListener("input", resizeInput);
+  input.addEventListener("input", () => {
+    resizeInput();
+    updateSendButton();
+  });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -92,6 +96,7 @@ export function createPromptComposer(
         input.value = "";
         drafts.delete(currentDraftKey);
         resizeInput();
+        updateSendButton();
       }
       clearLocalError();
     } catch (cause) {
@@ -127,11 +132,15 @@ export function createPromptComposer(
     workspace.title = workspacePath;
     workspace.hidden = state.placement !== "center" || workspacePath.length === 0;
     input.disabled = !state.canEdit;
-    input.placeholder = state.canEdit && !state.canSend ? "运行中可以先写下一条消息" : "给 Pi 分配一个任务";
-    sendButton.disabled = !state.canSend;
+    input.placeholder = state.canEdit && !state.canSend ? "运行完成后才能发送" : "给 Pi 分配一个任务";
+    updateSendButton();
     stopButton.disabled = !state.canStop;
     stopButton.hidden = !state.canStop;
     renderError();
+  }
+
+  function updateSendButton(): void {
+    sendButton.disabled = !currentCanSend || input.value.trim().length === 0;
   }
 
   function saveCurrentDraft(): void {
@@ -170,6 +179,7 @@ export function createPromptComposer(
       input.value = "";
       drafts.delete(currentDraftKey);
       resizeInput();
+      updateSendButton();
     },
     clearError: clearLocalError,
     showError: setLocalError,
