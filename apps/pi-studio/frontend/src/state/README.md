@@ -7,6 +7,8 @@
 ```text
 state/
 ├── README.md  # 当前目录说明
+├── attention.test.ts  # 会话提醒状态测试
+├── attention.ts  # 会话提醒状态逻辑
 ├── conversation-run.test.ts  # 会话运行分组测试
 ├── conversation-run.ts  # 会话运行分组和输出拆分
 ├── conversation.test.ts  # 会话事件聚合测试
