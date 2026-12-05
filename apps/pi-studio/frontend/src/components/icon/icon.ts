@@ -4,6 +4,7 @@ import chevronDown from "kubai-icons/line/icons/chevron-down";
 import chevronLeft from "kubai-icons/line/icons/chevron-left";
 import chevronRight from "kubai-icons/line/icons/chevron-right";
 import folder from "kubai-icons/line/icons/folder";
+import folderOpen from "kubai-icons/line/icons/folder-open";
 import messageSquareText from "kubai-icons/line/icons/message-square-text";
 import panelLeftClose from "kubai-icons/line/icons/panel-left-close";
 import plus from "kubai-icons/line/icons/plus";
@@ -49,6 +50,7 @@ const icons = {
   "chevron-left": chevronLeft,
   "chevron-right": chevronRight,
   folder,
+  "folder-open": folderOpen,
   "message-square-text": messageSquareText,
   "panel-left-close": panelLeftClose,
   plus,
