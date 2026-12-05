@@ -4,6 +4,19 @@ import { bind, event } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AgentPreset {
+  id: string;
+  name: string;
+  tools: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentPresetInput {
+  name: string;
+  tools: string[];
+}
+
 export interface AuthLoginResult {
   loginId: string;
   providerId: string;
@@ -46,6 +59,7 @@ export interface CreateSessionInput {
   providerId?: string;
   modelId?: string;
   thinkingLevel?: string;
+  tools?: string[];
 }
 
 export interface ModelInfo {
@@ -86,6 +100,7 @@ export interface SessionInfo {
   modelProviderId?: string;
   modelId?: string;
   thinkingLevel?: string;
+  tools?: string[];
   runtime: string;
   createdAt: string;
   updatedAt: string;
@@ -97,7 +112,10 @@ export interface SessionInfo {
 export const Studio = {
   answerAuthPrompt: bind<[string, string], void>("Studio.AnswerAuthPrompt", (promptID: string, value: string) => [promptID, value]),
   cancelAuthLogin: bind<[string], void>("Studio.CancelAuthLogin", (loginID: string) => [loginID]),
+  createAgentPreset: bind<[AgentPresetInput], AgentPreset>("Studio.CreateAgentPreset", (input: AgentPresetInput) => [input]),
   createSession: bind<[CreateSessionInput], SessionInfo>("Studio.CreateSession", (input: CreateSessionInput) => [input]),
+  deleteAgentPreset: bind<[string], void>("Studio.DeleteAgentPreset", (id: string) => [id]),
+  listAgentPresets: bind<[], AgentPreset[]>("Studio.ListAgentPresets", () => []),
   listAuthProviders: bind<[], AuthProviderInfo[]>("Studio.ListAuthProviders", () => []),
   listConfiguredModelProviders: bind<[], ModelProviderInfo[]>("Studio.ListConfiguredModelProviders", () => []),
   listSessions: bind<[], SessionInfo[]>("Studio.ListSessions", () => []),
@@ -110,6 +128,7 @@ export const Studio = {
   shutdownAll: bind<[], void>("Studio.ShutdownAll", () => []),
   startAuthLogin: bind<[string, string], AuthLoginStart>("Studio.StartAuthLogin", (providerID: string, loginID: string) => [providerID, loginID]),
   stopSession: bind<[string], void>("Studio.StopSession", (sessionID: string) => [sessionID]),
+  updateAgentPreset: bind<[string, AgentPresetInput], AgentPreset>("Studio.UpdateAgentPreset", (id: string, input: AgentPresetInput) => [id, input]),
   /** WarmRuntime 提前启动 SDK 宿主进程。失败在使用时才会暴露。 */
   warmRuntime: bind<[], void>("Studio.WarmRuntime", () => []),
 } as const;

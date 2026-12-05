@@ -9,28 +9,43 @@ const (
 )
 
 type CreateSessionInput struct {
-	Name           string `json:"name"`
-	ProjectPath    string `json:"projectPath"`
-	AllowDuplicate bool   `json:"allowDuplicate"`
-	ProviderID     string `json:"providerId,omitempty"`
-	ModelID        string `json:"modelId,omitempty"`
-	ThinkingLevel  string `json:"thinkingLevel,omitempty"`
+	Name           string   `json:"name"`
+	ProjectPath    string   `json:"projectPath"`
+	AllowDuplicate bool     `json:"allowDuplicate"`
+	ProviderID     string   `json:"providerId,omitempty"`
+	ModelID        string   `json:"modelId,omitempty"`
+	ThinkingLevel  string   `json:"thinkingLevel,omitempty"`
+	Tools          []string `json:"tools,omitempty"`
 }
 
 type SessionInfo struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	ProjectPath     string `json:"projectPath"`
-	State           string `json:"state"`
-	HasUserMessages bool   `json:"hasUserMessages,omitempty"`
-	Model           string `json:"model"`
-	ModelProviderID string `json:"modelProviderId,omitempty"`
-	ModelID         string `json:"modelId,omitempty"`
-	ThinkingLevel   string `json:"thinkingLevel,omitempty"`
-	Runtime         string `json:"runtime"`
-	CreatedAt       string `json:"createdAt"`
-	UpdatedAt       string `json:"updatedAt"`
-	LastError       string `json:"lastError,omitempty"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	ProjectPath     string   `json:"projectPath"`
+	State           string   `json:"state"`
+	HasUserMessages bool     `json:"hasUserMessages,omitempty"`
+	Model           string   `json:"model"`
+	ModelProviderID string   `json:"modelProviderId,omitempty"`
+	ModelID         string   `json:"modelId,omitempty"`
+	ThinkingLevel   string   `json:"thinkingLevel,omitempty"`
+	Tools           []string `json:"tools,omitempty"`
+	Runtime         string   `json:"runtime"`
+	CreatedAt       string   `json:"createdAt"`
+	UpdatedAt       string   `json:"updatedAt"`
+	LastError       string   `json:"lastError,omitempty"`
+}
+
+type AgentPreset struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Tools     []string `json:"tools"`
+	CreatedAt string   `json:"createdAt"`
+	UpdatedAt string   `json:"updatedAt"`
+}
+
+type AgentPresetInput struct {
+	Name  string   `json:"name"`
+	Tools []string `json:"tools"`
 }
 
 type ModelSelection struct {

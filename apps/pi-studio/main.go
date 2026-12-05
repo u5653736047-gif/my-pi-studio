@@ -2,6 +2,8 @@ package main
 
 import (
 	"log"
+	"os"
+	"path/filepath"
 
 	"github.com/egoist/mygo"
 
@@ -14,7 +16,17 @@ var AuthPrompt = mygo.NewEvent[studio.AuthPromptRequest]("auth:prompt")
 var AuthLoginResult = mygo.NewEvent[studio.AuthLoginResult]("auth:loginResult")
 
 func main() {
-	service := studio.NewService()
+	var legacyUserData string
+	if appData, err := mygo.App.Path(mygo.PathAppData); err == nil && appData != "" {
+		userData := filepath.Join(appData, "pi-studio")
+		mygo.App.SetPath(mygo.PathUserData, userData)
+		mygo.App.SetPath(mygo.PathLogs, filepath.Join(userData, "logs"))
+		if os.Getenv("MYGO_GENERATE") == "" {
+			_ = os.MkdirAll(userData, 0o755)
+		}
+		legacyUserData = filepath.Join(appData, "Pi Studio")
+	}
+	service := studio.NewServiceWithLegacyUserData(legacyUserData)
 	service.WarmRuntime()
 	service.OnSessionInfo = func(info studio.SessionInfo) {
 		if err := SessionChanged.Broadcast(info); err != nil {

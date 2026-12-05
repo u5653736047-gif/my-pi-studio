@@ -19,13 +19,16 @@ import (
 )
 
 type Service struct {
-	mu           sync.Mutex
-	sessions     map[string]*sessionState
-	order        []string
-	events       map[string][]SessionEvent
-	eventsLoaded map[string]bool
-	sequence     int64
-	userData     string
+	mu             sync.Mutex
+	sessions       map[string]*sessionState
+	order          []string
+	events         map[string][]SessionEvent
+	eventsLoaded   map[string]bool
+	sequence       int64
+	userData       string
+	legacyUserData string
+
+	presetsMu sync.Mutex
 
 	runtimeMu      sync.Mutex
 	runtime        *hostProcess
@@ -40,6 +43,7 @@ type Service struct {
 type sessionState struct {
 	info        SessionInfo
 	eventFile   *os.File
+	sessionDir  string
 	agentDir    string
 	authPath    string
 	sessionFile string
@@ -48,6 +52,10 @@ type sessionState struct {
 }
 
 func NewService() *Service {
+	return NewServiceWithLegacyUserData("")
+}
+
+func NewServiceWithLegacyUserData(legacyUserData string) *Service {
 	userData, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
 		userData = ""
@@ -57,6 +65,7 @@ func NewService() *Service {
 		events:         map[string][]SessionEvent{},
 		eventsLoaded:   map[string]bool{},
 		userData:       userData,
+		legacyUserData: strings.TrimSpace(legacyUserData),
 		settingsLogins: map[string]string{},
 	}
 	service.restoreSessions()
@@ -69,7 +78,7 @@ func (s *Service) ListSessions() []SessionInfo {
 	result := make([]SessionInfo, 0, len(s.order))
 	for _, id := range s.order {
 		if state, ok := s.sessions[id]; ok {
-			result = append(result, state.info)
+			result = append(result, cloneSessionInfo(state.info))
 		}
 	}
 	return result
@@ -81,7 +90,7 @@ func (s *Service) ProjectSessions(projectPath string) []SessionInfo {
 	result := []SessionInfo{}
 	for _, state := range s.sessions {
 		if samePath(state.info.ProjectPath, projectPath) && isActive(state.info.State) {
-			result = append(result, state.info)
+			result = append(result, cloneSessionInfo(state.info))
 		}
 	}
 	return result
@@ -121,6 +130,10 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	if (providerID == "") != (modelID == "") {
 		return SessionInfo{}, errors.New("模型服务和模型必须同时选择")
 	}
+	tools, err := normalizeSessionTools(input.Tools)
+	if err != nil {
+		return SessionInfo{}, err
+	}
 	model := ""
 	if providerID != "" {
 		model = providerID + "/" + modelID
@@ -129,13 +142,18 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 		return SessionInfo{}, errors.New("这个项目已经有正在运行的会话")
 	}
 
-	userData, err := mygo.App.Path(mygo.PathUserData)
+	userData, err := s.userDataDir()
+	if err != nil {
+		return SessionInfo{}, err
+	}
+	authPath, err := s.authPath()
 	if err != nil {
 		return SessionInfo{}, err
 	}
 
 	id := s.newSessionID()
 	now := time.Now().Format(time.RFC3339)
+	sessionDir := filepath.Join(userData, "sessions", id)
 	state := &sessionState{
 		info: SessionInfo{
 			ID:              id,
@@ -146,11 +164,13 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 			ModelProviderID: providerID,
 			ModelID:         modelID,
 			ThinkingLevel:   thinkingLevel,
+			Tools:           tools,
 			CreatedAt:       now,
 			UpdatedAt:       now,
 		},
-		agentDir:    filepath.Join(userData, "sessions", id, "agent"),
-		authPath:    filepath.Join(userData, "auth.json"),
+		sessionDir:  sessionDir,
+		agentDir:    filepath.Join(sessionDir, "agent"),
+		authPath:    authPath,
 		pendingName: name,
 	}
 
@@ -162,10 +182,11 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	if err := s.writeSessionInfoLocked(state); err != nil {
 		log.Printf("write session info: %v", err)
 	}
+	info := cloneSessionInfo(state.info)
 	s.mu.Unlock()
-	s.emitInfo(state.info)
-	s.recordEvent(id, "system", "create_start", map[string]any{"projectPath": projectPath})
-	return state.info, nil
+	s.emitInfo(info)
+	s.recordEvent(id, "system", "create_start", map[string]any{"projectPath": projectPath, "tools": cloneStrings(tools)})
+	return info, nil
 }
 
 func (s *Service) SendPrompt(sessionID, message string) error {
@@ -187,7 +208,7 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 	state.info.State = SessionStarting
 	state.info.LastError = ""
 	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
-	info := state.info
+	info := cloneSessionInfo(state.info)
 	s.mu.Unlock()
 	s.emitInfo(info)
 
@@ -224,7 +245,7 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 	}
 	state.info.State = SessionBusy
 	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
-	info = state.info
+	info = cloneSessionInfo(state.info)
 	s.mu.Unlock()
 	s.emitInfo(info)
 
@@ -383,6 +404,10 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 		s.mu.Unlock()
 		return errors.New("会话不存在")
 	}
+	tools := cloneStrings(state.info.Tools)
+	if len(tools) == 0 {
+		tools = defaultSessionTools()
+	}
 	command := map[string]any{
 		"id":            sessionID + "-ensure-" + fmt.Sprint(time.Now().UnixNano()),
 		"type":          "ensure",
@@ -393,6 +418,7 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 		"providerId":    state.info.ModelProviderID,
 		"modelId":       state.info.ModelID,
 		"thinkingLevel": state.info.ThinkingLevel,
+		"tools":         tools,
 	}
 	if state.sessionFile != "" {
 		command["sessionFile"] = state.sessionFile
@@ -413,14 +439,15 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 	}
 
 	var created struct {
-		Runtime       string `json:"runtime"`
-		Model         string `json:"model"`
-		ProviderID    string `json:"providerId"`
-		ModelID       string `json:"modelId"`
-		ThinkingLevel string `json:"thinkingLevel"`
-		SessionID     string `json:"sessionId"`
-		DisplayName   string `json:"displayName"`
-		SessionFile   string `json:"sessionFile"`
+		Runtime       string   `json:"runtime"`
+		Model         string   `json:"model"`
+		ProviderID    string   `json:"providerId"`
+		ModelID       string   `json:"modelId"`
+		ThinkingLevel string   `json:"thinkingLevel"`
+		Tools         []string `json:"tools,omitempty"`
+		SessionID     string   `json:"sessionId"`
+		DisplayName   string   `json:"displayName"`
+		SessionFile   string   `json:"sessionFile"`
 	}
 	if err := json.Unmarshal(response.Data, &created); err != nil {
 		return err
@@ -439,6 +466,9 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 		state.info.ModelProviderID = created.ProviderID
 		state.info.ModelID = created.ModelID
 		state.info.ThinkingLevel = created.ThinkingLevel
+		if len(state.info.Tools) == 0 {
+			state.info.Tools = cloneStrings(tools)
+		}
 		if created.DisplayName != "" {
 			state.info.Name = created.DisplayName
 		}
@@ -449,6 +479,7 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 			"providerId":    created.ProviderID,
 			"modelId":       created.ModelID,
 			"thinkingLevel": created.ThinkingLevel,
+			"tools":         cloneStrings(tools),
 			"runtime":       created.Runtime,
 			"piSessionId":   created.SessionID,
 		})
@@ -685,12 +716,38 @@ func (s *Service) RemoveAuthCredential(providerID string) error {
 	return nil
 }
 
+func (s *Service) userDataDir() (string, error) {
+	if s.userData != "" {
+		return s.userData, nil
+	}
+	return mygo.App.Path(mygo.PathUserData)
+}
+
+func (s *Service) hasLegacyUserData(userData string) bool {
+	return s.legacyUserData != "" && !samePath(s.legacyUserData, userData)
+}
+
 func (s *Service) authPath() (string, error) {
-	userData, err := mygo.App.Path(mygo.PathUserData)
+	userData, err := s.userDataDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(userData, "auth.json"), nil
+	primary := filepath.Join(userData, "auth.json")
+	if fileExists(primary) {
+		return primary, nil
+	}
+	if s.hasLegacyUserData(userData) {
+		legacy := filepath.Join(s.legacyUserData, "auth.json")
+		if fileExists(legacy) {
+			return legacy, nil
+		}
+	}
+	return primary, nil
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 func (s *Service) runtimeWithAuthPath() (*hostProcess, string, error) {
@@ -717,7 +774,7 @@ func (s *Service) mutateSession(id string, update func(*sessionState)) (SessionI
 	if err := s.writeSessionInfoLocked(state); err != nil {
 		log.Printf("write session info: %v", err)
 	}
-	info := state.info
+	info := cloneSessionInfo(state.info)
 	s.mu.Unlock()
 	s.emitInfo(info)
 	return info, true

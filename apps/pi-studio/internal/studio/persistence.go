@@ -22,48 +22,69 @@ type storedSession struct {
 }
 
 type restoredSession struct {
-	id   string
-	info SessionInfo
+	id         string
+	info       SessionInfo
+	sessionDir string
 }
 
 func (s *Service) restoreSessions() {
 	if s.userData == "" {
 		return
 	}
-	root := filepath.Join(s.userData, "sessions")
-	directories, err := os.ReadDir(root)
-	if err != nil {
-		return
+	roots := []string{filepath.Join(s.userData, "sessions")}
+	if s.hasLegacyUserData(s.userData) {
+		roots = append(roots, filepath.Join(s.legacyUserData, "sessions"))
 	}
 
 	restored := []restoredSession{}
+	seen := map[string]struct{}{}
 	var maxSequence int64
-	for _, directory := range directories {
-		if !directory.IsDir() {
-			continue
-		}
-		id := directory.Name()
-		if !validSessionID(id) {
-			continue
-		}
-		info, err := readStoredSession(filepath.Join(root, id, "session.json"))
+	for _, root := range roots {
+		directories, err := os.ReadDir(root)
 		if err != nil {
-			log.Printf("read session info: %v", err)
 			continue
 		}
-		if info.ID == "" {
-			info.ID = id
+		for _, directory := range directories {
+			if !directory.IsDir() {
+				continue
+			}
+			id := directory.Name()
+			if !validSessionID(id) {
+				continue
+			}
+			if _, exists := seen[id]; exists {
+				continue
+			}
+			sessionDir := filepath.Join(root, id)
+			info, err := readStoredSession(filepath.Join(sessionDir, "session.json"))
+			if err != nil {
+				log.Printf("read session info: %v", err)
+				continue
+			}
+			if info.ID == "" {
+				info.ID = id
+			}
+			if info.ID != id {
+				log.Printf("read session info: session id mismatch in %s", id)
+				continue
+			}
+			if sequence := lastEventSequence(filepath.Join(sessionDir, "events.jsonl")); sequence > maxSequence {
+				maxSequence = sequence
+			}
+			seen[id] = struct{}{}
+			restored = append(restored, restoredSession{
+				id:         id,
+				info:       info,
+				sessionDir: sessionDir,
+			})
 		}
-		if info.ID != id {
-			log.Printf("read session info: session id mismatch in %s", id)
-			continue
-		}
-		if sequence := lastEventSequence(filepath.Join(root, id, "events.jsonl")); sequence > maxSequence {
-			maxSequence = sequence
-		}
-		restored = append(restored, restoredSession{id: id, info: info})
 	}
 	s.sequence = maxSequence
+
+	authPath, err := s.authPath()
+	if err != nil {
+		authPath = filepath.Join(s.userData, "auth.json")
+	}
 
 	sort.Slice(restored, func(a, b int) bool {
 		if restored[a].info.CreatedAt == restored[b].info.CreatedAt {
@@ -73,15 +94,16 @@ func (s *Service) restoreSessions() {
 	})
 	for _, item := range restored {
 		changed, interrupted := normalizeRestoredSession(&item.info)
-		agentDir := filepath.Join(s.userData, "sessions", item.id, "agent")
+		agentDir := filepath.Join(item.sessionDir, "agent")
 		sessionFile := findSessionFile(filepath.Join(agentDir, "sessions"))
 		if !item.info.HasUserMessages && sessionFile == "" {
 			continue
 		}
 		state := &sessionState{
 			info:        item.info,
+			sessionDir:  item.sessionDir,
 			agentDir:    agentDir,
-			authPath:    filepath.Join(s.userData, "auth.json"),
+			authPath:    authPath,
 			sessionFile: sessionFile,
 		}
 		if changed {
@@ -100,6 +122,11 @@ func (s *Service) restoreSessions() {
 }
 
 func normalizeRestoredSession(info *SessionInfo) (changed, interrupted bool) {
+	if len(info.Tools) == 0 {
+		info.Tools = defaultSessionTools()
+	} else if normalized, err := normalizeAgentTools(info.Tools); err == nil {
+		info.Tools = normalized
+	}
 	switch info.State {
 	case SessionStarting, SessionBusy, SessionStopping:
 		info.State = SessionError
@@ -149,7 +176,7 @@ func readStoredSession(path string) (SessionInfo, error) {
 }
 
 func (s *Service) writeSessionInfoLocked(state *sessionState) error {
-	path := s.sessionInfoPath(state.info.ID)
+	path := s.sessionInfoPathForState(state)
 	if path == "" {
 		return errors.New("session storage is unavailable")
 	}
@@ -172,7 +199,7 @@ func (s *Service) writeSessionInfoLocked(state *sessionState) error {
 }
 
 func (s *Service) appendEventLocked(state *sessionState, event SessionEvent) error {
-	path := s.eventLogPath(state.info.ID)
+	path := s.eventLogPathForState(state)
 	if path == "" {
 		return errors.New("session event storage is unavailable")
 	}
@@ -217,7 +244,11 @@ func (s *Service) loadEventsLocked(sessionID string) []SessionEvent {
 	if s.eventsLoaded[sessionID] {
 		return s.events[sessionID]
 	}
-	items := readEventLog(s.eventLogPath(sessionID), sessionID)
+	path := s.eventLogPath(sessionID)
+	if state := s.sessions[sessionID]; state != nil {
+		path = s.eventLogPathForState(state)
+	}
+	items := readEventLog(path, sessionID)
 	s.events[sessionID] = items
 	s.eventsLoaded[sessionID] = true
 	return items
@@ -318,6 +349,26 @@ func parseEventSequence(line string) int64 {
 		return 0
 	}
 	return event.Sequence
+}
+
+func (s *Service) sessionInfoPathForState(state *sessionState) string {
+	if state == nil {
+		return ""
+	}
+	if state.sessionDir != "" {
+		return filepath.Join(state.sessionDir, "session.json")
+	}
+	return s.sessionInfoPath(state.info.ID)
+}
+
+func (s *Service) eventLogPathForState(state *sessionState) string {
+	if state == nil {
+		return ""
+	}
+	if state.sessionDir != "" {
+		return filepath.Join(state.sessionDir, "events.jsonl")
+	}
+	return s.eventLogPath(state.info.ID)
 }
 
 func (s *Service) sessionInfoPath(sessionID string) string {
