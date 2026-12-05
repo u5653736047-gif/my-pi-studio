@@ -3,7 +3,7 @@ import chevronDown from "kubai-icons-static/svg-line/chevron-down.svg?raw";
 import chevronLeft from "kubai-icons-static/svg-line/chevron-left.svg?raw";
 import chevronRight from "kubai-icons-static/svg-line/chevron-right.svg?raw";
 import folder from "kubai-icons-static/svg-line/folder.svg?raw";
-import messageSquare from "kubai-icons-static/svg-line/message-square.svg?raw";
+import messageSquareText from "kubai-icons-static/svg-line/message-square-text.svg?raw";
 import panelLeftClose from "kubai-icons-static/svg-line/panel-left-close.svg?raw";
 import plus from "kubai-icons-static/svg-line/plus.svg?raw";
 import search from "kubai-icons-static/svg-line/search.svg?raw";
@@ -23,7 +23,7 @@ const iconMarkup = {
   "chevron-left": chevronLeft,
   "chevron-right": chevronRight,
   folder,
-  "message-square": messageSquare,
+  "message-square-text": messageSquareText,
   "panel-left-close": panelLeftClose,
   plus,
   search,
