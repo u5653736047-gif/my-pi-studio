@@ -14,5 +14,7 @@ state/
 ├── conversation.test.ts  # 会话事件聚合测试
 ├── conversation.ts  # 会话事件流式聚合逻辑
 ├── sessions.test.ts  # 会话状态逻辑测试
-└── sessions.ts  # 会话状态、排序、搜索和状态文字
+├── sessions.ts  # 会话状态、排序、搜索和状态文字
+├── theme.test.ts  # 主题状态逻辑测试
+└── theme.ts  # 主题状态与解析逻辑
 ```

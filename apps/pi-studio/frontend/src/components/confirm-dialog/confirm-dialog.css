@@ -9,7 +9,7 @@
 .confirm-dialog-backdrop {
   position: absolute;
   inset: 0;
-  background: rgb(22 20 17 / 42%);
+  background: var(--backdrop);
   backdrop-filter: blur(5px);
 }
 

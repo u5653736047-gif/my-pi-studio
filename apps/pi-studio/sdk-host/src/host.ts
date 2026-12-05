@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import {
   createAgentSession,
+  type ExtensionAPI,
   DefaultResourceLoader,
   ModelRuntime,
   SessionManager,
@@ -49,6 +50,27 @@ type HostedSession = {
 const FAUX_FINAL_TEXT = "Pi Studio 框架运行成功。";
 const FAUX_THINKING_TEXT = "我需要先查看项目目录。";
 const FAUX_TOKENS_PER_SECOND = 80;
+const PI_PROMPT_PREAMBLE = "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.";
+const RULES_OPEN_TAG = "<rules>";
+const RULES_CLOSE_TAG = "</rules>";
+
+function piSystemPromptWithoutDocs(systemPrompt: string): string {
+  const rulesOpen = systemPrompt.indexOf(RULES_OPEN_TAG);
+  const rulesClose = rulesOpen >= 0
+    ? systemPrompt.indexOf(RULES_CLOSE_TAG, rulesOpen + RULES_OPEN_TAG.length)
+    : -1;
+  if (rulesOpen < 0 || rulesClose < 0) return PI_PROMPT_PREAMBLE;
+  return systemPrompt.slice(0, rulesClose + RULES_CLOSE_TAG.length);
+}
+
+function piStudioSystemPromptExtension(pi: ExtensionAPI) {
+  pi.on("before_agent_start", (event) => {
+    if (!event.systemPromptOptions.customPrompt) {
+      event.systemPromptOptions.customPrompt = piSystemPromptWithoutDocs(event.systemPrompt);
+    }
+    return { systemPrompt: event.systemPrompt };
+  });
+}
 
 const sessions = new Map<string, HostedSession>();
 const thinkingClocks = new Map<string, { startedAt: number; lastDeltaAt?: number }>();
@@ -351,6 +373,7 @@ async function ensureSession(command: Command) {
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
+    extensionFactories: [piStudioSystemPromptExtension],
   });
   await resourceLoader.reload();
 

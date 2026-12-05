@@ -13,7 +13,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  width: min(880px, calc(100% - 56px));
+  width: min(760px, calc(100% - 48px));
   margin: 0 auto;
   padding: 20px 0 12px;
 }
@@ -69,12 +69,6 @@
   color: var(--running);
 }
 
-.conversation-view-state.running {
-  border-color: color-mix(in srgb, var(--success) 28%, transparent);
-  background: color-mix(in srgb, var(--success) 9%, transparent);
-  color: var(--success);
-}
-
 .conversation-view-state.starting {
   border-color: color-mix(in srgb, var(--warning) 28%, transparent);
   background: color-mix(in srgb, var(--warning) 10%, transparent);
@@ -94,7 +88,7 @@
 }
 
 .conversation-view-recovery {
-  width: min(880px, calc(100% - 56px));
+  width: min(760px, calc(100% - 48px));
   margin: 0 auto 6px;
   padding: 7px 12px;
   border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
@@ -116,17 +110,17 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 0 28px 20px;
+  padding: 0 24px 20px;
   scrollbar-gutter: stable;
 }
 
 .conversation-view-items {
-  width: min(880px, 100%);
+  width: min(760px, 100%);
   margin: 0 auto;
 }
 
 .conversation-view-empty {
-  width: min(880px, 100%);
+  width: min(760px, 100%);
   margin: 68px auto 0;
   padding: 30px 26px;
   border: 1px dashed var(--line-strong);
@@ -157,10 +151,10 @@
 
 .conversation-view-user-bubble {
   max-width: min(680px, 82%);
-  padding: 10px 13px;
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
   border-radius: 16px 16px 5px 16px;
-  background: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   box-shadow: var(--shadow-small);
   color: var(--text);
   font-size: 14px;
@@ -188,19 +182,15 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  margin-top: 1px;
+  margin-top: 3px;
   border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
   border-radius: 9px;
   background: var(--surface-raised);
   box-shadow: var(--shadow-small);
-  color: var(--accent);
-  font-size: 15px;
-  font-weight: 700;
 }
 
 .conversation-view-assistant-entry.streaming .conversation-view-agent-marker {
   border-color: color-mix(in srgb, var(--running) 42%, transparent);
-  color: var(--running);
 }
 
 .conversation-view-assistant-body {
@@ -262,6 +252,10 @@
   margin: 7px 0;
 }
 
+.conversation-view-process:first-child {
+  margin-top: 0;
+}
+
 .conversation-view-trace-toggle {
   display: flex;
   align-items: center;
@@ -313,6 +307,7 @@
 .conversation-view-trace-label {
   overflow: hidden;
   flex: 0 1 auto;
+  margin-right: 4px;
   font-weight: 630;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -326,7 +321,6 @@
 .conversation-view-trace-meta {
   overflow: hidden;
   flex: 1 1 auto;
-  padding-left: 8px;
   color: var(--muted);
   font-size: 12px;
   text-overflow: ellipsis;
@@ -336,6 +330,7 @@
 .conversation-view-trace-chevron {
   display: inline-flex;
   flex: 0 0 auto;
+  margin-right: 6px;
   color: var(--muted);
   transform: rotate(0deg);
   transition: transform 140ms ease;
@@ -516,10 +511,6 @@
   color: var(--warning);
 }
 
-.conversation-view-turn-status.completed {
-  color: var(--success);
-}
-
 .conversation-view-markdown {
   white-space: normal;
 }
@@ -571,7 +562,7 @@
 }
 
 .conversation-view-markdown a {
-  color: var(--accent-strong);
+  color: var(--running);
 }
 
 .conversation-view-markdown blockquote {

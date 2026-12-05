@@ -8,7 +8,7 @@ import {
 import { createModelSelector } from "./components/model-selector/model-selector";
 import { createPromptComposer } from "./components/prompt-composer/prompt-composer";
 import { createSessionList } from "./components/session-list/session-list";
-import { createSettingsDialog } from "./components/settings-dialog/settings-dialog";
+import { createSettingsDialog, type SettingsTab } from "./components/settings-dialog/settings-dialog";
 import { createSetupBanner } from "./components/setup-banner/setup-banner";
 import { errorText } from "./lib/errors";
 import type { AuthProvider } from "./models/auth";
@@ -16,6 +16,7 @@ import type { ModelProvider, ModelSelection } from "./models/model";
 import { AttentionStore } from "./state/attention";
 import { ConversationStore } from "./state/conversation";
 import { isActive, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
+import { resolveThemeMode, themeStorageKey, type ThemeMode } from "./state/theme";
 
 const modelSelectionStorageKey = "pi-studio.model-selection";
 const testModelAcceptedStorageKey = "pi-studio.test-model-accepted";
@@ -23,6 +24,8 @@ const testModelAcceptedStorageKey = "pi-studio.test-model-accepted";
 type WorkspaceMode = "no-session" | "draft" | "conversation";
 
 export async function startApp(root: HTMLElement): Promise<void> {
+  let currentTheme = readStoredTheme();
+  applyTheme(currentTheme);
   root.replaceChildren();
 
   const store = new SessionStore();
@@ -38,6 +41,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
   const hydratingConversations = new Set<string>();
   const conversationErrors = new Map<string, string>();
   const settingsDialog = createSettingsDialog({
+    onThemeChange(theme) {
+      currentTheme = theme;
+      applyTheme(theme);
+      writeStoredTheme(theme);
+    },
     onConfigure(providerId) {
       void startAuthLogin(providerId);
     },
@@ -51,6 +59,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       void removeAuthCredential(providerId);
     },
   });
+  settingsDialog.setTheme(currentTheme);
   const modelSelector = createModelSelector({
     onOpen() {
       void ensureModelProviders();
@@ -59,7 +68,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       void selectModel(selection);
     },
     onOpenSettings() {
-      openSettings();
+      openSettings("models");
     },
   });
   const composer = createPromptComposer({
@@ -76,7 +85,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   const confirmDialog = createConfirmDialog();
   const setupBanner = createSetupBanner({
     onConfigure() {
-      openSettings();
+      openSettings("models");
     },
     onUseTestModel() {
       writeTestModelAccepted(true);
@@ -100,7 +109,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       void pickWorkspace();
     },
     onCreateSession: createDefaultSession,
-    onOpenSettings: openSettings,
+    onOpenSettings: () => openSettings("appearance"),
   });
   navigationRail.setSessionsExpanded(!sessionList.isCollapsed());
 
@@ -116,7 +125,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   let activeLogin: { loginId: string; providerId: string } | null = null;
   let providerCache: AuthProvider[] = [];
-  let draft: { projectPath: string; allowDuplicate: boolean } | null = null;
+  let draft: { projectPath: string } | null = null;
   let creatingSession = false;
 
   let renderQueued = false;
@@ -227,14 +236,14 @@ export async function startApp(root: HTMLElement): Promise<void> {
     try {
       const projectPath = await studioApi.pickProject();
       if (!projectPath) return;
-      void startDraft(projectPath);
+      startDraft(projectPath);
     } catch (cause) {
       composer.showError(errorText(cause));
     }
   }
 
   function createSessionInWorkspace(projectPath: string): void {
-    void startDraft(projectPath);
+    startDraft(projectPath);
   }
 
   function createDefaultSession(): void {
@@ -246,28 +255,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
     createSessionInWorkspace(projectPath);
   }
 
-  async function startDraft(projectPath: string): Promise<void> {
-    try {
-      const duplicates = await studioApi.projectSessions(projectPath);
-      let allowDuplicate = false;
-      if (duplicates.length > 0) {
-        const names = duplicates.slice(0, 3).map((item) => item.name || "未命名会话").join("、");
-        const counted = duplicates.length > 3 ? `${names} 等 ${duplicates.length} 个会话` : names;
-        allowDuplicate = await confirmDialog.confirm({
-          title: "这个项目已有正在运行的会话",
-          body: `${counted}正在这个项目中运行。继续创建会产生一个并行会话。`,
-          confirmText: "继续创建",
-        });
-        if (!allowDuplicate) return;
-      }
-      draft = { projectPath, allowDuplicate };
-      store.select(null);
-      composer.clearError();
-      render();
-      composer.focusInput();
-    } catch (cause) {
-      composer.showError(errorText(cause));
-    }
+  function startDraft(projectPath: string): void {
+    draft = { projectPath };
+    store.select(null);
+    composer.clearError();
+    render();
+    composer.focusInput();
   }
 
   async function sendPrompt(message: string): Promise<boolean> {
@@ -285,12 +278,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
       if (!draft) {
         const projectPath = await studioApi.pickProject();
         if (!projectPath) return false;
-        draft = { projectPath, allowDuplicate: false };
+        draft = { projectPath };
       }
       const pending = draft;
       const info = await studioApi.createSession({
         projectPath: pending.projectPath,
-        allowDuplicate: pending.allowDuplicate,
+        allowDuplicate: true,
         providerId: defaultModelSelection?.providerId,
         modelId: defaultModelSelection?.modelId,
         thinkingLevel: defaultModelSelection?.thinkingLevel,
@@ -395,8 +388,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
     writeStoredModelSelection(defaultModelSelection);
   }
 
-  function openSettings(): void {
-    settingsDialog.open();
+  function openSettings(tab: SettingsTab = "appearance"): void {
+    settingsDialog.setTheme(currentTheme);
+    settingsDialog.open(tab);
     settingsDialog.showLoading();
     void refreshAuthProviders();
   }
@@ -543,4 +537,23 @@ function writeTestModelAccepted(accepted: boolean): void {
       window.localStorage.removeItem(testModelAcceptedStorageKey);
     }
   } catch {}
+}
+
+function readStoredTheme(): ThemeMode {
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(themeStorageKey);
+  } catch {}
+  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
+  return resolveThemeMode(raw, prefersDark);
+}
+
+function writeStoredTheme(theme: ThemeMode): void {
+  try {
+    window.localStorage.setItem(themeStorageKey, theme);
+  } catch {}
+}
+
+function applyTheme(theme: ThemeMode): void {
+  document.documentElement.dataset.theme = theme;
 }

@@ -6,8 +6,8 @@
 
 .model-selector-trigger {
   max-width: 220px;
-  min-height: 34px;
-  padding: 0 11px;
+  min-height: 30px;
+  padding: 0 10px;
 }
 
 .model-selector-trigger-label {

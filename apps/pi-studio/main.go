@@ -48,7 +48,7 @@ func main() {
 			Height:          800,
 			MinWidth:        860,
 			MinHeight:       560,
-			BackgroundColor: "light-dark(#f6f7f9, #0f1115)",
+			BackgroundColor: "light-dark(#f8f8f8, #181818)",
 			StateKey:        "main",
 			URL:             "/",
 		})

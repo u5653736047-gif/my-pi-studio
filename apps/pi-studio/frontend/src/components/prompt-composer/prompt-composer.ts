@@ -154,7 +154,7 @@ export function createPromptComposer(
 
   function resizeInput(): void {
     input.style.height = "0px";
-    input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
+    input.style.height = `${Math.min(input.scrollHeight, 200)}px`;
   }
 
   function setLocalError(text: string): void {

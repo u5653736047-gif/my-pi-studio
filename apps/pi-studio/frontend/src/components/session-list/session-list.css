@@ -360,13 +360,12 @@
 }
 
 .session-item {
-  display: grid;
+  display: flex;
   width: 100%;
-  grid-template-columns: 10px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   margin: 1px 0;
-  padding: 7px 8px;
+  padding: 7px 9px;
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
@@ -380,16 +379,12 @@
 }
 
 .session-item.active {
-  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-color: var(--line-strong);
   background: var(--surface);
 }
 
-.session-item.attention-unread,
-.session-item.attention-error {
-  grid-template-columns: 10px minmax(0, 1fr) 7px;
-}
-
 .session-item-attention {
+  flex: 0 0 auto;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -404,6 +399,7 @@
 }
 
 .session-status {
+  flex: 0 0 auto;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -420,11 +416,6 @@
   animation: pulse-dot 1.4s ease-in-out infinite;
 }
 
-.session-status.running {
-  background: var(--success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 14%, transparent);
-}
-
 .session-status.stopping {
   background: var(--warning);
 }
@@ -434,6 +425,7 @@
 }
 
 .session-main {
+  flex: 1;
   min-width: 0;
 }
 

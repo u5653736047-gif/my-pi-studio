@@ -367,9 +367,6 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     button.title = `${title}\n${info.projectPath}`;
     button.addEventListener("click", () => callbacks.onSelect(info.id));
 
-    const status = document.createElement("span");
-    status.className = `session-status ${info.state}`;
-
     const main = document.createElement("div");
     main.className = "session-main";
 
@@ -384,7 +381,12 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     timeElement.textContent = formatRelativeTime(rawTime) || stateLabel(info.state);
 
     main.append(titleElement, timeElement);
-    button.append(status, main);
+    if (info.state !== "running") {
+      const status = document.createElement("span");
+      status.className = `session-status ${info.state}`;
+      button.append(status);
+    }
+    button.append(main);
     if (attention !== "none") {
       const marker = document.createElement("span");
       marker.className = `session-item-attention attention-${attention}`;

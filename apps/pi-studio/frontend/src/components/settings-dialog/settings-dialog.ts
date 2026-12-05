@@ -1,12 +1,16 @@
 import "./settings-dialog.css";
 
 import { requiredElement } from "../../lib/dom";
-import { createIcon } from "../icon/icon";
 import { trapFocus } from "../../lib/focus-trap";
 import type { FocusTrapRelease } from "../../lib/focus-trap";
 import type { AuthPrompt, AuthProvider } from "../../models/auth";
+import { themeOptions, type ThemeMode } from "../../state/theme";
+import { createIcon, type IconName } from "../icon/icon";
+
+export type SettingsTab = "appearance" | "models";
 
 export type SettingsDialogCallbacks = {
+  onThemeChange(theme: ThemeMode): void;
   onConfigure(providerId: string): void;
   onPromptSubmit(promptId: string, value: string): void;
   onCancelLogin(): void;
@@ -15,9 +19,10 @@ export type SettingsDialogCallbacks = {
 
 export type SettingsDialogView = {
   element: HTMLElement;
-  open(): void;
+  open(tab?: SettingsTab): void;
   close(): void;
   readonly isOpen: boolean;
+  setTheme(theme: ThemeMode): void;
   showLoading(): void;
   showProviders(providers: AuthProvider[]): void;
   showListError(text: string): void;
@@ -29,6 +34,36 @@ export type SettingsDialogView = {
 
 type LoginState = "waiting" | "prompt" | "error";
 
+type SettingsTabMeta = {
+  id: SettingsTab;
+  label: string;
+  icon: IconName;
+  title: string;
+  description: string;
+};
+
+const settingsTabs: readonly SettingsTabMeta[] = [
+  {
+    id: "appearance",
+    label: "外观",
+    icon: "palette",
+    title: "外观",
+    description: "配置应用主题与界面显示。",
+  },
+  {
+    id: "models",
+    label: "模型配置",
+    icon: "cpu",
+    title: "模型配置",
+    description: "管理模型服务的 API key。",
+  },
+];
+
+const themeIcons: Record<ThemeMode, IconName> = {
+  light: "sun",
+  dark: "moon",
+};
+
 export function createSettingsDialog(callbacks: SettingsDialogCallbacks): SettingsDialogView {
   const element = document.createElement("div");
   element.id = "settings-modal";
@@ -37,40 +72,65 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
   element.innerHTML = `
     <div class="modal-backdrop" data-settings-backdrop></div>
     <section class="modal-card settings-dialog-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-      <div class="modal-header">
-        <div>
-          <h2 id="settings-title">设置</h2>
-          <p>管理模型服务的 API key。</p>
-        </div>
-        <button class="icon-button" type="button" data-settings-close aria-label="关闭"></button>
-      </div>
+      <aside class="settings-dialog-sidebar">
+        <h2 id="settings-title" class="settings-dialog-sidebar-title">设置</h2>
+        <nav class="settings-dialog-nav" role="tablist" aria-orientation="vertical" aria-label="设置分类" data-settings-nav></nav>
+      </aside>
 
-      <div class="settings-dialog-list" data-settings-list-view>
-        <p class="settings-dialog-desc">为 Pi 内置的模型适配器配置 API key。密钥保存在本机。已配置的模型服务会出现在会话输入区的模型选择器中。</p>
-        <div class="settings-dialog-configured" data-settings-configured>还没有已配置的模型服务。</div>
-        <label class="search-box settings-dialog-filter">
-          <span class="search-icon" aria-hidden="true"></span>
-          <input type="search" placeholder="搜索模型服务" aria-label="搜索模型服务" data-settings-filter autocomplete="off" />
-        </label>
-        <div class="settings-dialog-message hidden" data-settings-loading>正在加载模型服务…</div>
-        <div class="settings-dialog-error hidden" data-settings-list-error role="alert"></div>
-        <div class="settings-dialog-providers" data-settings-providers></div>
-      </div>
+      <div class="settings-dialog-main">
+        <header class="settings-dialog-main-header">
+          <div class="settings-dialog-main-heading">
+            <h3 class="settings-dialog-section-title" data-settings-section-title></h3>
+            <p class="settings-dialog-section-desc" data-settings-section-desc></p>
+          </div>
+          <button class="icon-button" type="button" data-settings-close aria-label="关闭"></button>
+        </header>
 
-      <div class="settings-dialog-login hidden" data-settings-login-view>
-        <h3 class="settings-dialog-login-title" data-settings-login-title></h3>
-        <div class="settings-dialog-message" data-settings-login-waiting>正在连接模型服务…</div>
-        <div class="settings-dialog-prompt hidden" data-settings-prompt-area>
-          <label class="field">
-            <span data-settings-prompt-message></span>
-            <input data-settings-prompt-input autocomplete="off" spellcheck="false" />
-            <select data-settings-prompt-select class="hidden"></select>
-          </label>
-        </div>
-        <div class="settings-dialog-error hidden" data-settings-login-error role="alert"></div>
-        <div class="settings-dialog-login-footer">
-          <button class="button subtle" type="button" data-settings-login-cancel>取消</button>
-          <button class="button primary" type="button" data-settings-login-submit>继续</button>
+        <div class="settings-dialog-body">
+          <div class="settings-dialog-panel settings-dialog-appearance" role="tabpanel" data-settings-appearance-view>
+            <div class="settings-dialog-rows">
+              <div class="settings-dialog-row">
+                <div class="settings-dialog-row-info">
+                  <div class="settings-dialog-row-label">主题色</div>
+                  <div class="settings-dialog-row-desc">在浅色与深色主题之间切换。</div>
+                </div>
+                <div class="settings-dialog-row-control">
+                  <div class="settings-dialog-theme-switch" role="radiogroup" aria-label="主题色" data-settings-theme-group></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-dialog-panel settings-dialog-models hidden" role="tabpanel" data-settings-models-view>
+            <div class="settings-dialog-list" data-settings-list-view>
+              <p class="settings-dialog-desc">为 Pi 内置的模型适配器配置 API key。密钥保存在本机。已配置的模型服务会出现在会话输入区的模型选择器中。</p>
+              <div class="settings-dialog-configured" data-settings-configured>还没有已配置的模型服务。</div>
+              <label class="search-box settings-dialog-filter">
+                <span class="search-icon" aria-hidden="true"></span>
+                <input type="search" placeholder="搜索模型服务" aria-label="搜索模型服务" data-settings-filter autocomplete="off" />
+              </label>
+              <div class="settings-dialog-message hidden" data-settings-loading>正在加载模型服务…</div>
+              <div class="settings-dialog-error hidden" data-settings-list-error role="alert"></div>
+              <div class="settings-dialog-providers" data-settings-providers></div>
+            </div>
+
+            <div class="settings-dialog-login hidden" data-settings-login-view>
+              <h3 class="settings-dialog-login-title" data-settings-login-title></h3>
+              <div class="settings-dialog-message" data-settings-login-waiting>正在连接模型服务…</div>
+              <div class="settings-dialog-prompt hidden" data-settings-prompt-area>
+                <label class="field">
+                  <span data-settings-prompt-message></span>
+                  <input data-settings-prompt-input autocomplete="off" spellcheck="false" />
+                  <select data-settings-prompt-select class="hidden"></select>
+                </label>
+              </div>
+              <div class="settings-dialog-error hidden" data-settings-login-error role="alert"></div>
+              <div class="settings-dialog-login-footer">
+                <button class="button subtle" type="button" data-settings-login-cancel>取消</button>
+                <button class="button primary" type="button" data-settings-login-submit>继续</button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -78,9 +138,15 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
 
   const backdrop = requiredElement<HTMLDivElement>(element, "[data-settings-backdrop]");
   const dialogCard = requiredElement<HTMLElement>(element, ".settings-dialog-card");
+  const nav = requiredElement<HTMLElement>(element, "[data-settings-nav]");
+  const sectionTitle = requiredElement<HTMLHeadingElement>(element, "[data-settings-section-title]");
+  const sectionDesc = requiredElement<HTMLParagraphElement>(element, "[data-settings-section-desc]");
   const closeButton = requiredElement<HTMLButtonElement>(element, "[data-settings-close]");
   closeButton.append(createIcon("x"));
   requiredElement(element, ".search-icon").append(createIcon("search"));
+  const appearanceView = requiredElement<HTMLDivElement>(element, "[data-settings-appearance-view]");
+  const modelsView = requiredElement<HTMLDivElement>(element, "[data-settings-models-view]");
+  const themeGroup = requiredElement<HTMLDivElement>(element, "[data-settings-theme-group]");
   const listView = requiredElement<HTMLDivElement>(element, "[data-settings-list-view]");
   const loginView = requiredElement<HTMLDivElement>(element, "[data-settings-login-view]");
   const filterInput = requiredElement<HTMLInputElement>(element, "[data-settings-filter]");
@@ -98,7 +164,49 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
   const loginCancel = requiredElement<HTMLButtonElement>(element, "[data-settings-login-cancel]");
   const loginSubmit = requiredElement<HTMLButtonElement>(element, "[data-settings-login-submit]");
 
+  const tabButtons = new Map<SettingsTab, HTMLButtonElement>();
+  for (const tab of settingsTabs) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "settings-dialog-nav-item";
+    button.setAttribute("role", "tab");
+    button.dataset.settingsTab = tab.id;
+    const icon = document.createElement("span");
+    icon.className = "settings-dialog-nav-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.append(createIcon(tab.icon));
+    const label = document.createElement("span");
+    label.textContent = tab.label;
+    button.append(icon, label);
+    button.addEventListener("click", () => selectTab(tab.id));
+    button.addEventListener("keydown", (event) => handleTabKeydown(event, tab.id));
+    tabButtons.set(tab.id, button);
+    nav.append(button);
+  }
+
+  const themeButtons = new Map<ThemeMode, HTMLButtonElement>();
+  for (const option of themeOptions) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "settings-dialog-theme-option";
+    button.setAttribute("role", "radio");
+    button.dataset.settingsTheme = option.value;
+    const icon = document.createElement("span");
+    icon.className = "settings-dialog-theme-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.append(createIcon(themeIcons[option.value]));
+    const label = document.createElement("span");
+    label.textContent = option.label;
+    button.append(icon, label);
+    button.addEventListener("click", () => chooseTheme(option.value));
+    button.addEventListener("keydown", (event) => handleThemeKeydown(event, option.value));
+    themeButtons.set(option.value, button);
+    themeGroup.append(button);
+  }
+
   let open = false;
+  let activeTab: SettingsTab = "appearance";
+  let currentTheme: ThemeMode = "dark";
   let releaseFocusTrap: FocusTrapRelease | null = null;
   let providers: AuthProvider[] = [];
   let inLoginView = false;
@@ -117,6 +225,87 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
     }
   });
   promptInput.addEventListener("input", updateSubmitState);
+
+  renderTabs();
+  renderThemeOptions();
+
+  function handleTabKeydown(event: KeyboardEvent, current: SettingsTab): void {
+    const index = settingsTabs.findIndex((item) => item.id === current);
+    if (index === -1) return;
+    let nextIndex = -1;
+    if (event.key === "ArrowDown") nextIndex = (index + 1) % settingsTabs.length;
+    if (event.key === "ArrowUp") nextIndex = (index - 1 + settingsTabs.length) % settingsTabs.length;
+    const nextTab = settingsTabs[nextIndex]?.id;
+    if (!nextTab) return;
+    event.preventDefault();
+    selectTab(nextTab);
+    tabButtons.get(nextTab)?.focus();
+  }
+
+  function handleThemeKeydown(event: KeyboardEvent, current: ThemeMode): void {
+    const index = themeOptions.findIndex((item) => item.value === current);
+    if (index === -1) return;
+    let nextIndex = -1;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      nextIndex = (index + 1) % themeOptions.length;
+    }
+    if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      nextIndex = (index - 1 + themeOptions.length) % themeOptions.length;
+    }
+    const nextTheme = themeOptions[nextIndex]?.value;
+    if (!nextTheme) return;
+    event.preventDefault();
+    chooseTheme(nextTheme);
+    themeButtons.get(nextTheme)?.focus();
+  }
+
+  function chooseTheme(theme: ThemeMode): void {
+    if (currentTheme === theme) return;
+    currentTheme = theme;
+    renderThemeOptions();
+    callbacks.onThemeChange(theme);
+  }
+
+  function setTheme(theme: ThemeMode): void {
+    currentTheme = theme;
+    renderThemeOptions();
+  }
+
+  function renderThemeOptions(): void {
+    for (const [value, button] of themeButtons) {
+      const selected = value === currentTheme;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-checked", selected ? "true" : "false");
+      button.tabIndex = selected ? 0 : -1;
+    }
+  }
+
+  function selectTab(tab: SettingsTab): void {
+    if (activeTab === tab) return;
+    if (activeTab === "models" && inLoginView) {
+      const cancelNeeded = loginState !== "error";
+      exitLogin();
+      if (cancelNeeded) callbacks.onCancelLogin();
+    }
+    activeTab = tab;
+    renderTabs();
+  }
+
+  function renderTabs(): void {
+    const meta = settingsTabs.find((item) => item.id === activeTab) ?? settingsTabs[0];
+    if (meta) {
+      sectionTitle.textContent = meta.title;
+      sectionDesc.textContent = meta.description;
+    }
+    for (const [id, button] of tabButtons) {
+      const selected = id === activeTab;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-selected", selected ? "true" : "false");
+      button.tabIndex = selected ? 0 : -1;
+    }
+    appearanceView.classList.toggle("hidden", activeTab !== "appearance");
+    modelsView.classList.toggle("hidden", activeTab !== "models");
+  }
 
   function cancelOrBack(): void {
     if (loginState === "error") {
@@ -259,21 +448,28 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
 
   return {
     element,
-    open() {
+    open(tab: SettingsTab = "appearance") {
       const wasOpen = open;
       open = true;
+      selectTab(tab);
       showListError("");
       render();
       if (wasOpen) return;
       releaseFocusTrap = trapFocus(dialogCard);
       requestAnimationFrame(() => {
-        if (open) filterInput.focus();
+        if (!open) return;
+        if (activeTab === "models") {
+          filterInput.focus();
+        } else {
+          themeButtons.get(currentTheme)?.focus();
+        }
       });
     },
     close,
     get isOpen() {
       return open;
     },
+    setTheme,
     showLoading() {
       providers = [];
       providersList.replaceChildren();
@@ -289,6 +485,7 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
     },
     showListError,
     showLoginWaiting(providerName: string) {
+      selectTab("models");
       inLoginView = true;
       currentPrompt = null;
       loginTitle.textContent = `配置 ${providerName}`;

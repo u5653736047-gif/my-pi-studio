@@ -5,7 +5,7 @@
   align-items: center;
   width: var(--navigation-rail-width);
   min-height: 0;
-  padding: 14px 0;
+  padding: 12px 0;
   overflow: hidden;
   border-right: 1px solid var(--line);
   background: var(--surface-muted);
@@ -13,17 +13,13 @@
 
 .navigation-rail-brand {
   display: grid;
-  width: 38px;
-  height: 38px;
+  width: 30px;
+  height: 30px;
   place-items: center;
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  border-radius: 9px;
   background: linear-gradient(145deg, var(--surface-raised), var(--surface-muted));
   box-shadow: var(--shadow-small);
-  color: var(--accent);
-  font-family: Georgia, serif;
-  font-size: 23px;
-  font-weight: 700;
   line-height: 1;
   user-select: none;
 }
@@ -31,26 +27,26 @@
 .navigation-rail-actions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 22px;
+  gap: 6px;
+  margin-top: 16px;
 }
 
 .navigation-rail-footer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   margin-top: auto;
-  padding-bottom: 2px;
+  padding-bottom: 0;
 }
 
 .navigation-rail-button {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   place-items: center;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: 9px;
   background: transparent;
   color: var(--text-soft);
   cursor: pointer;
@@ -67,14 +63,14 @@
 }
 
 .navigation-rail-button.active {
-  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-color: var(--line-strong);
   background: var(--surface);
   box-shadow: var(--shadow-small);
-  color: var(--accent);
+  color: var(--text);
 }
 
 .navigation-rail-button svg {
   display: block;
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
 }

@@ -3,14 +3,18 @@ import check from "kubai-icons/line/icons/check";
 import chevronDown from "kubai-icons/line/icons/chevron-down";
 import chevronLeft from "kubai-icons/line/icons/chevron-left";
 import chevronRight from "kubai-icons/line/icons/chevron-right";
+import cpu from "kubai-icons/line/icons/cpu";
 import folder from "kubai-icons/line/icons/folder";
 import folderOpen from "kubai-icons/line/icons/folder-open";
 import messageSquareText from "kubai-icons/line/icons/message-square-text";
+import moon from "kubai-icons/line/icons/moon";
+import palette from "kubai-icons/line/icons/palette";
 import panelLeftClose from "kubai-icons/line/icons/panel-left-close";
 import plus from "kubai-icons/line/icons/plus";
 import search from "kubai-icons/line/icons/search";
 import settings from "kubai-icons/line/icons/settings";
 import sparkles from "kubai-icons/line/icons/sparkles";
+import sun from "kubai-icons/line/icons/sun";
 import x from "kubai-icons/line/icons/x";
 
 // Kubai's own wrench has a nearly closed head. The part below uses the
@@ -49,14 +53,18 @@ const icons = {
   "chevron-down": chevronDown,
   "chevron-left": chevronLeft,
   "chevron-right": chevronRight,
+  cpu,
   folder,
   "folder-open": folderOpen,
   "message-square-text": messageSquareText,
+  moon,
+  palette,
   "panel-left-close": panelLeftClose,
   plus,
   search,
   settings,
   sparkles,
+  sun,
   wrench,
   x,
 } as const;
@@ -67,5 +75,5 @@ export function createIcon(name: IconName): SVGSVGElement {
   // The explicit width forces kubai to render from the line data instead of
   // the pre-rendered markup, which the custom wrench does not carry. Width 2
   // is the line style's regular width, so the output is identical.
-  return createKubaiIcon(icons[name], { strokeWidth: 2 });
+  return createKubaiIcon(icons[name], { strokeWidth: 2, trigger: "parent" });
 }

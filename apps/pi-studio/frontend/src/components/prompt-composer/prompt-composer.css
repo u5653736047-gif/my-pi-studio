@@ -1,17 +1,19 @@
 .composer {
   position: relative;
   flex: 0 0 auto;
-  width: min(880px, calc(100% - 56px));
-  margin: 0 auto 18px;
-  padding: 12px;
+  width: min(760px, calc(100% - 48px));
+  margin: 0 auto 16px;
+  padding: 11px 14px 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-large);
-  background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
+  background: var(--surface-raised);
   box-shadow: var(--shadow-small);
 }
 
 .composer-centered {
+  width: min(680px, calc(100% - 48px));
   margin-bottom: 0;
+  padding: 13px 15px 11px;
 }
 
 .composer-workspace {
@@ -28,29 +30,30 @@
 }
 
 .composer:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 58%, var(--line-strong));
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent),
-    var(--shadow-small);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line-strong));
 }
 
 .composer-input-wrap {
-  padding: 0 4px;
+  padding: 0 2px;
 }
 
 .composer textarea {
   display: block;
   width: 100%;
-  max-height: 180px;
-  min-height: 52px;
-  padding: 4px 2px;
+  max-height: 200px;
+  min-height: 42px;
+  padding: 2px 0;
   resize: none;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--text);
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.55;
+}
+
+.composer-centered textarea {
+  min-height: 60px;
 }
 
 .composer textarea::placeholder {
@@ -62,7 +65,7 @@
 }
 
 .composer-error {
-  margin: 8px 4px 0;
+  margin: 8px 2px 0;
   padding: 9px 10px;
   border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
   border-radius: 9px;
@@ -81,10 +84,10 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   margin-top: 8px;
-  padding-top: 9px;
-  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
 }
 
 .prompt-composer-hint {
@@ -97,16 +100,24 @@
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   margin-left: auto;
 }
 
+.composer-actions .button {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
 .send-button {
-  min-width: 72px;
+  min-width: 64px;
 }
 
 @media (max-width: 760px) {
-  .composer {
+  .composer,
+  .composer-centered {
     width: calc(100% - 32px);
   }
 }

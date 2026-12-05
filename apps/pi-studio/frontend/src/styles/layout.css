@@ -13,9 +13,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background:
-    radial-gradient(circle at 72% -8%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 30%),
-    var(--bg);
+  background: var(--bg);
 }
 
 .workspace[data-mode="no-session"],

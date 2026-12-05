@@ -2,6 +2,7 @@ import "./conversation-view.css";
 
 import { requiredElement } from "../../lib/dom";
 import { createIcon } from "../icon/icon";
+import { createPiLogo } from "../pi-logo/pi-logo";
 import type { Session } from "../../models/session";
 import type {
   ConversationBlock,
@@ -206,8 +207,12 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     badges.hidden = !session;
     if (!session) return;
     model.textContent = session.model || "未知模型";
-    stateBadge.textContent = stateLabel(session.state);
-    stateBadge.className = `conversation-view-state ${session.state}`;
+    const hideState = session.state === "running";
+    stateBadge.hidden = hideState;
+    if (!hideState) {
+      stateBadge.textContent = stateLabel(session.state);
+      stateBadge.className = `conversation-view-state ${session.state}`;
+    }
   }
 
   function renderRecoveryBanner(session: Session | undefined): void {
@@ -227,15 +232,22 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const visibleRunKeys = new Set<string>();
     const visibleBlockIds = new Set<string>();
 
+    let orderIndex = 0;
+    const placeRow = (node: HTMLElement) => {
+      const current = items.children.item(orderIndex);
+      if (current !== node) items.insertBefore(node, current);
+      orderIndex += 1;
+    };
+
     for (const row of rows) {
       if (row.kind === "user" || row.kind === "notice") {
         visibleEntryIds.add(row.entry.id);
-        items.appendChild(cachedEntryNode(row.entry));
+        placeRow(cachedEntryNode(row.entry));
         continue;
       }
       visibleRunKeys.add(row.run.key);
       syncRunContent(row.run, visibleEntryIds, visibleBlockIds);
-      items.appendChild(cachedRunNode(row.run));
+      placeRow(cachedRunNode(row.run));
     }
 
     for (const [id, record] of entryNodes) {
@@ -386,7 +398,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
     const marker = document.createElement("div");
     marker.className = "conversation-view-agent-marker";
-    marker.textContent = "π";
+    marker.append(createPiLogo());
     marker.setAttribute("aria-hidden", "true");
 
     const body = document.createElement("div");
@@ -475,12 +487,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const stopped = run.round?.status === "stopped" || run.entries.some((entry) => entry.status === "stopped");
     if (stopped) {
       body.append(createTurnStatus("stopped", "已停止，回复可能不完整"));
-      return;
     }
-    const completed = run.round
-      ? run.round.status === "completed"
-      : run.entries.length > 0 && run.entries.every((entry) => entry.status === "completed");
-    if (completed) body.append(createTurnStatus("completed", "已完成"));
   }
 
   function isRunActive(run: ConversationRun): boolean {
@@ -504,7 +511,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     }
   }
 
-  function createTurnStatus(status: "completed" | "stopped", text: string): HTMLElement {
+  function createTurnStatus(status: "stopped", text: string): HTMLElement {
     const element = document.createElement("div");
     element.className = `conversation-view-turn-status ${status}`;
     element.textContent = text;
@@ -659,7 +666,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     chevron.append(createIcon("chevron-right"));
     chevron.setAttribute("aria-hidden", "true");
 
-    button.append(icon, label, meta, chevron);
+    button.append(icon, label, chevron, meta);
     return button;
   }
 
