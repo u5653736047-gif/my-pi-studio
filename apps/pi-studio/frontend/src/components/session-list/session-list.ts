@@ -12,6 +12,15 @@ import {
 } from "../../state/sessions";
 import type { SessionWorkspaceGroup } from "../../state/sessions";
 import type { SessionAttention } from "../../state/attention";
+import {
+  clampSidebarWidth,
+  defaultSidebarWidth,
+  maxSidebarWidth,
+  parseStoredSidebarWidth,
+  resolveSidebarDrag,
+  SIDEBAR_MIN_WIDTH,
+  sidebarWidthStorageKey,
+} from "../../state/sidebar";
 
 const collapseStorageKey = "pi-studio.sidebar-collapsed";
 const workspaceCollapseStorageKey = "pi-studio.session-list-workspaces-collapsed";
@@ -77,6 +86,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
 
       <div id="session-list" class="session-list"></div>
     </div>
+    <div class="session-list-resize-handle" role="separator" aria-orientation="vertical" aria-label="调整会话面板宽度" title="拖动调整宽度，双击恢复默认"></div>
   `;
 
   const createButton = requiredElement<HTMLButtonElement>(element, "#toggle-create");
@@ -84,6 +94,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   const list = requiredElement<HTMLDivElement>(element, "#session-list");
   const count = requiredElement<HTMLSpanElement>(element, "#session-count");
   const search = requiredElement<HTMLInputElement>(element, "#session-search");
+  const resizeHandle = requiredElement<HTMLDivElement>(element, ".session-list-resize-handle");
 
   requiredElement(element, ".session-list-toggle-icon").append(createIcon("panel-left-close"));
   requiredElement(element, ".button-icon").append(createIcon("plus"));
@@ -93,15 +104,23 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   let currentSelectedSessionId: string | null = null;
   let currentAttention: ((session: Session) => SessionAttention) | undefined;
   let collapsed = readCollapsed();
+  let storedWidth = readStoredWidth();
+  let resizing = false;
   const collapsedWorkspaceKeys = readCollapsedWorkspaces();
   const visibleWorkspaceCounts = new Map<string, number>();
   const workspaceViews = new Map<string, WorkspaceGroupView>();
 
+  applyWidth();
   applyCollapsed();
 
   createButton.addEventListener("click", callbacks.onCreate);
   toggleButton.addEventListener("click", toggleCollapsed);
   search.addEventListener("input", draw);
+  resizeHandle.addEventListener("pointerdown", handleResizePointerDown);
+  resizeHandle.addEventListener("dblclick", resetWidth);
+  window.addEventListener("resize", () => {
+    if (!resizing) applyWidth();
+  });
 
   function toggleCollapsed(): void {
     setCollapsed(!collapsed);
@@ -124,6 +143,114 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     const label = collapsed ? "展开会话面板" : "折叠会话面板";
     toggleButton.setAttribute("aria-label", label);
     toggleButton.title = `${label} (Ctrl+B)`;
+  }
+
+  function currentAppliedWidth(): number {
+    const viewportWidth = window.innerWidth;
+    if (storedWidth === null) return defaultSidebarWidth(viewportWidth);
+    return clampSidebarWidth(storedWidth, viewportWidth);
+  }
+
+  function applyWidth(overrideWidth?: number): void {
+    const viewportWidth = window.innerWidth;
+    const width = overrideWidth !== undefined
+      ? clampSidebarWidth(overrideWidth, viewportWidth)
+      : storedWidth !== null
+        ? clampSidebarWidth(storedWidth, viewportWidth)
+        : null;
+    if (width !== null) {
+      element.style.setProperty("--sidebar-width", `${width}px`);
+    } else {
+      element.style.removeProperty("--sidebar-width");
+    }
+    const effective = width ?? defaultSidebarWidth(viewportWidth);
+    resizeHandle.setAttribute("aria-valuemin", String(SIDEBAR_MIN_WIDTH));
+    resizeHandle.setAttribute("aria-valuemax", String(maxSidebarWidth(viewportWidth)));
+    resizeHandle.setAttribute("aria-valuenow", String(effective));
+  }
+
+  function readStoredWidth(): number | null {
+    try {
+      return parseStoredSidebarWidth(window.localStorage.getItem(sidebarWidthStorageKey));
+    } catch {
+      return null;
+    }
+  }
+
+  function writeStoredWidth(width: number | null): void {
+    try {
+      if (width === null) {
+        window.localStorage.removeItem(sidebarWidthStorageKey);
+      } else {
+        window.localStorage.setItem(sidebarWidthStorageKey, String(width));
+      }
+    } catch {}
+  }
+
+  function resetWidth(): void {
+    storedWidth = null;
+    writeStoredWidth(null);
+    applyWidth();
+  }
+
+  function handleResizePointerDown(event: PointerEvent): void {
+    if (event.button !== 0 || collapsed || resizing) return;
+    event.preventDefault();
+    resizing = true;
+    const startLeft = element.getBoundingClientRect().left;
+    const widthBeforeDrag = storedWidth;
+    let previewCollapsed = false;
+    let activeWidth = currentAppliedWidth();
+    let moved = false;
+
+    element.classList.add("resizing");
+    document.documentElement.classList.add("is-resizing-sidebar");
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      moved = true;
+      const rawWidth = moveEvent.clientX - startLeft;
+      const outcome = resolveSidebarDrag(rawWidth, window.innerWidth, previewCollapsed);
+      previewCollapsed = outcome.collapsed;
+      element.classList.toggle("collapse-preview", previewCollapsed);
+      if (!previewCollapsed) {
+        activeWidth = outcome.width;
+        applyWidth(activeWidth);
+      }
+    };
+
+    const finishResize = (cancelled = false) => {
+      if (!resizing) return;
+      resizing = false;
+      element.classList.remove("resizing", "collapse-preview");
+      document.documentElement.classList.remove("is-resizing-sidebar");
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
+      window.removeEventListener("blur", onPointerCancel);
+
+      if (cancelled || !moved) {
+        storedWidth = widthBeforeDrag;
+        applyWidth();
+        return;
+      }
+      if (previewCollapsed) {
+        storedWidth = widthBeforeDrag;
+        applyWidth();
+        setCollapsed(true);
+        return;
+      }
+      storedWidth = activeWidth;
+      writeStoredWidth(storedWidth);
+      applyWidth();
+    };
+
+    const onPointerUp = () => finishResize(false);
+    const onPointerCancel = () => finishResize(true);
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
+    window.addEventListener("blur", onPointerCancel);
   }
 
   function readCollapsed(): boolean {

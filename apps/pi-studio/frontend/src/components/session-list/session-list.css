@@ -1,4 +1,5 @@
 .sidebar {
+  position: relative;
   display: flex;
   flex: 0 0 var(--sidebar-width);
   width: var(--sidebar-width);
@@ -10,6 +11,60 @@
     flex-basis 160ms ease,
     width 160ms ease,
     border-color 160ms ease;
+}
+
+.sidebar.resizing {
+  transition: none;
+}
+
+.sidebar.collapse-preview {
+  flex-basis: 0;
+  width: 0;
+  border-right-width: 0;
+  border-color: transparent;
+  transition:
+    flex-basis 140ms ease,
+    width 140ms ease,
+    border-color 140ms ease;
+}
+
+.session-list-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.session-list-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background 140ms ease;
+}
+
+.session-list-resize-handle:hover::after {
+  background: color-mix(in srgb, var(--accent) 34%, transparent);
+}
+
+.sidebar.resizing .session-list-resize-handle::after {
+  background: color-mix(in srgb, var(--accent) 56%, transparent);
+}
+
+:root.is-resizing-sidebar {
+  cursor: col-resize;
+  user-select: none;
+}
+
+:root.is-resizing-sidebar * {
+  cursor: col-resize !important;
 }
 
 .sidebar-content {
