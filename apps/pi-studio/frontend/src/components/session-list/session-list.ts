@@ -37,6 +37,17 @@ export type SessionListView = {
   isCollapsed(): boolean;
 };
 
+type WorkspaceGroupView = {
+  section: HTMLElement;
+  toggle: HTMLButtonElement;
+  name: HTMLSpanElement;
+  attention: HTMLSpanElement;
+  addButton: HTMLButtonElement;
+  drawer: HTMLDivElement;
+  itemsInner: HTMLDivElement;
+  projectPath: string;
+};
+
 export function createSessionList(callbacks: SessionListCallbacks): SessionListView {
   const element = document.createElement("aside");
   element.className = "sidebar";
@@ -84,6 +95,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   let collapsed = readCollapsed();
   const collapsedWorkspaceKeys = readCollapsedWorkspaces();
   const visibleWorkspaceCounts = new Map<string, number>();
+  const workspaceViews = new Map<string, WorkspaceGroupView>();
 
   applyCollapsed();
 
@@ -169,7 +181,6 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   }
 
   function draw(): void {
-    list.replaceChildren();
     const query = search.value.trim().toLowerCase();
     const searching = query.length > 0;
     const visibleSessions = searching
@@ -178,15 +189,34 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
 
     count.textContent = String(currentSessions.length);
     if (visibleSessions.length === 0) {
+      workspaceViews.clear();
       const empty = document.createElement("div");
       empty.className = "empty-sessions";
       empty.textContent = currentSessions.length === 0 ? "还没有会话。创建一个会话开始工作。" : "没有匹配的会话。";
-      list.append(empty);
+      list.replaceChildren(empty);
       return;
     }
 
+    const sections: HTMLElement[] = [];
+    const visibleKeys = new Set<string>();
     for (const group of groupSessionsByWorkspace(visibleSessions)) {
-      list.append(drawWorkspaceGroup(group, searching));
+      visibleKeys.add(group.key);
+      sections.push(drawWorkspaceGroup(group, searching));
+    }
+    for (const key of [...workspaceViews.keys()]) {
+      if (!visibleKeys.has(key)) workspaceViews.delete(key);
+    }
+    syncSessionListOrder(sections);
+  }
+
+  function syncSessionListOrder(sections: HTMLElement[]): void {
+    sections.forEach((section, index) => {
+      if (list.children[index] !== section) {
+        list.insertBefore(section, list.children[index] ?? null);
+      }
+    });
+    while (list.children.length > sections.length) {
+      list.lastElementChild?.remove();
     }
   }
 
@@ -195,12 +225,18 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   }
 
   function drawWorkspaceGroup(group: SessionWorkspaceGroup, searching: boolean): HTMLElement {
-    const expanded = searching || !collapsedWorkspaceKeys.has(group.key);
+    let view = workspaceViews.get(group.key);
+    if (!view) {
+      view = createWorkspaceGroupView(group.key);
+      workspaceViews.set(group.key, view);
+    }
+    updateWorkspaceGroup(view, group, searching);
+    return view.section;
+  }
+
+  function createWorkspaceGroupView(key: string): WorkspaceGroupView {
     const section = document.createElement("section");
     section.className = "session-list-workspace-group";
-    const attentionLevels = group.sessions.map((info) => attentionFor(info));
-    const attentionCount = attentionLevels.filter((level) => level !== "none").length;
-    const hasErrorAttention = attentionLevels.includes("error");
 
     const header = document.createElement("div");
     header.className = "session-list-workspace-header";
@@ -208,55 +244,99 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "session-list-workspace-toggle";
-    toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
-    const attentionSuffix = attentionCount > 0 ? `，${attentionCount} 个会话有提醒` : "";
-    toggle.setAttribute("aria-label", `${group.name}，${group.sessions.length} 个会话${attentionSuffix}`);
-    toggle.title = group.projectPath ? `${group.name}\n${group.projectPath}` : group.name;
-    toggle.addEventListener("click", () => toggleWorkspace(group.key));
 
     const folder = document.createElement("span");
     folder.className = "session-list-workspace-folder";
-    folder.append(createIcon("folder"));
+    folder.setAttribute("aria-hidden", "true");
+
+    const closedFolder = document.createElement("span");
+    closedFolder.className = "session-list-workspace-folder-icon session-list-workspace-folder-closed";
+    closedFolder.append(createIcon("folder"));
+
+    const openFolder = document.createElement("span");
+    openFolder.className = "session-list-workspace-folder-icon session-list-workspace-folder-open";
+    openFolder.append(createIcon("folder-open"));
+    folder.append(closedFolder, openFolder);
 
     const name = document.createElement("span");
     name.className = "session-list-workspace-name";
-    name.textContent = group.name;
+
+    const attention = document.createElement("span");
+    attention.hidden = true;
 
     const chevron = document.createElement("span");
     chevron.className = "session-list-workspace-chevron";
     chevron.append(createIcon("chevron-right"));
 
-    toggle.append(folder, name);
-    if (attentionCount > 0) {
-      const badge = document.createElement("span");
-      badge.className = `session-list-workspace-attention${hasErrorAttention ? " attention-error" : ""}`;
-      badge.textContent = String(attentionCount);
-      toggle.append(badge);
-    }
-    toggle.append(chevron);
+    toggle.append(folder, name, attention, chevron);
 
     const addButton = document.createElement("button");
     addButton.type = "button";
     addButton.className = "session-list-workspace-add";
     addButton.append(createIcon("plus"));
-    addButton.setAttribute("aria-label", `在 ${group.name} 中新建会话`);
-    addButton.title = `在 ${group.name} 中新建会话`;
-    addButton.addEventListener("click", () => callbacks.onCreateInWorkspace(group.projectPath));
 
-    header.append(toggle, addButton);
-    section.append(header);
-    if (expanded) section.append(drawWorkspaceSessions(group, searching));
-    return section;
-  }
+    const drawer = document.createElement("div");
+    drawer.className = "session-list-workspace-drawer";
 
-  function drawWorkspaceSessions(group: SessionWorkspaceGroup, searching: boolean): HTMLElement {
     const items = document.createElement("div");
     items.className = "session-list-workspace-items";
 
+    const itemsInner = document.createElement("div");
+    itemsInner.className = "session-list-workspace-items-inner";
+
+    items.append(itemsInner);
+    drawer.append(items);
+    header.append(toggle, addButton);
+    section.append(header, drawer);
+
+    const view: WorkspaceGroupView = {
+      section,
+      toggle,
+      name,
+      attention,
+      addButton,
+      drawer,
+      itemsInner,
+      projectPath: "",
+    };
+    toggle.addEventListener("click", () => toggleWorkspace(key));
+    addButton.addEventListener("click", () => callbacks.onCreateInWorkspace(view.projectPath));
+    return view;
+  }
+
+  function updateWorkspaceGroup(view: WorkspaceGroupView, group: SessionWorkspaceGroup, searching: boolean): void {
+    const expanded = searching || !collapsedWorkspaceKeys.has(group.key);
+    const attentionLevels = group.sessions.map((info) => attentionFor(info));
+    const attentionCount = attentionLevels.filter((level) => level !== "none").length;
+    const hasErrorAttention = attentionLevels.includes("error");
+    const attentionSuffix = attentionCount > 0 ? `，${attentionCount} 个会话有提醒` : "";
+
+    view.projectPath = group.projectPath;
+    view.toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+    view.toggle.setAttribute("aria-label", `${group.name}，${group.sessions.length} 个会话${attentionSuffix}`);
+    view.toggle.title = group.projectPath ? `${group.name}\n${group.projectPath}` : group.name;
+
+    view.name.textContent = group.name;
+
+    view.attention.hidden = attentionCount === 0;
+    view.attention.className = `session-list-workspace-attention${hasErrorAttention ? " attention-error" : ""}`;
+    view.attention.textContent = String(attentionCount);
+
+    view.addButton.setAttribute("aria-label", `在 ${group.name} 中新建会话`);
+    view.addButton.title = `在 ${group.name} 中新建会话`;
+
+    view.drawer.classList.toggle("session-list-workspace-drawer-expanded", expanded);
+    view.drawer.setAttribute("aria-hidden", expanded ? "false" : "true");
+    view.drawer.toggleAttribute("inert", !expanded);
+    updateWorkspaceSessions(view, group, searching);
+  }
+
+  function updateWorkspaceSessions(view: WorkspaceGroupView, group: SessionWorkspaceGroup, searching: boolean): void {
+    const renderedItems: HTMLElement[] = [];
     const visibleCount = visibleWorkspaceCounts.get(group.key) ?? initialWorkspaceSessionCount;
     const renderedSessions = searching ? group.sessions : group.sessions.slice(0, visibleCount);
     for (const info of renderedSessions) {
-      items.append(drawSessionItem(info));
+      renderedItems.push(drawSessionItem(info));
     }
 
     if (!searching && group.sessions.length > renderedSessions.length) {
@@ -268,9 +348,9 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
         visibleWorkspaceCounts.set(group.key, visibleCount + workspaceSessionPageSize);
         draw();
       });
-      items.append(loadMore);
+      renderedItems.push(loadMore);
     }
-    return items;
+    view.itemsInner.replaceChildren(...renderedItems);
   }
 
   function drawSessionItem(info: Session): HTMLButtonElement {
