@@ -8,5 +8,6 @@
 lib/
 ├── README.md  # 当前目录说明
 ├── dom.ts  # DOM 查询辅助函数
+├── focus-trap.ts  # 对话框焦点锁定工具
 └── errors.ts  # 错误文本转换函数
 ```
