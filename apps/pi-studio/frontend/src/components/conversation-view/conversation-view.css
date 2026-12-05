@@ -75,10 +75,40 @@
   color: var(--success);
 }
 
+.conversation-view-state.starting {
+  border-color: color-mix(in srgb, var(--warning) 28%, transparent);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  color: var(--warning);
+}
+
+.conversation-view-state.stopping {
+  border-color: color-mix(in srgb, var(--warning) 28%, transparent);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  color: var(--warning);
+}
+
 .conversation-view-state.error {
   border-color: color-mix(in srgb, var(--danger) 28%, transparent);
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+.conversation-view-recovery {
+  width: min(880px, calc(100% - 56px));
+  margin: 0 auto 6px;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
+  border-radius: 9px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.conversation-view-recovery-detail {
+  margin-top: 2px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .conversation-view-scroll {
@@ -658,6 +688,10 @@
 
 @media (max-width: 760px) {
   .conversation-view-header {
+    width: calc(100% - 32px);
+  }
+
+  .conversation-view-recovery {
     width: calc(100% - 32px);
   }
 

@@ -240,8 +240,14 @@ function applyErrorEvent(projection: ConversationProjection, event: SessionEvent
 }
 
 function applySystemEvent(projection: ConversationProjection, event: SessionEvent): void {
-  if (event.name !== "host_exit" && event.name !== "closed") return;
-  settleProjection(projection, "stopped", event.time);
+  if (event.name === "host_exit" || event.name === "closed") {
+    settleProjection(projection, "stopped", event.time);
+    return;
+  }
+  if (event.name !== "model_changed") return;
+  const model = stringField(asObject(event.data), "model");
+  if (!model) return;
+  addNotice(projection, event, "info", `模型已切换为 ${model}`);
 }
 
 function markRunError(projection: ConversationProjection, event: SessionEvent, text: string): void {
