@@ -130,6 +130,10 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	if (providerID == "") != (modelID == "") {
 		return SessionInfo{}, errors.New("模型服务和模型必须同时选择")
 	}
+	presetName := normalizeSessionName(input.PresetName)
+	if len([]rune(presetName)) > maxPresetNameRunes {
+		return SessionInfo{}, fmt.Errorf("预设名称不能超过 %d 个字符", maxPresetNameRunes)
+	}
 	tools, err := normalizeSessionTools(input.Tools)
 	if err != nil {
 		return SessionInfo{}, err
@@ -164,6 +168,7 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 			ModelProviderID: providerID,
 			ModelID:         modelID,
 			ThinkingLevel:   thinkingLevel,
+			PresetName:      presetName,
 			Tools:           tools,
 			CreatedAt:       now,
 			UpdatedAt:       now,
@@ -185,7 +190,11 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	info := cloneSessionInfo(state.info)
 	s.mu.Unlock()
 	s.emitInfo(info)
-	s.recordEvent(id, "system", "create_start", map[string]any{"projectPath": projectPath, "tools": cloneStrings(tools)})
+	createData := map[string]any{"projectPath": projectPath, "tools": cloneStrings(tools)}
+	if presetName != "" {
+		createData["presetName"] = presetName
+	}
+	s.recordEvent(id, "system", "create_start", createData)
 	return info, nil
 }
 

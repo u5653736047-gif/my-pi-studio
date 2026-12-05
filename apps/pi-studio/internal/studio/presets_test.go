@@ -230,10 +230,14 @@ func TestSessionToolsSnapshotAndNonLsFaux(t *testing.T) {
 
 	info, err := service.CreateSession(CreateSessionInput{
 		ProjectPath: projectPath,
+		PresetName:  "  代码\n助手  ",
 		Tools:       []string{"read", "edit"},
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if info.PresetName != "代码 助手" {
+		t.Fatalf("created session presetName: %q", info.PresetName)
 	}
 	if !reflect.DeepEqual(info.Tools, []string{"read", "edit"}) {
 		t.Fatalf("created session tools: %v", info.Tools)
@@ -254,6 +258,9 @@ func TestSessionToolsSnapshotAndNonLsFaux(t *testing.T) {
 			restored = item
 			break
 		}
+	}
+	if restored.PresetName != "代码 助手" {
+		t.Fatalf("restored session presetName: %q", restored.PresetName)
 	}
 	if !reflect.DeepEqual(restored.Tools, []string{"read", "edit"}) {
 		t.Fatalf("restored session tools: %v", restored.Tools)

@@ -15,6 +15,7 @@ type CreateSessionInput struct {
 	ProviderID     string   `json:"providerId,omitempty"`
 	ModelID        string   `json:"modelId,omitempty"`
 	ThinkingLevel  string   `json:"thinkingLevel,omitempty"`
+	PresetName     string   `json:"presetName,omitempty"`
 	Tools          []string `json:"tools,omitempty"`
 }
 
@@ -28,6 +29,7 @@ type SessionInfo struct {
 	ModelProviderID string   `json:"modelProviderId,omitempty"`
 	ModelID         string   `json:"modelId,omitempty"`
 	ThinkingLevel   string   `json:"thinkingLevel,omitempty"`
+	PresetName      string   `json:"presetName,omitempty"`
 	Tools           []string `json:"tools,omitempty"`
 	Runtime         string   `json:"runtime"`
 	CreatedAt       string   `json:"createdAt"`
