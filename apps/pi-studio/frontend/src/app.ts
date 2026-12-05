@@ -1,4 +1,5 @@
 import { onAuthLoginResult, onAuthPrompt, onSessionChanged, onSessionEvent, studioApi } from "./api/studio";
+import { createConfirmDialog } from "./components/confirm-dialog/confirm-dialog";
 import { createConversationView } from "./components/conversation-view/conversation-view";
 import {
   createNavigationRail,
@@ -8,13 +9,16 @@ import { createModelSelector } from "./components/model-selector/model-selector"
 import { createPromptComposer } from "./components/prompt-composer/prompt-composer";
 import { createSessionList } from "./components/session-list/session-list";
 import { createSettingsDialog } from "./components/settings-dialog/settings-dialog";
+import { createSetupBanner } from "./components/setup-banner/setup-banner";
 import { errorText } from "./lib/errors";
 import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
+import { AttentionStore } from "./state/attention";
 import { ConversationStore } from "./state/conversation";
 import { isActive, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
 
 const modelSelectionStorageKey = "pi-studio.model-selection";
+const testModelAcceptedStorageKey = "pi-studio.test-model-accepted";
 
 type WorkspaceMode = "no-session" | "draft" | "conversation";
 
@@ -22,6 +26,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   root.replaceChildren();
 
   const store = new SessionStore();
+  const attentionStore = new AttentionStore();
   let modelProviders: ModelProvider[] = [];
   let modelProvidersLoading = false;
   let modelProvidersError = "";
@@ -68,6 +73,16 @@ export async function startApp(root: HTMLElement): Promise<void> {
       void hydrateConversation(sessionId);
     },
   });
+  const confirmDialog = createConfirmDialog();
+  const setupBanner = createSetupBanner({
+    onConfigure() {
+      openSettings();
+    },
+    onUseTestModel() {
+      writeTestModelAccepted(true);
+      scheduleRender();
+    },
+  });
   let navigationRail!: NavigationRailView;
   const sessionList = createSessionList({
     onCreate: createDefaultSession,
@@ -93,9 +108,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
   shell.className = "app-shell";
   const workspace = document.createElement("main");
   workspace.className = "workspace";
-  workspace.append(conversationView.element, composer.element);
+  workspace.append(conversationView.element, setupBanner.element, composer.element);
   shell.append(navigationRail.element, sessionList.element, workspace);
-  root.append(shell, settingsDialog.element);
+  root.append(shell, settingsDialog.element, confirmDialog.element);
 
   document.addEventListener("keydown", handleShortcut);
 
@@ -119,7 +134,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
     const selected = store.selected;
     const mode: WorkspaceMode = draft ? "draft" : selected ? "conversation" : "no-session";
     workspace.dataset.mode = mode;
-    sessionList.render(store.list(), store.selectedId);
+    sessionList.render(store.list(), store.selectedId, (session) =>
+      attentionStore.attentionFor(session, session.id === store.selectedId),
+    );
+    setupBanner.element.hidden = !shouldShowSetupBanner(mode);
     conversationView.render({
       session: selected,
       entries: selected ? conversationStore.entries(selected.id) : [],
@@ -148,7 +166,17 @@ export async function startApp(root: HTMLElement): Promise<void> {
     composer.clearError();
     if (sessionId) draft = null;
     store.select(sessionId);
-    if (sessionId) void hydrateConversation(sessionId);
+    if (sessionId) {
+      attentionStore.markViewed(sessionId);
+      void hydrateConversation(sessionId);
+    }
+  }
+
+  function shouldShowSetupBanner(mode: WorkspaceMode): boolean {
+    if (mode === "conversation") return false;
+    if (readTestModelAccepted()) return false;
+    if (!modelProvidersRequested || modelProvidersLoading || modelProvidersError) return false;
+    return modelProviders.length === 0;
   }
 
   async function hydrateConversation(sessionId: string): Promise<void> {
@@ -175,10 +203,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
       }
       return;
     }
+    if (settingsDialog.isOpen || confirmDialog.isOpen) return;
     const key = event.key.toLowerCase();
     if (key === "n") {
       event.preventDefault();
-      if (!settingsDialog.isOpen) createDefaultSession();
+      createDefaultSession();
     }
     if (key === "k") {
       event.preventDefault();
@@ -188,7 +217,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       event.preventDefault();
       sessionList.toggleCollapsed();
     }
-    if (key === "l" && (!store.selected || store.selected.state === "running")) {
+    if (key === "l" && (!store.selected || store.selected.state === "running" || store.selected.state === "error")) {
       event.preventDefault();
       composer.focusInput();
     }
@@ -222,7 +251,13 @@ export async function startApp(root: HTMLElement): Promise<void> {
       const duplicates = await studioApi.projectSessions(projectPath);
       let allowDuplicate = false;
       if (duplicates.length > 0) {
-        allowDuplicate = window.confirm(`这个项目已经有 ${duplicates.length} 个正在运行的会话。继续创建吗？`);
+        const names = duplicates.slice(0, 3).map((item) => item.name || "未命名会话").join("、");
+        const counted = duplicates.length > 3 ? `${names} 等 ${duplicates.length} 个会话` : names;
+        allowDuplicate = await confirmDialog.confirm({
+          title: "这个项目已有正在运行的会话",
+          body: `${counted}正在这个项目中运行。继续创建会产生一个并行会话。`,
+          confirmText: "继续创建",
+        });
         if (!allowDuplicate) return;
       }
       draft = { projectPath, allowDuplicate };
@@ -411,7 +446,13 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   async function removeAuthCredential(providerId: string): Promise<void> {
     const provider = providerCache.find((item) => item.id === providerId);
-    if (!window.confirm(`移除 ${provider?.name ?? providerId} 的 API key 吗？`)) return;
+    const confirmed = await confirmDialog.confirm({
+      title: `移除 ${provider?.name ?? providerId} 的 API key`,
+      body: "移除后，使用这个模型服务的会话将无法继续运行，直到重新配置。",
+      confirmText: "移除",
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await studioApi.removeAuthCredential(providerId);
       await refreshAuthProviders();
@@ -422,9 +463,16 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }
 
   try {
-    store.subscribe(scheduleRender);
+    store.subscribe(() => {
+      attentionStore.reconcile(store.list());
+      scheduleRender();
+    });
+    attentionStore.subscribe(scheduleRender);
     conversationStore.subscribe(scheduleRender);
-    onSessionChanged((info) => store.upsert(info));
+    onSessionChanged((info) => {
+      store.upsert(info);
+      if (info.id === store.selectedId) attentionStore.markViewed(info.id);
+    });
     onSessionEvent((event) => conversationStore.ingest(event));
     onAuthPrompt((prompt) => {
       if (!activeLogin || prompt.loginId !== activeLogin.loginId) return;
@@ -446,6 +494,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     store.replaceAll(existingSessions);
     selectSession(store.list()[0]?.id ?? null);
     render();
+    void ensureModelProviders();
   } catch (cause) {
     composer.showError(errorText(cause));
     render();
@@ -474,6 +523,24 @@ function writeStoredModelSelection(selection: ModelSelection | null): void {
       window.localStorage.setItem(modelSelectionStorageKey, JSON.stringify(selection));
     } else {
       window.localStorage.removeItem(modelSelectionStorageKey);
+    }
+  } catch {}
+}
+
+function readTestModelAccepted(): boolean {
+  try {
+    return window.localStorage.getItem(testModelAcceptedStorageKey) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeTestModelAccepted(accepted: boolean): void {
+  try {
+    if (accepted) {
+      window.localStorage.setItem(testModelAcceptedStorageKey, "1");
+    } else {
+      window.localStorage.removeItem(testModelAcceptedStorageKey);
     }
   } catch {}
 }
