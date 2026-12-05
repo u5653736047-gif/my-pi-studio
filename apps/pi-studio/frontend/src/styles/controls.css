@@ -58,7 +58,11 @@
 
 
 .button-icon {
-  font-size: 17px;
-  font-weight: 500;
-  line-height: 1;
+  display: inline-flex;
+}
+
+.button-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
 }

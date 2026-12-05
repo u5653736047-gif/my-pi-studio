@@ -2,6 +2,7 @@ import "./session-list.css";
 
 import type { Session } from "../../models/session";
 import { requiredElement } from "../../lib/dom";
+import { createIcon } from "../icon/icon";
 import {
   formatRelativeTime,
   groupSessionsByWorkspace,
@@ -41,19 +42,19 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
         <strong class="session-list-title">会话</strong>
         <span id="session-count" class="section-count">0</span>
         <button id="toggle-sidebar" class="session-list-toggle" type="button" aria-label="折叠会话面板">
-          <span class="session-list-toggle-icon" aria-hidden="true">❮</span>
+          <span class="session-list-toggle-icon" aria-hidden="true"></span>
         </button>
       </div>
 
       <button id="toggle-create" class="button new-session-button" type="button">
-        <span class="button-icon">+</span>
+        <span class="button-icon" aria-hidden="true"></span>
         <span>新建会话</span>
         <kbd>Ctrl N</kbd>
       </button>
 
       <div class="sidebar-section">
         <label class="search-box">
-          <span class="search-icon">⌕</span>
+          <span class="search-icon" aria-hidden="true"></span>
           <input id="session-search" type="search" placeholder="搜索会话" aria-label="搜索会话" autocomplete="off" />
         </label>
       </div>
@@ -67,6 +68,10 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   const list = requiredElement<HTMLDivElement>(element, "#session-list");
   const count = requiredElement<HTMLSpanElement>(element, "#session-count");
   const search = requiredElement<HTMLInputElement>(element, "#session-search");
+
+  requiredElement(element, ".session-list-toggle-icon").append(createIcon("panel-left-close"));
+  requiredElement(element, ".button-icon").append(createIcon("plus"));
+  requiredElement(element, ".search-icon").append(createIcon("search"));
 
   let currentSessions: Session[] = [];
   let currentSelectedSessionId: string | null = null;
@@ -192,12 +197,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
 
     const folder = document.createElement("span");
     folder.className = "session-list-workspace-folder";
-    folder.innerHTML = `
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M4.5 7a1.5 1.5 0 0 1 1.5-1.5h3.7l1.6 2h7.2a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 16.5V7Z" />
-        <path d="M4.5 10.5H20" />
-      </svg>
-    `;
+    folder.append(createIcon("folder"));
 
     const name = document.createElement("span");
     name.className = "session-list-workspace-name";
@@ -205,18 +205,14 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
 
     const chevron = document.createElement("span");
     chevron.className = "session-list-workspace-chevron";
-    chevron.innerHTML = `
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="m9 6 6 6-6 6" />
-      </svg>
-    `;
+    chevron.append(createIcon("chevron-right"));
 
     toggle.append(folder, name, chevron);
 
     const addButton = document.createElement("button");
     addButton.type = "button";
     addButton.className = "session-list-workspace-add";
-    addButton.textContent = "+";
+    addButton.append(createIcon("plus"));
     addButton.setAttribute("aria-label", `在 ${group.name} 中新建会话`);
     addButton.title = `在 ${group.name} 中新建会话`;
     addButton.addEventListener("click", () => callbacks.onCreateInWorkspace(group.projectPath));
