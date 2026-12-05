@@ -5,6 +5,7 @@ export interface CreateSessionInput {
   providerId?: string;
   modelId?: string;
   thinkingLevel?: string;
+  tools?: string[];
 }
 
 export interface Session {
@@ -17,6 +18,7 @@ export interface Session {
   modelProviderId?: string;
   modelId?: string;
   thinkingLevel?: string;
+  tools?: string[];
   runtime: string;
   createdAt: string;
   updatedAt: string;

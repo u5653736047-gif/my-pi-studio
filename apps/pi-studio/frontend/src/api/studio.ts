@@ -1,6 +1,8 @@
 import {
   Studio,
   events,
+  type AgentPreset as GeneratedAgentPreset,
+  type AgentPresetInput as GeneratedAgentPresetInput,
   type CreateSessionInput as GeneratedCreateSessionInput,
   type ModelProviderInfo as GeneratedModelProviderInfo,
   type ModelSelection as GeneratedModelSelection,
@@ -9,6 +11,7 @@ import {
 } from "../generated/mygo";
 import type { AuthLoginResult, AuthPrompt, AuthProvider } from "../models/auth";
 import type { ModelProvider, ModelSelection } from "../models/model";
+import type { AgentPreset, AgentPresetInput } from "../models/preset";
 import type { CreateSessionInput, Session, SessionEvent } from "../models/session";
 
 export const studioApi = {
@@ -18,8 +21,18 @@ export const studioApi = {
   async cancelAuthLogin(loginID: string): Promise<void> {
     await Studio.cancelAuthLogin(loginID);
   },
+  async createAgentPreset(input: AgentPresetInput): Promise<AgentPreset> {
+    return toAgentPreset(await Studio.createAgentPreset(toGeneratedAgentPresetInput(input)));
+  },
   async createSession(input: CreateSessionInput): Promise<Session> {
     return toSession(await Studio.createSession(toGeneratedCreateSessionInput(input)));
+  },
+  async deleteAgentPreset(id: string): Promise<void> {
+    await Studio.deleteAgentPreset(id);
+  },
+  async listAgentPresets(): Promise<AgentPreset[]> {
+    const presets = await Studio.listAgentPresets();
+    return presets.map(toAgentPreset);
   },
   async listAuthProviders(): Promise<AuthProvider[]> {
     const providers = await Studio.listAuthProviders();
@@ -59,6 +72,9 @@ export const studioApi = {
   },
   async stopSession(sessionID: string): Promise<void> {
     await Studio.stopSession(sessionID);
+  },
+  async updateAgentPreset(id: string, input: AgentPresetInput): Promise<AgentPreset> {
+    return toAgentPreset(await Studio.updateAgentPreset(id, toGeneratedAgentPresetInput(input)));
   },
 } as const;
 
@@ -147,6 +163,23 @@ function toGeneratedModelSelection(selection: ModelSelection): GeneratedModelSel
   };
 }
 
+function toGeneratedAgentPresetInput(input: AgentPresetInput): GeneratedAgentPresetInput {
+  return {
+    name: input.name,
+    tools: [...input.tools],
+  };
+}
+
+function toAgentPreset(preset: GeneratedAgentPreset): AgentPreset {
+  return {
+    id: preset.id ?? "",
+    name: preset.name ?? "",
+    tools: preset.tools ? [...preset.tools] : [],
+    createdAt: preset.createdAt ?? "",
+    updatedAt: preset.updatedAt ?? "",
+  };
+}
+
 function toGeneratedCreateSessionInput(input: CreateSessionInput): GeneratedCreateSessionInput {
   return {
     name: input.name ?? "",
@@ -155,6 +188,7 @@ function toGeneratedCreateSessionInput(input: CreateSessionInput): GeneratedCrea
     providerId: input.providerId,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
+    tools: input.tools ? [...input.tools] : undefined,
   };
 }
 
@@ -169,6 +203,7 @@ function toSession(info: GeneratedSessionInfo): Session {
     modelProviderId: info.modelProviderId || undefined,
     modelId: info.modelId || undefined,
     thinkingLevel: info.thinkingLevel || undefined,
+    tools: info.tools ? [...info.tools] : undefined,
     runtime: info.runtime ?? "",
     createdAt: info.createdAt ?? "",
     updatedAt: info.updatedAt ?? "",
