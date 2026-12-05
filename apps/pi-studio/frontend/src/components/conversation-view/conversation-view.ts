@@ -1,6 +1,7 @@
 import "./conversation-view.css";
 
 import { requiredElement } from "../../lib/dom";
+import { createIcon } from "../icon/icon";
 import type { Session } from "../../models/session";
 import type {
   ConversationBlock,
@@ -630,7 +631,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
     const icon = document.createElement("span");
     icon.className = "conversation-view-trace-icon";
-    icon.textContent = input.tool ? "⌁" : "✦";
+    icon.append(createIcon(input.tool ? "wrench" : "sparkles"));
     icon.setAttribute("aria-hidden", "true");
 
     const label = document.createElement("span");
@@ -643,7 +644,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
     const chevron = document.createElement("span");
     chevron.className = `conversation-view-trace-chevron${input.expanded ? " expanded" : ""}`;
-    chevron.textContent = "›";
+    chevron.append(createIcon("chevron-right"));
     chevron.setAttribute("aria-hidden", "true");
 
     button.append(icon, label, meta, chevron);

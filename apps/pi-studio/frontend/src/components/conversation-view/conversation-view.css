@@ -262,13 +262,16 @@
   justify-content: center;
   width: 20px;
   color: var(--accent);
-  font-size: 12px;
+}
+
+.conversation-view-trace-icon svg {
+  display: block;
+  width: 13px;
+  height: 13px;
 }
 
 .conversation-view-trace-toggle.tool .conversation-view-trace-icon {
   color: var(--running);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 14px;
 }
 
 .conversation-view-thinking.streaming .conversation-view-trace-icon,
@@ -301,12 +304,17 @@
 }
 
 .conversation-view-trace-chevron {
+  display: inline-flex;
   flex: 0 0 auto;
   color: var(--muted);
-  font-size: 16px;
-  line-height: 1;
   transform: rotate(0deg);
   transition: transform 140ms ease;
+}
+
+.conversation-view-trace-chevron svg {
+  display: block;
+  width: 12px;
+  height: 12px;
 }
 
 .conversation-view-trace-chevron.expanded {
