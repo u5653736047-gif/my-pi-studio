@@ -1,4 +1,5 @@
 import { onAuthLoginResult, onAuthPrompt, onSessionChanged, onSessionEvent, studioApi } from "./api/studio";
+import { createAgentPresetSettings } from "./components/agent-preset-settings/agent-preset-settings";
 import { createConfirmDialog } from "./components/confirm-dialog/confirm-dialog";
 import { createConversationView } from "./components/conversation-view/conversation-view";
 import {
@@ -6,6 +7,7 @@ import {
   type NavigationRailView,
 } from "./components/navigation-rail/navigation-rail";
 import { createModelSelector } from "./components/model-selector/model-selector";
+import { createPresetSelector } from "./components/preset-selector/preset-selector";
 import { createPromptComposer } from "./components/prompt-composer/prompt-composer";
 import { createSessionList } from "./components/session-list/session-list";
 import { createSettingsDialog, type SettingsTab } from "./components/settings-dialog/settings-dialog";
@@ -13,8 +15,10 @@ import { createSetupBanner } from "./components/setup-banner/setup-banner";
 import { errorText } from "./lib/errors";
 import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
+import type { AgentPreset, AgentPresetInput } from "./models/preset";
 import { AttentionStore } from "./state/attention";
 import { ConversationStore } from "./state/conversation";
+import { agentPresetStorageKey, resolveSelectedPresetId } from "./state/presets";
 import { isActive, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
 import { resolveThemeMode, themeStorageKey, type ThemeMode } from "./state/theme";
 
@@ -36,10 +40,21 @@ export async function startApp(root: HTMLElement): Promise<void> {
   let modelProvidersRequested = false;
   let modelProvidersRequest: Promise<void> | null = null;
   let defaultModelSelection = readStoredModelSelection();
+  let agentPresets: AgentPreset[] = [];
+  let agentPresetsLoading = false;
+  let agentPresetsError = "";
+  let agentPresetsRequested = false;
+  let agentPresetsRequest: Promise<void> | null = null;
+  let selectedPresetId = readStoredPresetId();
   const conversationStore = new ConversationStore();
   const hydratedConversations = new Set<string>();
   const hydratingConversations = new Set<string>();
   const conversationErrors = new Map<string, string>();
+  const agentPresetSettings = createAgentPresetSettings({
+    onCreate: createAgentPreset,
+    onUpdate: updateAgentPreset,
+    onDelete: deleteAgentPreset,
+  });
   const settingsDialog = createSettingsDialog({
     onThemeChange(theme) {
       currentTheme = theme;
@@ -58,8 +73,31 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onRemove(providerId) {
       void removeAuthCredential(providerId);
     },
+    onTabChange(tab) {
+      if (tab === "presets") {
+        void ensureAgentPresets(true);
+      } else {
+        agentPresetSettings.resetView();
+      }
+    },
+    onClose() {
+      agentPresetSettings.resetView();
+    },
+  }, {
+    agentPresetSettings: agentPresetSettings.element,
   });
   settingsDialog.setTheme(currentTheme);
+  const presetSelector = createPresetSelector({
+    onOpen() {
+      void ensureAgentPresets();
+    },
+    onSelect(presetId) {
+      selectAgentPreset(presetId);
+    },
+    onOpenSettings() {
+      openSettings("presets");
+    },
+  });
   const modelSelector = createModelSelector({
     onOpen() {
       void ensureModelProviders();
@@ -75,6 +113,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onSend: sendPrompt,
     onStop: stopSession,
   }, {
+    presetSelector: presetSelector.element,
     modelSelector: modelSelector.element,
   });
   const conversationView = createConversationView({
@@ -161,6 +200,19 @@ export async function startApp(root: HTMLElement): Promise<void> {
       canStop: selected?.state === "busy",
       draftKey: draft ? `draft:${sessionWorkspaceKey(draft.projectPath)}` : selected ? `session:${selected.id}` : "welcome",
       error: "",
+    });
+    presetSelector.render({
+      presets: agentPresets,
+      selectedPresetId: currentAgentPreset()?.id ?? null,
+      loading: agentPresetsLoading,
+      error: agentPresetsError,
+      visible: mode !== "conversation",
+      enabled: !creatingSession,
+    });
+    agentPresetSettings.render({
+      presets: agentPresets,
+      loading: agentPresetsLoading,
+      error: agentPresetsError,
     });
     modelSelector.render({
       providers: modelProviders,
@@ -281,12 +333,17 @@ export async function startApp(root: HTMLElement): Promise<void> {
         draft = { projectPath };
       }
       const pending = draft;
+      if (!agentPresetsRequested || agentPresetsRequest) {
+        await ensureAgentPresets();
+      }
+      const selectedPreset = currentAgentPreset();
       const info = await studioApi.createSession({
         projectPath: pending.projectPath,
         allowDuplicate: true,
         providerId: defaultModelSelection?.providerId,
         modelId: defaultModelSelection?.modelId,
         thinkingLevel: defaultModelSelection?.thinkingLevel,
+        tools: selectedPreset ? [...selectedPreset.tools] : undefined,
       });
       draft = null;
       store.upsert(info);
@@ -388,11 +445,83 @@ export async function startApp(root: HTMLElement): Promise<void> {
     writeStoredModelSelection(defaultModelSelection);
   }
 
+  function currentAgentPreset(): AgentPreset | null {
+    const validId = resolveSelectedPresetId(selectedPresetId, agentPresets);
+    if (!validId) return null;
+    return agentPresets.find((preset) => preset.id === validId) ?? null;
+  }
+
+  function selectAgentPreset(presetId: string | null): void {
+    selectedPresetId = resolveSelectedPresetId(presetId, agentPresets);
+    writeStoredPresetId(selectedPresetId);
+    render();
+  }
+
+  async function ensureAgentPresets(force = false): Promise<void> {
+    if (agentPresetsRequest) {
+      if (!force) return agentPresetsRequest;
+      await agentPresetsRequest;
+      return ensureAgentPresets(true);
+    }
+    if (agentPresetsRequested && !force) return;
+
+    agentPresetsRequested = true;
+    agentPresetsLoading = true;
+    agentPresetsError = "";
+    scheduleRender();
+    agentPresetsRequest = (async () => {
+      try {
+        agentPresets = await studioApi.listAgentPresets();
+        const nextSelectedId = resolveSelectedPresetId(selectedPresetId, agentPresets);
+        if (nextSelectedId !== selectedPresetId) {
+          selectedPresetId = nextSelectedId;
+          writeStoredPresetId(selectedPresetId);
+        }
+      } catch (cause) {
+        agentPresetsError = errorText(cause);
+        agentPresetsRequested = false;
+      } finally {
+        agentPresetsLoading = false;
+        agentPresetsRequest = null;
+        scheduleRender();
+      }
+    })();
+    return agentPresetsRequest;
+  }
+
+  async function createAgentPreset(input: AgentPresetInput): Promise<void> {
+    await studioApi.createAgentPreset(input);
+    await ensureAgentPresets(true);
+  }
+
+  async function updateAgentPreset(id: string, input: AgentPresetInput): Promise<void> {
+    await studioApi.updateAgentPreset(id, input);
+    await ensureAgentPresets(true);
+  }
+
+  async function deleteAgentPreset(preset: AgentPreset): Promise<void> {
+    const confirmed = await confirmDialog.confirm({
+      title: `删除预设 ${preset.name}`,
+      body: "删除后不会影响已创建的会话，但新建会话时将无法再选择这个预设。",
+      confirmText: "删除",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await studioApi.deleteAgentPreset(preset.id);
+      await ensureAgentPresets(true);
+    } catch (cause) {
+      agentPresetsError = errorText(cause);
+      scheduleRender();
+    }
+  }
+
   function openSettings(tab: SettingsTab = "appearance"): void {
     settingsDialog.setTheme(currentTheme);
     settingsDialog.open(tab);
     settingsDialog.showLoading();
     void refreshAuthProviders();
+    void ensureAgentPresets(true);
   }
 
   async function refreshAuthProviders(): Promise<void> {
@@ -489,11 +618,31 @@ export async function startApp(root: HTMLElement): Promise<void> {
     selectSession(store.list()[0]?.id ?? null);
     render();
     void ensureModelProviders();
+    void ensureAgentPresets();
   } catch (cause) {
     composer.showError(errorText(cause));
     render();
     throw cause;
   }
+}
+
+function readStoredPresetId(): string | null {
+  try {
+    const raw = window.localStorage.getItem(agentPresetStorageKey)?.trim();
+    return raw ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredPresetId(presetId: string | null): void {
+  try {
+    if (presetId) {
+      window.localStorage.setItem(agentPresetStorageKey, presetId);
+    } else {
+      window.localStorage.removeItem(agentPresetStorageKey);
+    }
+  } catch {}
 }
 
 function readStoredModelSelection(): ModelSelection | null {

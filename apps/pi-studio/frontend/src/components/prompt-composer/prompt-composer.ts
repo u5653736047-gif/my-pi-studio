@@ -28,6 +28,7 @@ export type PromptComposerView = {
 };
 
 export type PromptComposerOptions = {
+  presetSelector?: HTMLElement;
   modelSelector?: HTMLElement;
 };
 
@@ -58,6 +59,7 @@ export function createPromptComposer(
   const error = requiredElement<HTMLDivElement>(element, "#composer-error");
   const sendButton = requiredElement<HTMLButtonElement>(element, "#send-button");
   const stopButton = requiredElement<HTMLButtonElement>(element, "#stop-button");
+  if (options.presetSelector) sendButton.before(options.presetSelector);
   if (options.modelSelector) sendButton.before(options.modelSelector);
 
   let externalError = "";

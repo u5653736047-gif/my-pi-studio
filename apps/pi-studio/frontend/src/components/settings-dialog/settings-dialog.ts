@@ -7,7 +7,7 @@ import type { AuthPrompt, AuthProvider } from "../../models/auth";
 import { themeOptions, type ThemeMode } from "../../state/theme";
 import { createIcon, type IconName } from "../icon/icon";
 
-export type SettingsTab = "appearance" | "models";
+export type SettingsTab = "appearance" | "models" | "presets";
 
 export type SettingsDialogCallbacks = {
   onThemeChange(theme: ThemeMode): void;
@@ -15,6 +15,12 @@ export type SettingsDialogCallbacks = {
   onPromptSubmit(promptId: string, value: string): void;
   onCancelLogin(): void;
   onRemove(providerId: string): void;
+  onTabChange?(tab: SettingsTab): void;
+  onClose?(): void;
+};
+
+export type SettingsDialogOptions = {
+  agentPresetSettings?: HTMLElement;
 };
 
 export type SettingsDialogView = {
@@ -57,6 +63,13 @@ const settingsTabs: readonly SettingsTabMeta[] = [
     title: "模型配置",
     description: "管理模型服务的 API key。",
   },
+  {
+    id: "presets",
+    label: "Agent 预设",
+    icon: "wrench",
+    title: "Agent 预设",
+    description: "管理新建会话可用的工具组合。",
+  },
 ];
 
 const themeIcons: Record<ThemeMode, IconName> = {
@@ -64,7 +77,10 @@ const themeIcons: Record<ThemeMode, IconName> = {
   dark: "moon",
 };
 
-export function createSettingsDialog(callbacks: SettingsDialogCallbacks): SettingsDialogView {
+export function createSettingsDialog(
+  callbacks: SettingsDialogCallbacks,
+  options: SettingsDialogOptions = {},
+): SettingsDialogView {
   const element = document.createElement("div");
   element.id = "settings-modal";
   element.className = "modal hidden";
@@ -131,6 +147,8 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
               </div>
             </div>
           </div>
+
+          <div class="settings-dialog-panel settings-dialog-presets hidden" role="tabpanel" data-settings-presets-view></div>
         </div>
       </div>
     </section>
@@ -146,6 +164,8 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
   requiredElement(element, ".search-icon").append(createIcon("search"));
   const appearanceView = requiredElement<HTMLDivElement>(element, "[data-settings-appearance-view]");
   const modelsView = requiredElement<HTMLDivElement>(element, "[data-settings-models-view]");
+  const presetsView = requiredElement<HTMLDivElement>(element, "[data-settings-presets-view]");
+  if (options.agentPresetSettings) presetsView.append(options.agentPresetSettings);
   const themeGroup = requiredElement<HTMLDivElement>(element, "[data-settings-theme-group]");
   const listView = requiredElement<HTMLDivElement>(element, "[data-settings-list-view]");
   const loginView = requiredElement<HTMLDivElement>(element, "[data-settings-login-view]");
@@ -289,6 +309,7 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
     }
     activeTab = tab;
     renderTabs();
+    callbacks.onTabChange?.(tab);
   }
 
   function renderTabs(): void {
@@ -305,6 +326,7 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
     }
     appearanceView.classList.toggle("hidden", activeTab !== "appearance");
     modelsView.classList.toggle("hidden", activeTab !== "models");
+    presetsView.classList.toggle("hidden", activeTab !== "presets");
   }
 
   function cancelOrBack(): void {
@@ -437,6 +459,7 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
     releaseFocusTrap?.();
     releaseFocusTrap = null;
     render();
+    callbacks.onClose?.();
   }
 
   function exitLogin(): void {
@@ -460,8 +483,10 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
         if (!open) return;
         if (activeTab === "models") {
           filterInput.focus();
-        } else {
+        } else if (activeTab === "appearance") {
           themeButtons.get(currentTheme)?.focus();
+        } else {
+          presetsView.querySelector<HTMLElement>("button, input")?.focus();
         }
       });
     },

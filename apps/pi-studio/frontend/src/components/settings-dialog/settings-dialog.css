@@ -529,6 +529,7 @@
 
   .settings-dialog-nav {
     flex-direction: row;
+    flex-wrap: wrap;
   }
 
   .settings-dialog-nav-item {
