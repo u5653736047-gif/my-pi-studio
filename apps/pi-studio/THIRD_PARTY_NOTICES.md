@@ -6,7 +6,7 @@ Pi Studio uses the following third-party icon assets.
 
 The interface icons in `frontend/src/components/icon` are part of
 Kubai Icons (<https://icons.kubai.design/>), distributed through the
-`kubai-icons-static` package.
+`kubai-icons` package.
 
 ```
 MIT License
