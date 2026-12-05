@@ -72,6 +72,10 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
         <span class="conversation-view-state"></span>
       </div>
     </header>
+    <div class="conversation-view-recovery" role="alert" hidden>
+      <div class="conversation-view-recovery-text">会话运行出错。发送下一条消息会自动恢复。</div>
+      <div class="conversation-view-recovery-detail" hidden></div>
+    </div>
     <div class="conversation-view-scroll">
       <div class="conversation-view-empty"></div>
       <div class="conversation-view-items"></div>
@@ -84,6 +88,8 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   const badges = requiredElement<HTMLElement>(element, ".conversation-view-badges");
   const model = requiredElement<HTMLElement>(element, ".conversation-view-model");
   const stateBadge = requiredElement<HTMLElement>(element, ".conversation-view-state");
+  const recovery = requiredElement<HTMLDivElement>(element, ".conversation-view-recovery");
+  const recoveryDetail = requiredElement<HTMLDivElement>(element, ".conversation-view-recovery-detail");
   const scroller = requiredElement<HTMLDivElement>(element, ".conversation-view-scroll");
   const empty = requiredElement<HTMLDivElement>(element, ".conversation-view-empty");
   const items = requiredElement<HTMLDivElement>(element, ".conversation-view-items");
@@ -128,6 +134,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     currentState = state;
 
     renderHeader(state.session);
+    renderRecoveryBanner(state.session);
     renderEntries(state.session, state.entries);
     noteContentSignature(state.entries);
     applyScrollPosition();
@@ -201,6 +208,15 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     model.textContent = session.model || "未知模型";
     stateBadge.textContent = stateLabel(session.state);
     stateBadge.className = `conversation-view-state ${session.state}`;
+  }
+
+  function renderRecoveryBanner(session: Session | undefined): void {
+    const visible = session?.state === "error";
+    recovery.hidden = !visible;
+    if (!visible) return;
+    const detail = session?.lastError?.trim() ?? "";
+    recoveryDetail.hidden = detail.length === 0;
+    recoveryDetail.textContent = detail;
   }
 
   function renderEntries(session: Session | undefined, entries: readonly ConversationEntry[]): void {
@@ -376,8 +392,10 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const body = document.createElement("div");
     body.className = "conversation-view-assistant-body";
 
+    const errorMessages = runErrorMessages(run, split);
+    const hasErrorFeedback = errorMessages.length > 0 || run.round?.status === "error";
     const hasBlocks = run.entries.some((entry) => entry.blocks.length > 0);
-    if (!hasBlocks && run.entries.length > 0) {
+    if (!hasBlocks && run.entries.length > 0 && (active || !hasErrorFeedback)) {
       const waiting = document.createElement("div");
       waiting.className = "conversation-view-waiting";
       const dot = document.createElement("span");
@@ -397,7 +415,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       body.append(cachedBlockNode(block));
     }
 
-    appendRunFeedback(run, split, body);
+    appendRunFeedback(run, split, body, errorMessages);
     article.append(marker, body);
     return article;
   }
@@ -436,18 +454,11 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     return section;
   }
 
-  function appendRunFeedback(run: ConversationRun, split: ConversationRunSplit, body: HTMLElement): void {
-    const errorMessages: string[] = [];
-    if (run.round) {
-      if (split.terminalErrorMessage) errorMessages.push(split.terminalErrorMessage);
-    } else {
-      for (const entry of run.entries) {
-        if (entry.errorMessage && !errorMessages.includes(entry.errorMessage)) errorMessages.push(entry.errorMessage);
-      }
-    }
+  function appendRunFeedback(run: ConversationRun, split: ConversationRunSplit, body: HTMLElement, errorMessages: string[]): void {
     for (const text of errorMessages) {
       const error = document.createElement("div");
       error.className = "conversation-view-inline-error";
+      error.setAttribute("role", "alert");
       error.textContent = text;
       body.append(error);
     }
@@ -455,6 +466,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     if (run.round?.status === "error" && errorMessages.length === 0) {
       const error = document.createElement("div");
       error.className = "conversation-view-inline-error";
+      error.setAttribute("role", "alert");
       error.textContent = split.terminalErrorNotice?.text ?? "本轮运行失败";
       body.append(error);
     }
@@ -750,6 +762,18 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     element,
     render,
   };
+}
+
+function runErrorMessages(run: ConversationRun, split: ConversationRunSplit): string[] {
+  const errorMessages: string[] = [];
+  if (run.round) {
+    if (split.terminalErrorMessage) errorMessages.push(split.terminalErrorMessage);
+  } else {
+    for (const entry of run.entries) {
+      if (entry.errorMessage && !errorMessages.includes(entry.errorMessage)) errorMessages.push(entry.errorMessage);
+    }
+  }
+  return errorMessages;
 }
 
 function contentSignature(entries: readonly ConversationEntry[]): string {

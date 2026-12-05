@@ -11,6 +11,7 @@ import {
   stateLabel,
 } from "../../state/sessions";
 import type { SessionWorkspaceGroup } from "../../state/sessions";
+import type { SessionAttention } from "../../state/attention";
 
 const collapseStorageKey = "pi-studio.sidebar-collapsed";
 const workspaceCollapseStorageKey = "pi-studio.session-list-workspaces-collapsed";
@@ -26,7 +27,11 @@ export type SessionListCallbacks = {
 
 export type SessionListView = {
   element: HTMLElement;
-  render(sessions: Session[], selectedSessionId: string | null): void;
+  render(
+    sessions: Session[],
+    selectedSessionId: string | null,
+    attention?: (session: Session) => SessionAttention,
+  ): void;
   focusSearch(): void;
   toggleCollapsed(): void;
   isCollapsed(): boolean;
@@ -75,6 +80,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
 
   let currentSessions: Session[] = [];
   let currentSelectedSessionId: string | null = null;
+  let currentAttention: ((session: Session) => SessionAttention) | undefined;
   let collapsed = readCollapsed();
   const collapsedWorkspaceKeys = readCollapsedWorkspaces();
   const visibleWorkspaceCounts = new Map<string, number>();
@@ -144,10 +150,15 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     draw();
   }
 
-  function render(sessions: Session[], selectedSessionId: string | null): void {
+  function render(
+    sessions: Session[],
+    selectedSessionId: string | null,
+    attention?: (session: Session) => SessionAttention,
+  ): void {
     const selectionChanged = selectedSessionId !== currentSelectedSessionId;
     currentSessions = sessions;
     currentSelectedSessionId = selectedSessionId;
+    currentAttention = attention;
     if (selectionChanged && selectedSessionId) {
       const selected = currentSessions.find((info) => info.id === selectedSessionId);
       if (selected && collapsedWorkspaceKeys.delete(sessionWorkspaceKey(selected.projectPath))) {
@@ -179,10 +190,17 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     }
   }
 
+  function attentionFor(info: Session): SessionAttention {
+    return currentAttention?.(info) ?? "none";
+  }
+
   function drawWorkspaceGroup(group: SessionWorkspaceGroup, searching: boolean): HTMLElement {
     const expanded = searching || !collapsedWorkspaceKeys.has(group.key);
     const section = document.createElement("section");
     section.className = "session-list-workspace-group";
+    const attentionLevels = group.sessions.map((info) => attentionFor(info));
+    const attentionCount = attentionLevels.filter((level) => level !== "none").length;
+    const hasErrorAttention = attentionLevels.includes("error");
 
     const header = document.createElement("div");
     header.className = "session-list-workspace-header";
@@ -191,7 +209,8 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     toggle.type = "button";
     toggle.className = "session-list-workspace-toggle";
     toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
-    toggle.setAttribute("aria-label", `${group.name}，${group.sessions.length} 个会话`);
+    const attentionSuffix = attentionCount > 0 ? `，${attentionCount} 个会话有提醒` : "";
+    toggle.setAttribute("aria-label", `${group.name}，${group.sessions.length} 个会话${attentionSuffix}`);
     toggle.title = group.projectPath ? `${group.name}\n${group.projectPath}` : group.name;
     toggle.addEventListener("click", () => toggleWorkspace(group.key));
 
@@ -207,7 +226,14 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     chevron.className = "session-list-workspace-chevron";
     chevron.append(createIcon("chevron-right"));
 
-    toggle.append(folder, name, chevron);
+    toggle.append(folder, name);
+    if (attentionCount > 0) {
+      const badge = document.createElement("span");
+      badge.className = `session-list-workspace-attention${hasErrorAttention ? " attention-error" : ""}`;
+      badge.textContent = String(attentionCount);
+      toggle.append(badge);
+    }
+    toggle.append(chevron);
 
     const addButton = document.createElement("button");
     addButton.type = "button";
@@ -249,10 +275,15 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
 
   function drawSessionItem(info: Session): HTMLButtonElement {
     const title = info.name || "未命名会话";
+    const attention = attentionFor(info);
     const button = document.createElement("button");
     button.type = "button";
     button.className = `session-item${info.id === currentSelectedSessionId ? " active" : ""}`;
-    button.setAttribute("aria-label", `${title}，${stateLabel(info.state)}`);
+    if (attention !== "none") button.classList.add(`attention-${attention}`);
+    let attentionText = "";
+    if (attention === "unread") attentionText = "，有新内容";
+    if (attention === "error") attentionText = "，有新错误";
+    button.setAttribute("aria-label", `${title}，${stateLabel(info.state)}${attentionText}`);
     button.title = `${title}\n${info.projectPath}`;
     button.addEventListener("click", () => callbacks.onSelect(info.id));
 
@@ -274,6 +305,12 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
 
     main.append(titleElement, timeElement);
     button.append(status, main);
+    if (attention !== "none") {
+      const marker = document.createElement("span");
+      marker.className = `session-item-attention attention-${attention}`;
+      marker.setAttribute("aria-hidden", "true");
+      button.append(marker);
+    }
     return button;
   }
 

@@ -263,4 +263,38 @@ const recoveredRound = requireRound(recoveredRetry);
 recoveredRetry.ingest(event(7, "host", "prompt_done", { success: true }));
 assertEqual(recoveredRound.status, "completed", "a successful retry completes the round");
 
+const modelSwitch = new ConversationStore();
+modelSwitch.ingest(event(1, "user", "prompt", { text: "你好" }));
+modelSwitch.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+modelSwitch.ingest(event(3, "pi", "message_end", {
+  message: { role: "assistant", content: [{ type: "text", text: "你好" }], stopReason: "stop" },
+}));
+modelSwitch.ingest(event(4, "host", "prompt_done", { success: true }));
+modelSwitch.ingest(event(5, "system", "model_changed", {
+  model: "openai/gpt-5.2",
+  providerId: "openai",
+  modelId: "gpt-5.2",
+  thinkingLevel: "high",
+}));
+const modelNotice = modelSwitch.entries("s-test").find((entry) => entry.kind === "notice");
+assertTrue(modelNotice?.kind === "notice", "model change adds a notice entry");
+assertEqual(
+  modelNotice?.kind === "notice" ? modelNotice.text : "",
+  "模型已切换为 openai/gpt-5.2",
+  "model change notice names the new model",
+);
+assertEqual(
+  modelNotice?.kind === "notice" ? modelNotice.tone : "",
+  "info",
+  "model change notice uses the info tone",
+);
+assertTrue(modelNotice?.round === undefined, "model change between prompts stays outside the round");
+
+const emptyModelSwitch = new ConversationStore();
+emptyModelSwitch.ingest(event(1, "system", "model_changed", { model: "", providerId: "openai", modelId: "" }));
+assertTrue(
+  !emptyModelSwitch.entries("s-test").some((entry) => entry.kind === "notice"),
+  "empty model change adds no notice",
+);
+
 console.log("conversation state tests passed");

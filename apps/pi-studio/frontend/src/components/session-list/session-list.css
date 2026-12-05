@@ -236,6 +236,27 @@
   white-space: nowrap;
 }
 
+.session-list-workspace-attention {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.session-list-workspace-attention.attention-error {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+
 .session-list-workspace-chevron {
   display: inline-flex;
   flex: 0 0 auto;
@@ -306,11 +327,34 @@
   background: var(--surface);
 }
 
+.session-item.attention-unread,
+.session-item.attention-error {
+  grid-template-columns: 10px minmax(0, 1fr) 7px;
+}
+
+.session-item-attention {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.session-item-attention.attention-unread {
+  background: var(--accent);
+}
+
+.session-item-attention.attention-error {
+  background: var(--danger);
+}
+
 .session-status {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--muted);
+}
+
+.session-status.starting {
+  background: var(--warning);
 }
 
 .session-status.busy {
@@ -326,6 +370,10 @@
 
 .session-status.stopping {
   background: var(--warning);
+}
+
+.session-status.error {
+  background: var(--danger);
 }
 
 .session-main {

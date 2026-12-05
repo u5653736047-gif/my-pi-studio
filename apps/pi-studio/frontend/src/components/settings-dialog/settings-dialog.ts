@@ -2,6 +2,8 @@ import "./settings-dialog.css";
 
 import { requiredElement } from "../../lib/dom";
 import { createIcon } from "../icon/icon";
+import { trapFocus } from "../../lib/focus-trap";
+import type { FocusTrapRelease } from "../../lib/focus-trap";
 import type { AuthPrompt, AuthProvider } from "../../models/auth";
 
 export type SettingsDialogCallbacks = {
@@ -75,6 +77,7 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
   `;
 
   const backdrop = requiredElement<HTMLDivElement>(element, "[data-settings-backdrop]");
+  const dialogCard = requiredElement<HTMLElement>(element, ".settings-dialog-card");
   const closeButton = requiredElement<HTMLButtonElement>(element, "[data-settings-close]");
   closeButton.append(createIcon("x"));
   requiredElement(element, ".search-icon").append(createIcon("search"));
@@ -96,6 +99,7 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
   const loginSubmit = requiredElement<HTMLButtonElement>(element, "[data-settings-login-submit]");
 
   let open = false;
+  let releaseFocusTrap: FocusTrapRelease | null = null;
   let providers: AuthProvider[] = [];
   let inLoginView = false;
   let loginState: LoginState = "waiting";
@@ -241,6 +245,8 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
     if (inLoginView) exitLogin();
     if (cancelNeeded) callbacks.onCancelLogin();
     open = false;
+    releaseFocusTrap?.();
+    releaseFocusTrap = null;
     render();
   }
 
@@ -254,9 +260,15 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
   return {
     element,
     open() {
+      const wasOpen = open;
       open = true;
       showListError("");
       render();
+      if (wasOpen) return;
+      releaseFocusTrap = trapFocus(dialogCard);
+      requestAnimationFrame(() => {
+        if (open) filterInput.focus();
+      });
     },
     close,
     get isOpen() {

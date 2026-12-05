@@ -93,11 +93,39 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     close();
     trigger.focus();
   });
+  menu.addEventListener("keydown", (event) => {
+    if (!open) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      moveFocus(event.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (event.key === "Home") {
+      event.preventDefault();
+      focusItemAt(0);
+      return;
+    }
+    if (event.key === "End") {
+      event.preventDefault();
+      focusItemAt(itemButtons().length - 1);
+      return;
+    }
+    if (event.key === "ArrowLeft" && step.type !== "providers") {
+      event.preventDefault();
+      goBack();
+    }
+  });
 
   function openMenu(): void {
     if (!state.enabled) return;
     open = true;
-    step = { type: "providers" };
+    step = state.selection
+      ? {
+          type: "levels",
+          providerId: state.selection.providerId,
+          modelId: state.selection.modelId,
+        }
+      : { type: "providers" };
     draw();
     callbacks.onOpen();
   }
@@ -115,6 +143,33 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
       step = { type: "providers" };
     }
     draw();
+  }
+
+  function itemButtons(): HTMLButtonElement[] {
+    return Array.from(items.querySelectorAll<HTMLButtonElement>("button"));
+  }
+
+  function focusItemAt(index: number): void {
+    itemButtons()[index]?.focus();
+  }
+
+  function moveFocus(delta: number): void {
+    const buttons = itemButtons();
+    if (buttons.length === 0) return;
+    const current = buttons.findIndex((button) => button === document.activeElement);
+    const next = current < 0
+      ? (delta > 0 ? 0 : buttons.length - 1)
+      : (current + delta + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  }
+
+  function scheduleFocus(): void {
+    requestAnimationFrame(() => {
+      if (!open) return;
+      const buttons = itemButtons();
+      const active = buttons.find((button) => button.classList.contains("active"));
+      (active ?? buttons[0])?.focus();
+    });
   }
 
   function render(nextState: ModelSelectorState): void {
@@ -159,11 +214,13 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     trigger.setAttribute("aria-expanded", open ? "true" : "false");
     if (!open) return;
 
-    if ((step.type === "models" || step.type === "levels") && !findProvider(step.providerId)) {
-      step = { type: "providers" };
-    }
-    if (step.type === "levels" && !findModel(step.providerId, step.modelId)) {
-      step = { type: "models", providerId: step.providerId };
+    if (!state.loading && state.providers.length > 0) {
+      if ((step.type === "models" || step.type === "levels") && !findProvider(step.providerId)) {
+        step = { type: "providers" };
+      }
+      if (step.type === "levels" && !findModel(step.providerId, step.modelId)) {
+        step = { type: "models", providerId: step.providerId };
+      }
     }
 
     renderHeader();
@@ -171,13 +228,18 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     error.classList.toggle("hidden", state.error.length === 0);
     items.replaceChildren();
 
+    if (state.error.length > 0) {
+      items.append(createRetryButton());
+    }
     if (state.loading && state.providers.length === 0) {
       items.append(createMessage("正在加载模型服务…"));
+      scheduleFocus();
       return;
     }
     if (step.type === "providers") drawProviders();
     if (step.type === "models") drawModels(step.providerId);
     if (step.type === "levels") drawThinkingLevels(step.providerId, step.modelId);
+    scheduleFocus();
   }
 
   function renderHeader(): void {
@@ -253,11 +315,13 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     const model = findModel(providerId, modelId);
     if (!model) return;
     for (const level of model.thinkingLevels) {
+      const current = isCurrentSelection(providerId, modelId, level);
       const button = createItem({
         title: thinkingLevelLabel(level),
         meta: level,
-        trailing: isCurrentSelection(providerId, modelId, level) ? "check" : undefined,
-        active: isCurrentSelection(providerId, modelId, level),
+        trailing: current ? "check" : undefined,
+        active: current,
+        current,
       });
       button.addEventListener("click", () => {
         callbacks.onSelect({ providerId, modelId, thinkingLevel: level });
@@ -270,11 +334,18 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     }
   }
 
-  function createItem(input: { title: string; meta: string; trailing?: IconName; active: boolean }): HTMLButtonElement {
+  function createItem(input: {
+    title: string;
+    meta: string;
+    trailing?: IconName;
+    active: boolean;
+    current?: boolean;
+  }): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `model-selector-item${input.active ? " active" : ""}`;
     button.setAttribute("role", "menuitem");
+    if (input.current) button.setAttribute("aria-current", "true");
 
     const main = document.createElement("span");
     main.className = "model-selector-item-main";
@@ -292,6 +363,17 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     if (input.trailing) trailing.append(createIcon(input.trailing));
     button.append(main, trailing);
     return button;
+  }
+
+  function createRetryButton(): HTMLButtonElement {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "button subtle model-selector-retry";
+    retry.textContent = "重试";
+    retry.addEventListener("click", () => {
+      callbacks.onOpen();
+    });
+    return retry;
   }
 
   function createMessage(text: string): HTMLDivElement {
