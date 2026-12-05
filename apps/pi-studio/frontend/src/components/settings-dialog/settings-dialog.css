@@ -58,8 +58,12 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 21px;
-  line-height: 1;
+}
+
+.icon-button svg {
+  display: block;
+  width: 15px;
+  height: 15px;
 }
 
 .icon-button:hover {

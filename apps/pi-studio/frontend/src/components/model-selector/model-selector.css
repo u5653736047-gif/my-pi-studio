@@ -17,9 +17,15 @@
 }
 
 .model-selector-trigger-chevron {
+  display: inline-flex;
   flex: 0 0 auto;
   color: var(--muted);
-  font-size: 11px;
+}
+
+.model-selector-trigger-chevron svg {
+  display: block;
+  width: 12px;
+  height: 12px;
 }
 
 .model-selector-menu {
@@ -60,8 +66,12 @@
   background: transparent;
   color: var(--text-soft);
   cursor: pointer;
-  font-size: 21px;
-  line-height: 1;
+}
+
+.model-selector-back svg {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .model-selector-back:hover {
@@ -161,9 +171,15 @@
 }
 
 .model-selector-item-trailing {
+  display: inline-flex;
   flex: 0 0 auto;
   color: var(--muted);
-  font-size: 14px;
+}
+
+.model-selector-item-trailing svg {
+  display: block;
+  width: 13px;
+  height: 13px;
 }
 
 .model-selector-item.active .model-selector-item-trailing {

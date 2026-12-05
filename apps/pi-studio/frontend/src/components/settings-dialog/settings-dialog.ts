@@ -1,6 +1,7 @@
 import "./settings-dialog.css";
 
 import { requiredElement } from "../../lib/dom";
+import { createIcon } from "../icon/icon";
 import type { AuthPrompt, AuthProvider } from "../../models/auth";
 
 export type SettingsDialogCallbacks = {
@@ -39,14 +40,14 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
           <h2 id="settings-title">设置</h2>
           <p>管理模型服务的 API key。</p>
         </div>
-        <button class="icon-button" type="button" data-settings-close aria-label="关闭">×</button>
+        <button class="icon-button" type="button" data-settings-close aria-label="关闭"></button>
       </div>
 
       <div class="settings-dialog-list" data-settings-list-view>
         <p class="settings-dialog-desc">为 Pi 内置的模型适配器配置 API key。密钥保存在本机。已配置的模型服务会出现在会话输入区的模型选择器中。</p>
         <div class="settings-dialog-configured" data-settings-configured>还没有已配置的模型服务。</div>
         <label class="search-box settings-dialog-filter">
-          <span class="search-icon">⌕</span>
+          <span class="search-icon" aria-hidden="true"></span>
           <input type="search" placeholder="搜索模型服务" aria-label="搜索模型服务" data-settings-filter autocomplete="off" />
         </label>
         <div class="settings-dialog-message hidden" data-settings-loading>正在加载模型服务…</div>
@@ -75,6 +76,8 @@ export function createSettingsDialog(callbacks: SettingsDialogCallbacks): Settin
 
   const backdrop = requiredElement<HTMLDivElement>(element, "[data-settings-backdrop]");
   const closeButton = requiredElement<HTMLButtonElement>(element, "[data-settings-close]");
+  closeButton.append(createIcon("x"));
+  requiredElement(element, ".search-icon").append(createIcon("search"));
   const listView = requiredElement<HTMLDivElement>(element, "[data-settings-list-view]");
   const loginView = requiredElement<HTMLDivElement>(element, "[data-settings-login-view]");
   const filterInput = requiredElement<HTMLInputElement>(element, "[data-settings-filter]");

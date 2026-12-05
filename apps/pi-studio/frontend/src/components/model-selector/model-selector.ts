@@ -1,6 +1,7 @@
 import "./model-selector.css";
 
 import { requiredElement } from "../../lib/dom";
+import { createIcon, type IconName } from "../icon/icon";
 import type { ModelProvider, ModelSelection, ProviderModel } from "../../models/model";
 
 export type ModelSelectorState = {
@@ -43,11 +44,11 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
   element.innerHTML = `
     <button class="button subtle model-selector-trigger" type="button" data-model-trigger aria-haspopup="menu" aria-expanded="false">
       <span class="model-selector-trigger-label" data-model-trigger-label>选择模型</span>
-      <span class="model-selector-trigger-chevron" aria-hidden="true">▾</span>
+      <span class="model-selector-trigger-chevron" aria-hidden="true"></span>
     </button>
     <div class="model-selector-menu hidden" data-model-menu role="menu" aria-label="模型选择器">
       <div class="model-selector-header">
-        <button class="model-selector-back" type="button" data-model-back aria-label="返回" hidden>‹</button>
+        <button class="model-selector-back" type="button" data-model-back aria-label="返回" hidden></button>
         <div class="model-selector-heading">
           <strong data-model-title>模型服务</strong>
           <span data-model-subtitle>选择已配置的模型服务</span>
@@ -66,6 +67,9 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
   const subtitle = requiredElement<HTMLSpanElement>(element, "[data-model-subtitle]");
   const error = requiredElement<HTMLDivElement>(element, "[data-model-error]");
   const items = requiredElement<HTMLDivElement>(element, "[data-model-items]");
+
+  requiredElement(element, ".model-selector-trigger-chevron").append(createIcon("chevron-down"));
+  backButton.append(createIcon("chevron-left"));
 
   let state = initialState;
   let open = false;
@@ -212,7 +216,7 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
       const button = createItem({
         title: provider.name,
         meta: provider.id,
-        trailing: "›",
+        trailing: "chevron-right",
         active: state.selection?.providerId === provider.id,
       });
       button.addEventListener("click", () => {
@@ -234,7 +238,7 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
       const button = createItem({
         title: model.name,
         meta: model.id,
-        trailing: "›",
+        trailing: "chevron-right",
         active: state.selection?.providerId === providerId && state.selection.modelId === model.id,
       });
       button.addEventListener("click", () => {
@@ -252,7 +256,7 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
       const button = createItem({
         title: thinkingLevelLabel(level),
         meta: level,
-        trailing: isCurrentSelection(providerId, modelId, level) ? "✓" : "",
+        trailing: isCurrentSelection(providerId, modelId, level) ? "check" : undefined,
         active: isCurrentSelection(providerId, modelId, level),
       });
       button.addEventListener("click", () => {
@@ -266,7 +270,7 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     }
   }
 
-  function createItem(input: { title: string; meta: string; trailing: string; active: boolean }): HTMLButtonElement {
+  function createItem(input: { title: string; meta: string; trailing?: IconName; active: boolean }): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `model-selector-item${input.active ? " active" : ""}`;
@@ -284,7 +288,8 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
 
     const trailing = document.createElement("span");
     trailing.className = "model-selector-item-trailing";
-    trailing.textContent = input.trailing;
+    trailing.setAttribute("aria-hidden", "true");
+    if (input.trailing) trailing.append(createIcon(input.trailing));
     button.append(main, trailing);
     return button;
   }
