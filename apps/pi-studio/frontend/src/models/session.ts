@@ -5,6 +5,7 @@ export interface CreateSessionInput {
   providerId?: string;
   modelId?: string;
   thinkingLevel?: string;
+  presetName?: string;
   tools?: string[];
 }
 
@@ -18,6 +19,7 @@ export interface Session {
   modelProviderId?: string;
   modelId?: string;
   thinkingLevel?: string;
+  presetName?: string;
   tools?: string[];
   runtime: string;
   createdAt: string;

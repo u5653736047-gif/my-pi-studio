@@ -21,11 +21,18 @@ import {
   type ConversationRun,
   type ConversationRunSplit,
 } from "../../state/conversation-run";
+import {
+  computeScrollbarMetrics,
+  isPointerNearRightEdge,
+  scrollTopFromThumbOffset,
+  type ScrollbarMetrics,
+} from "../../state/scrollbar";
 import { stateLabel } from "../../state/sessions";
 import { renderMarkdown } from "./markdown";
 
 export type ConversationViewState = {
   session: Session | undefined;
+  presetName?: string;
   entries: readonly ConversationEntry[];
   loading?: boolean;
   error?: string;
@@ -45,10 +52,50 @@ type EntryNode = {
   revision: number;
 };
 
+type TraceToggleView = {
+  button: HTMLButtonElement;
+  label: HTMLSpanElement;
+  meta: HTMLSpanElement;
+};
+
+type TraceDrawerView = {
+  section: HTMLElement;
+  toggle: TraceToggleView;
+  drawer: HTMLDivElement;
+  body: HTMLDivElement;
+};
+
 type RunNode = {
   node: HTMLElement;
   revision: string;
+  waiting: HTMLDivElement;
+  waitingText: HTMLSpanElement;
+  process: TraceDrawerView;
+  finalBlocks: HTMLDivElement;
+  feedback: HTMLDivElement;
+  run: ConversationRun;
 };
+
+type BlockNode =
+  | {
+      kind: "thinking";
+      node: HTMLElement;
+      revision: number;
+      drawer: TraceDrawerView;
+      block: ThinkingConversationBlock;
+    }
+  | {
+      kind: "tool";
+      node: HTMLElement;
+      revision: number;
+      drawer: TraceDrawerView;
+      block: ToolConversationBlock;
+    }
+  | {
+      kind: "text";
+      node: HTMLElement;
+      revision: number;
+    };
 
 type ScrollMemory = {
   top: number;
@@ -66,10 +113,18 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     <header class="conversation-view-header">
       <div class="conversation-view-heading">
         <strong class="conversation-view-title">选择一个会话</strong>
-        <span class="conversation-view-path">创建或选择一个会话开始工作。</span>
+        <div class="conversation-view-meta">
+          <span class="conversation-view-workspace">
+            <span class="conversation-view-workspace-icon" aria-hidden="true" hidden></span>
+            <span class="conversation-view-path">创建或选择一个会话开始工作。</span>
+          </span>
+          <span class="conversation-view-preset" hidden>
+            <span class="conversation-view-preset-icon" aria-hidden="true"></span>
+            <span class="conversation-view-preset-name"></span>
+          </span>
+        </div>
       </div>
-      <div class="conversation-view-badges">
-        <span class="conversation-view-model"></span>
+      <div class="conversation-view-badges" hidden>
         <span class="conversation-view-state"></span>
       </div>
     </header>
@@ -77,28 +132,43 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       <div class="conversation-view-recovery-text">会话运行出错。发送下一条消息会自动恢复。</div>
       <div class="conversation-view-recovery-detail" hidden></div>
     </div>
-    <div class="conversation-view-scroll">
-      <div class="conversation-view-empty"></div>
-      <div class="conversation-view-items"></div>
+    <div class="conversation-view-scroll-area">
+      <div class="conversation-view-scroll">
+        <div class="conversation-view-empty"></div>
+        <div class="conversation-view-items"></div>
+      </div>
+      <div class="conversation-view-scrollbar" aria-hidden="true">
+        <div class="conversation-view-scrollbar-thumb"></div>
+      </div>
     </div>
     <button class="conversation-view-bottom-button" type="button" hidden>回到底部</button>
   `;
 
   const title = requiredElement<HTMLElement>(element, ".conversation-view-title");
+  const workspace = requiredElement<HTMLElement>(element, ".conversation-view-workspace");
+  const workspaceIcon = requiredElement<HTMLElement>(element, ".conversation-view-workspace-icon");
   const path = requiredElement<HTMLElement>(element, ".conversation-view-path");
+  const preset = requiredElement<HTMLElement>(element, ".conversation-view-preset");
+  const presetIcon = requiredElement<HTMLElement>(element, ".conversation-view-preset-icon");
+  const presetName = requiredElement<HTMLElement>(element, ".conversation-view-preset-name");
   const badges = requiredElement<HTMLElement>(element, ".conversation-view-badges");
-  const model = requiredElement<HTMLElement>(element, ".conversation-view-model");
   const stateBadge = requiredElement<HTMLElement>(element, ".conversation-view-state");
+
+  workspaceIcon.append(createIcon("folder"));
+  presetIcon.append(createIcon("wrench"));
   const recovery = requiredElement<HTMLDivElement>(element, ".conversation-view-recovery");
   const recoveryDetail = requiredElement<HTMLDivElement>(element, ".conversation-view-recovery-detail");
+  const scrollArea = requiredElement<HTMLDivElement>(element, ".conversation-view-scroll-area");
   const scroller = requiredElement<HTMLDivElement>(element, ".conversation-view-scroll");
+  const scrollbarTrack = requiredElement<HTMLDivElement>(element, ".conversation-view-scrollbar");
+  const scrollbarThumb = requiredElement<HTMLDivElement>(element, ".conversation-view-scrollbar-thumb");
   const empty = requiredElement<HTMLDivElement>(element, ".conversation-view-empty");
   const items = requiredElement<HTMLDivElement>(element, ".conversation-view-items");
   const bottomButton = requiredElement<HTMLButtonElement>(element, ".conversation-view-bottom-button");
 
   const entryNodes = new Map<string, EntryNode>();
   const runNodes = new Map<string, RunNode>();
-  const blockNodes = new Map<string, EntryNode>();
+  const blockNodes = new Map<string, BlockNode>();
   const expandedOverrides = new Map<string, boolean>();
   const runExpansionOverrides = new Map<string, boolean>();
   const scrollMemory = new Map<string, ScrollMemory>();
@@ -108,13 +178,63 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   let currentSessionId = "";
   let stickToBottom = true;
   let toolClockTimer: number | undefined;
+  let pointerNearScrollbar = false;
+  let draggingScrollbar = false;
+  let dragStartY = 0;
+  let dragStartThumbOffset = 0;
+  let dragMetrics: ScrollbarMetrics = {
+    scrollable: false,
+    thumbHeight: 0,
+    thumbOffset: 0,
+    maxScrollTop: 0,
+    maxThumbOffset: 0,
+  };
 
   scroller.addEventListener("scroll", () => {
     stickToBottom = distanceToBottom() < stickToBottomDistance;
     if (currentSessionId && !currentState.loading) rememberScroll(currentSessionId);
     if (stickToBottom && currentSessionId) unreadSessions.delete(currentSessionId);
     updateBottomButton();
+    updateScrollbar();
   });
+
+  scrollArea.addEventListener("pointermove", (event) => {
+    const rect = scrollArea.getBoundingClientRect();
+    const near = isPointerNearRightEdge(event.clientX, rect.right);
+    if (near !== pointerNearScrollbar) {
+      pointerNearScrollbar = near;
+      syncScrollbarVisibility();
+    }
+  });
+
+  scrollArea.addEventListener("pointerleave", () => {
+    if (!pointerNearScrollbar) return;
+    pointerNearScrollbar = false;
+    syncScrollbarVisibility();
+  });
+
+  scrollbarTrack.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    const metrics = currentScrollbarMetrics();
+    if (!metrics.scrollable) return;
+    event.preventDefault();
+    const trackRect = scrollbarTrack.getBoundingClientRect();
+    let startOffset = metrics.thumbOffset;
+    if (event.target !== scrollbarThumb) {
+      startOffset = event.clientY - trackRect.top - metrics.thumbHeight / 2;
+      scroller.scrollTop = scrollTopFromThumbOffset(startOffset, metrics);
+      startOffset = currentScrollbarMetrics().thumbOffset;
+    }
+    startScrollbarDrag(event.clientY, startOffset, metrics);
+  });
+
+  if (typeof ResizeObserver !== "undefined") {
+    const resizeObserver = new ResizeObserver(() => {
+      updateScrollbar();
+    });
+    resizeObserver.observe(scroller);
+    resizeObserver.observe(items);
+  }
 
   bottomButton.addEventListener("click", () => {
     stickToBottom = true;
@@ -122,6 +242,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     scroller.scrollTop = scroller.scrollHeight;
     if (currentSessionId) rememberScroll(currentSessionId);
     updateBottomButton();
+    updateScrollbar();
   });
 
   function render(state: ConversationViewState): void {
@@ -134,12 +255,77 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     }
     currentState = state;
 
-    renderHeader(state.session);
+    renderHeader(state.session, state.presetName);
     renderRecoveryBanner(state.session);
     renderEntries(state.session, state.entries);
     noteContentSignature(state.entries);
     applyScrollPosition();
+    updateScrollbar();
     ensureToolClock();
+  }
+
+  function currentScrollbarMetrics(): ScrollbarMetrics {
+    return computeScrollbarMetrics({
+      scrollHeight: scroller.scrollHeight,
+      clientHeight: scroller.clientHeight,
+      scrollTop: scroller.scrollTop,
+      trackHeight: scrollbarTrack.clientHeight,
+    });
+  }
+
+  function updateScrollbar(): void {
+    const metrics = currentScrollbarMetrics();
+    dragMetrics = metrics;
+    if (metrics.scrollable) {
+      scrollbarThumb.style.height = `${metrics.thumbHeight}px`;
+      scrollbarThumb.style.transform = `translateY(${metrics.thumbOffset}px)`;
+    }
+    syncScrollbarVisibility(metrics.scrollable);
+  }
+
+  function syncScrollbarVisibility(scrollable = dragMetrics.scrollable): void {
+    const visible = scrollable && (pointerNearScrollbar || draggingScrollbar);
+    scrollbarTrack.classList.toggle("visible", visible);
+    scrollbarTrack.classList.toggle("dragging", draggingScrollbar);
+  }
+
+  function startScrollbarDrag(startY: number, startThumbOffset: number, metrics: ScrollbarMetrics): void {
+    draggingScrollbar = true;
+    dragStartY = startY;
+    dragStartThumbOffset = startThumbOffset;
+    dragMetrics = metrics;
+    document.documentElement.classList.add("is-dragging-scrollbar");
+    syncScrollbarVisibility(true);
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const nextOffset = dragStartThumbOffset + (moveEvent.clientY - dragStartY);
+      scroller.scrollTop = scrollTopFromThumbOffset(nextOffset, dragMetrics);
+    };
+
+    const finishDrag = (endEvent?: PointerEvent) => {
+      if (!draggingScrollbar) return;
+      draggingScrollbar = false;
+      document.documentElement.classList.remove("is-dragging-scrollbar");
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", finishDrag);
+      window.removeEventListener("pointercancel", finishDrag);
+      window.removeEventListener("blur", finishBlur);
+      if (endEvent) {
+        const rect = scrollArea.getBoundingClientRect();
+        const insideVertically = endEvent.clientY >= rect.top && endEvent.clientY <= rect.bottom;
+        pointerNearScrollbar = insideVertically && isPointerNearRightEdge(endEvent.clientX, rect.right);
+      } else {
+        pointerNearScrollbar = false;
+      }
+      updateScrollbar();
+    };
+
+    const finishBlur = () => finishDrag();
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", finishDrag);
+    window.addEventListener("pointercancel", finishDrag);
+    window.addEventListener("blur", finishBlur);
   }
 
   function rememberScroll(sessionId: string): void {
@@ -200,16 +386,30 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     contentSignatures.set(currentSessionId, signature);
   }
 
-  function renderHeader(session: Session | undefined): void {
-    title.textContent = session ? session.name || "未命名会话" : "选择一个会话";
+  function renderHeader(session: Session | undefined, resolvedPresetName?: string): void {
+    const titleText = session ? session.name || "未命名会话" : "选择一个会话";
+    title.textContent = titleText;
+    title.title = session ? titleText : "";
+    workspaceIcon.hidden = !session?.projectPath;
     path.textContent = session?.projectPath ?? "创建或选择一个会话开始工作。";
-    path.title = session?.projectPath ?? "";
-    badges.hidden = !session;
-    if (!session) return;
-    model.textContent = session.model || "未知模型";
-    const hideState = session.state === "running";
-    stateBadge.hidden = hideState;
-    if (!hideState) {
+    workspace.title = session?.projectPath ?? "";
+
+    const presetText = session ? (resolvedPresetName ?? "").trim() : "";
+    preset.hidden = presetText.length === 0;
+    if (presetText.length > 0) {
+      presetName.textContent = presetText;
+      preset.title = session?.tools?.length
+        ? `${presetText} · ${session.tools.join(", ")}`
+        : presetText;
+    } else {
+      presetName.textContent = "";
+      preset.title = "";
+    }
+
+    const showState = Boolean(session) && session!.state !== "running";
+    badges.hidden = !showState;
+    stateBadge.hidden = !showState;
+    if (showState && session) {
       stateBadge.textContent = stateLabel(session.state);
       stateBadge.className = `conversation-view-state ${session.state}`;
     }
@@ -295,27 +495,30 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const revision = runNodeRevision(run);
     let record = runNodes.get(run.key);
     if (!record) {
-      record = { node: renderRun(run), revision };
+      record = createRunView(run);
       runNodes.set(run.key, record);
+      updateRunView(record, run, revision);
     } else if (record.revision !== revision) {
-      const nextNode = renderRun(run);
-      record.node.replaceWith(nextNode);
-      record.node = nextNode;
-      record.revision = revision;
+      updateRunView(record, run, revision);
+    } else {
+      record.run = run;
     }
     return record.node;
   }
 
   function cachedBlockNode(block: ConversationBlock): HTMLElement {
     let record = blockNodes.get(block.id);
-    if (!record) {
-      record = { node: renderBlock(block), revision: block.revision };
+    if (!record || record.kind !== block.kind) {
+      const created = createBlockNode(block);
+      if (record) record.node.replaceWith(created.node);
+      record = created;
       blockNodes.set(block.id, record);
     } else if (record.revision !== block.revision) {
-      const nextNode = renderBlock(block);
-      record.node.replaceWith(nextNode);
-      record.node = nextNode;
-      record.revision = block.revision;
+      updateBlockNode(record, block);
+    } else if (record.kind === "thinking" && block.kind === "thinking") {
+      record.block = block;
+    } else if (record.kind === "tool" && block.kind === "tool") {
+      record.block = block;
     }
     return record.node;
   }
@@ -390,11 +593,9 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     return article;
   }
 
-  function renderRun(run: ConversationRun): HTMLElement {
-    const split = splitConversationRun(run);
-    const active = isRunActive(run);
+  function createRunView(initialRun: ConversationRun): RunNode {
     const article = document.createElement("article");
-    article.className = `conversation-view-entry conversation-view-assistant-entry${active ? " streaming" : ""}`;
+    article.className = "conversation-view-entry conversation-view-assistant-entry";
 
     const marker = document.createElement("div");
     marker.className = "conversation-view-agent-marker";
@@ -404,66 +605,88 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const body = document.createElement("div");
     body.className = "conversation-view-assistant-body";
 
+    const waiting = document.createElement("div");
+    waiting.className = "conversation-view-waiting";
+    waiting.hidden = true;
+    const dot = document.createElement("span");
+    dot.className = "conversation-view-waiting-dot";
+    const waitingText = document.createElement("span");
+    waiting.append(dot, waitingText);
+
+    const record: RunNode = {
+      node: article,
+      revision: "",
+      waiting,
+      waitingText,
+      process: createTraceDrawer({
+        bodyClassName: "conversation-view-process-body",
+        toggleClassName: "conversation-view-process-toggle",
+        onToggle: () => toggleRun(record.run, !isRunExpanded(record.run)),
+      }),
+      finalBlocks: document.createElement("div"),
+      feedback: document.createElement("div"),
+      run: initialRun,
+    };
+    record.process.toggle.label.textContent = "工作过程";
+    record.process.section.hidden = true;
+    record.finalBlocks.className = "conversation-view-final-blocks";
+    record.feedback.className = "conversation-view-run-feedback";
+
+    body.append(waiting, record.process.section, record.finalBlocks, record.feedback);
+    article.append(marker, body);
+    return record;
+  }
+
+  function updateRunView(record: RunNode, run: ConversationRun, revision: string): void {
+    record.run = run;
+    record.revision = revision;
+
+    const split = splitConversationRun(run);
+    const active = isRunActive(run);
+    record.node.className = `conversation-view-entry conversation-view-assistant-entry${active ? " streaming" : ""}`;
+
     const errorMessages = runErrorMessages(run, split);
     const hasErrorFeedback = errorMessages.length > 0 || run.round?.status === "error";
     const hasBlocks = run.entries.some((entry) => entry.blocks.length > 0);
-    if (!hasBlocks && run.entries.length > 0 && (active || !hasErrorFeedback)) {
-      const waiting = document.createElement("div");
-      waiting.className = "conversation-view-waiting";
-      const dot = document.createElement("span");
-      dot.className = "conversation-view-waiting-dot";
-      const text = document.createElement("span");
-      text.textContent = active ? "Pi 正在准备回复" : "Pi 没有返回内容";
-      waiting.append(dot, text);
-      body.append(waiting);
+    const showWaiting = !hasBlocks && run.entries.length > 0 && (active || !hasErrorFeedback);
+    record.waiting.hidden = !showWaiting;
+    if (showWaiting) {
+      record.waitingText.textContent = active ? "Pi 正在准备回复" : "Pi 没有返回内容";
     }
 
     const processCount = split.processBlocks.length + split.processNotices.length;
+    record.process.section.hidden = processCount === 0;
     if (processCount > 0) {
-      body.append(renderRunProcess(run, split, processCount));
-    }
+      const status = runExpansionStatus(run);
+      record.process.section.className = `conversation-view-process ${status}`;
+      record.process.toggle.meta.textContent = `${runProcessStatusText(run)} · ${processCount} 项`;
+      setTraceDrawerExpanded(record.process, isRunExpanded(run));
 
-    for (const block of split.finalBlocks) {
-      body.append(cachedBlockNode(block));
-    }
-
-    appendRunFeedback(run, split, body, errorMessages);
-    article.append(marker, body);
-    return article;
-  }
-
-  function renderRunProcess(run: ConversationRun, split: ConversationRunSplit, processCount: number): HTMLElement {
-    const expanded = isRunExpanded(run);
-    const status = runExpansionStatus(run);
-    const section = document.createElement("section");
-    section.className = `conversation-view-process ${status}`;
-
-    const toggle = createTraceToggle({
-      expanded,
-      label: "工作过程",
-      meta: `${runProcessStatusText(run)} · ${processCount} 项`,
-      onToggle: () => toggleRun(run, !expanded),
-    });
-    toggle.classList.add("conversation-view-process-toggle");
-
-    const body = document.createElement("div");
-    body.className = "conversation-view-process-body";
-    body.hidden = !expanded;
-
-    const processBlocks = new Set(split.processBlocks);
-    const processNotices = new Set(split.processNotices);
-    for (const entry of run.orderedEntries) {
-      if (entry.kind === "notice") {
-        if (processNotices.has(entry)) body.append(cachedEntryNode(entry));
-        continue;
+      const processBlocks = new Set(split.processBlocks);
+      const processNotices = new Set(split.processNotices);
+      const desiredProcessNodes: HTMLElement[] = [];
+      for (const entry of run.orderedEntries) {
+        if (entry.kind === "notice") {
+          if (processNotices.has(entry)) desiredProcessNodes.push(cachedEntryNode(entry));
+          continue;
+        }
+        for (const block of entry.blocks) {
+          if (processBlocks.has(block)) desiredProcessNodes.push(cachedBlockNode(block));
+        }
       }
-      for (const block of entry.blocks) {
-        if (processBlocks.has(block)) body.append(cachedBlockNode(block));
-      }
+      syncChildOrder(record.process.body, desiredProcessNodes);
+    } else {
+      record.process.body.replaceChildren();
     }
 
-    section.append(toggle, body);
-    return section;
+    const desiredFinalNodes = split.finalBlocks.map((block) => cachedBlockNode(block));
+    record.finalBlocks.hidden = desiredFinalNodes.length === 0;
+    record.finalBlocks.classList.toggle("leading", processCount === 0 && !showWaiting);
+    syncChildOrder(record.finalBlocks, desiredFinalNodes);
+
+    record.feedback.replaceChildren();
+    appendRunFeedback(run, split, record.feedback, errorMessages);
+    record.feedback.hidden = record.feedback.childElementCount === 0;
   }
 
   function appendRunFeedback(run: ConversationRun, split: ConversationRunSplit, body: HTMLElement, errorMessages: string[]): void {
@@ -526,38 +749,61 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     return article;
   }
 
-  function renderBlock(block: ConversationBlock): HTMLElement {
+  function createBlockNode(block: ConversationBlock): BlockNode {
     switch (block.kind) {
       case "thinking":
-        return renderThinkingBlock(block);
-      case "text":
-        return renderTextBlock(block);
+        return createThinkingBlockView(block);
       case "tool":
-        return renderToolBlock(block);
-      default:
-        return document.createElement("div");
+        return createToolBlockView(block);
+      case "text":
+        return { kind: "text", node: renderTextBlock(block), revision: block.revision };
     }
   }
 
-  function renderThinkingBlock(block: ThinkingConversationBlock): HTMLElement {
-    const expanded = isExpanded(block, block.streaming);
-    const section = document.createElement("section");
-    section.className = `conversation-view-thinking${block.streaming ? " streaming" : ""}`;
+  function updateBlockNode(record: BlockNode, block: ConversationBlock): void {
+    if (record.kind === "thinking" && block.kind === "thinking") {
+      updateThinkingBlockView(record, block);
+      return;
+    }
+    if (record.kind === "tool" && block.kind === "tool") {
+      updateToolBlockView(record, block);
+      return;
+    }
+    if (record.kind === "text" && block.kind === "text") {
+      const nextNode = renderTextBlock(block);
+      record.node.replaceWith(nextNode);
+      record.node = nextNode;
+      record.revision = block.revision;
+    }
+  }
 
-    const toggle = createTraceToggle({
-      expanded,
-      label: block.streaming ? "正在思考" : "思考完成",
-      meta: block.streaming ? "接收中" : thinkingMeta(block),
-      onToggle: () => toggleBlock(block, !expanded),
+  function createThinkingBlockView(initialBlock: ThinkingConversationBlock): Extract<BlockNode, { kind: "thinking" }> {
+    const drawer = createTraceDrawer({
+      bodyClassName: "conversation-view-thinking-body",
+      onToggle: () => toggleBlock(record.block, !isExpanded(record.block, record.block.streaming)),
     });
+    const record: Extract<BlockNode, { kind: "thinking" }> = {
+      kind: "thinking",
+      node: drawer.section,
+      revision: initialBlock.revision,
+      drawer,
+      block: initialBlock,
+    };
+    updateThinkingBlockView(record, initialBlock);
+    return record;
+  }
 
-    const body = document.createElement("div");
-    body.className = "conversation-view-thinking-body";
-    body.hidden = !expanded;
-    body.textContent = thinkingText(block);
-
-    section.append(toggle, body);
-    return section;
+  function updateThinkingBlockView(
+    record: Extract<BlockNode, { kind: "thinking" }>,
+    block: ThinkingConversationBlock,
+  ): void {
+    record.block = block;
+    record.revision = block.revision;
+    record.node.className = `conversation-view-thinking${block.streaming ? " streaming" : ""}`;
+    record.drawer.toggle.label.textContent = block.streaming ? "正在思考" : "思考完成";
+    record.drawer.toggle.meta.textContent = block.streaming ? "接收中" : thinkingMeta(block);
+    setTraceDrawerExpanded(record.drawer, isExpanded(block, block.streaming));
+    record.drawer.body.textContent = thinkingText(block);
   }
 
   function renderTextBlock(block: TextConversationBlock): HTMLElement {
@@ -582,37 +828,64 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     return container;
   }
 
-  function renderToolBlock(block: ToolConversationBlock): HTMLElement {
-    const active = block.status === "preparing" || block.status === "pending" || block.status === "running";
-    const expanded = isExpanded(block, active || block.status === "failed" || block.status === "stopped");
-    const section = document.createElement("section");
-    section.className = `conversation-view-tool ${block.status}`;
+  function isToolAutoExpanded(block: ToolConversationBlock): boolean {
+    return (
+      block.status === "preparing" ||
+      block.status === "pending" ||
+      block.status === "running" ||
+      block.status === "failed" ||
+      block.status === "stopped"
+    );
+  }
+
+  function createToolBlockView(initialBlock: ToolConversationBlock): Extract<BlockNode, { kind: "tool" }> {
+    const drawer = createTraceDrawer({
+      bodyClassName: "conversation-view-tool-body",
+      tool: true,
+      onToggle: () => toggleBlock(record.block, !isExpanded(record.block, isToolAutoExpanded(record.block))),
+    });
+    const record: Extract<BlockNode, { kind: "tool" }> = {
+      kind: "tool",
+      node: drawer.section,
+      revision: initialBlock.revision,
+      drawer,
+      block: initialBlock,
+    };
+    updateToolBlockView(record, initialBlock);
+    return record;
+  }
+
+  function updateToolBlockView(
+    record: Extract<BlockNode, { kind: "tool" }>,
+    block: ToolConversationBlock,
+  ): void {
+    record.block = block;
+    record.revision = block.revision;
+    record.node.className = `conversation-view-tool ${block.status}`;
 
     const metaParts = [toolStatusLabel(block)];
     const target = toolTarget(block);
     if (target) metaParts.push(target);
     const timing = toolTimingText(block);
     const metaText = timing ? [...metaParts, timing].join(" · ") : metaParts.join(" · ");
-    const toggle = createTraceToggle({
-      expanded,
-      label: block.name || "tool",
-      meta: metaText,
-      tool: true,
-      onToggle: () => toggleBlock(block, !expanded),
-    });
-    if (block.toolCallId) toggle.title = block.toolCallId;
-    if (block.status === "running" && block.startedAt) {
-      const startedAt = Date.parse(block.startedAt);
-      if (Number.isFinite(startedAt)) {
-        toggle.dataset.startedAt = String(startedAt);
-        toggle.dataset.clockPrefix = metaParts.join(" · ");
-      }
+
+    record.drawer.toggle.label.textContent = block.name || "tool";
+    record.drawer.toggle.meta.textContent = metaText;
+    record.drawer.toggle.button.title = block.toolCallId ?? "";
+
+    const startedAt = block.status === "running" && block.startedAt ? Date.parse(block.startedAt) : NaN;
+    if (Number.isFinite(startedAt)) {
+      record.drawer.toggle.button.dataset.startedAt = String(startedAt);
+      record.drawer.toggle.button.dataset.clockPrefix = metaParts.join(" · ");
+    } else {
+      delete record.drawer.toggle.button.dataset.startedAt;
+      delete record.drawer.toggle.button.dataset.clockPrefix;
     }
 
-    const body = document.createElement("div");
-    body.className = "conversation-view-tool-body";
-    body.hidden = !expanded;
+    setTraceDrawerExpanded(record.drawer, isExpanded(block, isToolAutoExpanded(block)));
 
+    const body = record.drawer.body;
+    body.replaceChildren();
     if (block.argumentsText) {
       body.append(createToolSection("参数", block.argumentsText, "arguments"));
     } else if (block.status === "preparing") {
@@ -630,22 +903,51 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     if (body.childElementCount === 0) {
       body.append(createToolHint(block.status === "failed" ? "工具没有返回输出" : "没有工具输出"));
     }
+  }
 
-    section.append(toggle, body);
-    return section;
+  function createTraceDrawer(options: {
+    bodyClassName: string;
+    tool?: boolean;
+    toggleClassName?: string;
+    onToggle(): void;
+  }): TraceDrawerView {
+    const section = document.createElement("section");
+    const toggle = createTraceToggle({
+      tool: options.tool,
+      onToggle: options.onToggle,
+    });
+    if (options.toggleClassName) toggle.button.classList.add(options.toggleClassName);
+
+    const drawer = document.createElement("div");
+    drawer.className = "conversation-view-drawer";
+
+    const clip = document.createElement("div");
+    clip.className = "conversation-view-drawer-clip";
+
+    const body = document.createElement("div");
+    body.className = `conversation-view-drawer-inner ${options.bodyClassName}`;
+
+    clip.append(body);
+    drawer.append(clip);
+    section.append(toggle.button, drawer);
+    return { section, toggle, drawer, body };
+  }
+
+  function setTraceDrawerExpanded(view: TraceDrawerView, expanded: boolean): void {
+    view.toggle.button.setAttribute("aria-expanded", expanded ? "true" : "false");
+    view.drawer.classList.toggle("conversation-view-drawer-expanded", expanded);
+    view.drawer.setAttribute("aria-hidden", expanded ? "false" : "true");
+    view.drawer.toggleAttribute("inert", !expanded);
   }
 
   function createTraceToggle(input: {
-    expanded: boolean;
-    label: string;
-    meta: string;
     tool?: boolean;
     onToggle(): void;
-  }): HTMLButtonElement {
+  }): TraceToggleView {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `conversation-view-trace-toggle${input.tool ? " tool" : ""}`;
-    button.setAttribute("aria-expanded", input.expanded ? "true" : "false");
+    button.setAttribute("aria-expanded", "false");
     button.addEventListener("click", input.onToggle);
 
     const icon = document.createElement("span");
@@ -655,19 +957,17 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
     const label = document.createElement("span");
     label.className = "conversation-view-trace-label";
-    label.textContent = input.label;
 
     const meta = document.createElement("span");
     meta.className = "conversation-view-trace-meta";
-    meta.textContent = input.meta;
 
     const chevron = document.createElement("span");
-    chevron.className = `conversation-view-trace-chevron${input.expanded ? " expanded" : ""}`;
+    chevron.className = "conversation-view-trace-chevron";
     chevron.append(createIcon("chevron-right"));
     chevron.setAttribute("aria-hidden", "true");
 
     button.append(icon, label, chevron, meta);
-    return button;
+    return { button, label, meta };
   }
 
   function createToolSection(label: string, text: string, kind: "arguments" | "output"): HTMLElement {
@@ -696,20 +996,24 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   function toggleBlock(block: ConversationBlock, expanded: boolean): void {
     expandedOverrides.set(expansionKey(block), expanded);
     const record = blockNodes.get(block.id);
-    if (!record) {
+    if (!record || record.kind === "text") {
       render(currentState);
       return;
     }
-    const nextNode = renderBlock(block);
-    record.node.replaceWith(nextNode);
-    record.node = nextNode;
-    record.revision = block.revision;
-    applyScrollPosition();
+    setTraceDrawerExpanded(record.drawer, expanded);
+    updateScrollbar();
   }
 
   function toggleRun(run: ConversationRun, expanded: boolean): void {
     runExpansionOverrides.set(runExpansionKey(run), expanded);
-    render(currentState);
+    const record = runNodes.get(run.key);
+    if (!record) {
+      render(currentState);
+      return;
+    }
+    record.revision = runNodeRevision(run);
+    setTraceDrawerExpanded(record.process, expanded);
+    updateScrollbar();
   }
 
   function isRunExpanded(run: ConversationRun): boolean {
@@ -769,6 +1073,18 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     element,
     render,
   };
+}
+
+function syncChildOrder(container: HTMLElement, desired: readonly HTMLElement[]): void {
+  let index = 0;
+  for (const node of desired) {
+    const current = container.children.item(index);
+    if (current !== node) container.insertBefore(node, current);
+    index += 1;
+  }
+  while (container.children.length > desired.length) {
+    container.lastElementChild?.remove();
+  }
 }
 
 function runErrorMessages(run: ConversationRun, split: ConversationRunSplit): string[] {

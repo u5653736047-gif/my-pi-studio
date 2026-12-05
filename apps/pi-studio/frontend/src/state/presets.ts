@@ -26,6 +26,8 @@ export const extensionToolOptions: readonly ToolOption[] = [
 
 export const defaultNewPresetTools: readonly string[] = ["read", "bash", "edit", "write"];
 export const defaultFallbackTools: readonly string[] = ["ls"];
+export const defaultPresetLabel = "默认工具";
+export const customPresetLabel = "自定义预设";
 
 const canonicalToolOrder: readonly string[] = [
   "read",
@@ -128,4 +130,24 @@ export function summarizePresetTools(tools: readonly string[]): string {
   if (normalized.length === 0) return "未配置工具";
   if (normalized.length <= 5) return normalized.join(", ");
   return `${normalized.slice(0, 4).join(", ")} 等 ${normalized.length} 项`;
+}
+
+export function resolveSessionPresetName(
+  session: { presetName?: string; tools?: readonly string[] },
+  presets: readonly AgentPreset[],
+): string {
+  const storedName = normalizePresetName(session.presetName ?? "");
+  if (storedName) return storedName;
+
+  const sessionTools = session.tools && session.tools.length > 0
+    ? normalizePresetTools(session.tools)
+    : [...defaultFallbackTools];
+  const matched = presets.find((preset) => sameTools(normalizePresetTools(preset.tools), sessionTools));
+  if (matched) return matched.name;
+  if (sameTools(sessionTools, defaultFallbackTools)) return defaultPresetLabel;
+  return customPresetLabel;
+}
+
+function sameTools(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((tool, index) => tool === b[index]);
 }

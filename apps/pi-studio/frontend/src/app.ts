@@ -18,7 +18,12 @@ import type { ModelProvider, ModelSelection } from "./models/model";
 import type { AgentPreset, AgentPresetInput } from "./models/preset";
 import { AttentionStore } from "./state/attention";
 import { ConversationStore } from "./state/conversation";
-import { agentPresetStorageKey, resolveSelectedPresetId } from "./state/presets";
+import {
+  agentPresetStorageKey,
+  defaultPresetLabel,
+  resolveSelectedPresetId,
+  resolveSessionPresetName,
+} from "./state/presets";
 import { isActive, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
 import { resolveThemeMode, themeStorageKey, type ThemeMode } from "./state/theme";
 
@@ -188,6 +193,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     setupBanner.element.hidden = !shouldShowSetupBanner(mode);
     conversationView.render({
       session: selected,
+      presetName: selected ? resolveSessionPresetName(selected, agentPresets) : "",
       entries: selected ? conversationStore.entries(selected.id) : [],
       loading: selected ? hydratingConversations.has(selected.id) : false,
       error: selected ? conversationErrors.get(selected.id) ?? "" : "",
@@ -343,6 +349,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
         providerId: defaultModelSelection?.providerId,
         modelId: defaultModelSelection?.modelId,
         thinkingLevel: defaultModelSelection?.thinkingLevel,
+        presetName: selectedPreset ? selectedPreset.name : defaultPresetLabel,
         tools: selectedPreset ? [...selectedPreset.tools] : undefined,
       });
       draft = null;

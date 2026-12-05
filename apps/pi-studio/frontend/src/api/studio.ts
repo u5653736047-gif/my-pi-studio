@@ -188,6 +188,7 @@ function toGeneratedCreateSessionInput(input: CreateSessionInput): GeneratedCrea
     providerId: input.providerId,
     modelId: input.modelId,
     thinkingLevel: input.thinkingLevel,
+    presetName: input.presetName,
     tools: input.tools ? [...input.tools] : undefined,
   };
 }
@@ -203,6 +204,7 @@ function toSession(info: GeneratedSessionInfo): Session {
     modelProviderId: info.modelProviderId || undefined,
     modelId: info.modelId || undefined,
     thinkingLevel: info.thinkingLevel || undefined,
+    presetName: info.presetName || undefined,
     tools: info.tools ? [...info.tools] : undefined,
     runtime: info.runtime ?? "",
     createdAt: info.createdAt ?? "",

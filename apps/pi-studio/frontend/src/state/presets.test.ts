@@ -2,10 +2,13 @@ import type { AgentPreset } from "../models/preset";
 import {
   buildPresetTools,
   builtinToolOptions,
+  customPresetLabel,
+  defaultPresetLabel,
   extensionToolOptions,
   normalizePresetName,
   normalizePresetTools,
   resolveSelectedPresetId,
+  resolveSessionPresetName,
   splitPresetTools,
   summarizePresetTools,
   validatePresetInput,
@@ -90,6 +93,40 @@ assertEqual(
   summarizePresetTools(["read", "bash", "powershell", "edit", "write", "ls"]),
   "read, bash, powershell, edit 等 6 项",
   "summarizes long list",
+);
+
+assertEqual(
+  resolveSessionPresetName({ presetName: "已删除预设", tools: ["read", "bash", "edit", "write"] }, existing),
+  "已删除预设",
+  "prefers stored session preset name over preset list lookup",
+);
+assertEqual(
+  resolveSessionPresetName({ tools: ["write", "read", "edit", "bash"] }, existing),
+  "编码助手",
+  "matches legacy session tools against existing preset regardless of order",
+);
+assertEqual(
+  resolveSessionPresetName({ tools: ["ls"] }, existing),
+  defaultPresetLabel,
+  "falls back to default preset label for default tools",
+);
+assertEqual(
+  resolveSessionPresetName({}, existing),
+  defaultPresetLabel,
+  "falls back to default preset label when tools are absent",
+);
+assertEqual(
+  resolveSessionPresetName({ tools: ["read", "grep"] }, existing),
+  customPresetLabel,
+  "falls back to custom preset label for unmatched legacy tool snapshot",
+);
+assertEqual(
+  resolveSessionPresetName(
+    { presetName: defaultPresetLabel, tools: ["ls"] },
+    [{ ...existing[0]!, id: "p-ls", name: "仅目录", tools: ["ls"] }],
+  ),
+  defaultPresetLabel,
+  "preserves explicit default preset name even if another preset uses ls",
 );
 
 console.log("preset state tests passed");
