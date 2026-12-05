@@ -5,11 +5,11 @@
   "scripts": {
     "dev": "bun run build:host && mygo dev",
     "build": "bun run build:host && mygo build",
-    "build:host": "bun build --compile --outfile resources/windows-amd64/bin/pi-sdk-host.exe sdk-host/src/host.ts",
+    "build:host": "bun build --compile --root sdk-host --outfile resources/windows-amd64/bin/pi-sdk-host.exe sdk-host/src/host.ts sdk-host/src/extensions/codemode/worker.ts",
     "generate": "mygo generate",
     "dev:web": "vite frontend",
     "build:web": "tsc -p frontend --noEmit && vite build frontend",
-    "test:web": "bun frontend/src/state/sessions.test.ts && bun frontend/src/state/attention.test.ts && bun frontend/src/state/conversation.test.ts && bun frontend/src/state/conversation-run.test.ts && bun frontend/src/state/theme.test.ts",
+    "test:web": "bun frontend/src/state/sessions.test.ts && bun frontend/src/state/attention.test.ts && bun frontend/src/state/conversation.test.ts && bun frontend/src/state/conversation-run.test.ts && bun frontend/src/state/theme.test.ts && bun frontend/src/state/presets.test.ts",
     "typecheck": "tsc -p frontend --noEmit"
   },
   "dependencies": {

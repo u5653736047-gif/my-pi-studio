@@ -1,14 +1,18 @@
 import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import quickjsWasmPath from "quickjs-wasi/quickjs.wasm";
 import {
   createAgentSession,
+  createCodemodeExtension,
+  createToolSearchExtension,
   type ExtensionAPI,
   DefaultResourceLoader,
   ModelRuntime,
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { setEmbeddedQuickJSWasmPath } from "../../node_modules/@earendil-works/pi-coding-agent/dist/config.js";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -17,6 +21,8 @@ import {
   fauxToolCall,
   getSupportedThinkingLevels,
 } from "@earendil-works/pi-ai";
+
+setEmbeddedQuickJSWasmPath(quickjsWasmPath);
 
 type Command = {
   id?: string;
@@ -31,6 +37,7 @@ type Command = {
   providerId?: string;
   modelId?: string;
   thinkingLevel?: string;
+  tools?: unknown;
   loginId?: string;
   promptId?: string;
   value?: string;
@@ -43,6 +50,7 @@ type HostedSession = {
   activePrompt: Promise<void> | undefined;
   lastDisplayName: string;
   usesFaux: boolean;
+  tools: string[];
   cwd: string;
   agentDir: string;
 };
@@ -53,6 +61,19 @@ const FAUX_TOKENS_PER_SECOND = 80;
 const PI_PROMPT_PREAMBLE = "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.";
 const RULES_OPEN_TAG = "<rules>";
 const RULES_CLOSE_TAG = "</rules>";
+const DEFAULT_SESSION_TOOLS = ["ls"];
+const SUPPORTED_TOOLS = new Set([
+  "read",
+  "bash",
+  "powershell",
+  "edit",
+  "write",
+  "grep",
+  "find",
+  "ls",
+  "codemode",
+  "tool_search",
+]);
 
 function piSystemPromptWithoutDocs(systemPrompt: string): string {
   const rulesOpen = systemPrompt.indexOf(RULES_OPEN_TAG);
@@ -206,6 +227,58 @@ function normalizeThinkingLevel(value: string | undefined): string {
   return level && thinkingLevels.has(level) ? level : "medium";
 }
 
+function resolveSessionTools(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [...DEFAULT_SESSION_TOOLS];
+  if (!Array.isArray(raw)) throw new Error("tools must be an array");
+  const seen = new Set<string>();
+  const resolved: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") throw new Error(`Unsupported tool: ${String(item)}`);
+    const name = item.trim();
+    if (!SUPPORTED_TOOLS.has(name)) throw new Error(`Unsupported tool: ${item}`);
+    if (seen.has(name)) continue;
+    seen.add(name);
+    resolved.push(name);
+  }
+  if (resolved.length === 0) throw new Error("tools must contain at least one tool");
+  return resolved;
+}
+
+function contextToolNames(context: any): Set<string> {
+  const names = new Set<string>();
+  const messages = Array.isArray(context?.messages) ? context.messages : [];
+  for (const message of messages) {
+    if (message?.role !== "system") continue;
+    if (Array.isArray(message.toolsAdded)) {
+      for (const tool of message.toolsAdded) {
+        if (typeof tool?.name === "string" && tool.name) names.add(tool.name);
+      }
+    }
+    if (Array.isArray(message.toolsRemoved)) {
+      for (const tool of message.toolsRemoved) {
+        if (typeof tool?.name === "string" && tool.name) names.delete(tool.name);
+      }
+    }
+  }
+  return names;
+}
+
+function selectFauxToolCall(activeTools: ReadonlySet<string>) {
+  if (activeTools.has("codemode")) {
+    const code = activeTools.has("ls")
+      ? 'const entries = await tools.ls({ path: "." }); return entries || "codemode ok";'
+      : 'return "codemode ok";';
+    return fauxToolCall("codemode", { code });
+  }
+  if (activeTools.has("ls")) {
+    return fauxToolCall("ls", { path: "." });
+  }
+  if (activeTools.has("tool_search")) {
+    return fauxToolCall("tool_search", { query: "file" });
+  }
+  return undefined;
+}
+
 async function getRuntime(command: Command) {
   if (runtimePromise) return runtimePromise;
   if (!command.authPath) throw new Error("command requires authPath");
@@ -319,6 +392,7 @@ function describeSession(sessionId: string, hosted: HostedSession, command: Comm
     providerId: model?.provider ?? "",
     modelId: model?.id ?? "",
     thinkingLevel: hosted.session.thinkingLevel ?? normalizeThinkingLevel(command.thinkingLevel),
+    tools: hosted.session.getActiveToolNames?.() ?? [...hosted.tools],
   };
 }
 
@@ -358,10 +432,10 @@ async function ensureSession(command: Command) {
 
   const { model, usesFaux } = await targetModel(command);
   const thinkingLevel = normalizeThinkingLevel(command.thinkingLevel);
+  const tools = resolveSessionTools(command.tools);
 
   const settingsManager = SettingsManager.inMemory({
     cacheWarming: "off",
-    defaultTools: ["ls"],
   });
 
   const resourceLoader = new DefaultResourceLoader({
@@ -373,7 +447,11 @@ async function ensureSession(command: Command) {
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
-    extensionFactories: [piStudioSystemPromptExtension],
+    extensionFactories: [
+      piStudioSystemPromptExtension,
+      createCodemodeExtension(),
+      createToolSearchExtension(),
+    ],
   });
   await resourceLoader.reload();
 
@@ -388,7 +466,7 @@ async function ensureSession(command: Command) {
     settingsManager,
     sessionManager: manager,
     resourceLoader,
-    tools: ["ls"],
+    tools,
     thinkingLevel,
   });
 
@@ -399,6 +477,7 @@ async function ensureSession(command: Command) {
     activePrompt: undefined,
     lastDisplayName: "",
     usesFaux,
+    tools,
     cwd: command.cwd,
     agentDir: command.agentDir,
   };
@@ -427,17 +506,30 @@ async function startPrompt(command: Command) {
   const message = command.message ?? "请完成测试。";
 
   if (hosted.usesFaux && faux) {
-    const step = () => (context: any) => {
-      const last = context?.messages?.at(-1);
-      if (last?.role === "toolResult") {
-        return fauxAssistantMessage([fauxText(FAUX_FINAL_TEXT)]);
-      }
-      return fauxAssistantMessage([
-        fauxThinking(FAUX_THINKING_TEXT),
-        fauxToolCall("ls", { path: "." }),
+    const activeTools = new Set<string>(hosted.session.getActiveToolNames?.() ?? hosted.tools);
+    const initialCall = selectFauxToolCall(activeTools);
+    if (initialCall) {
+      const step = () => (context: any) => {
+        const last = context?.messages?.at(-1);
+        if (last?.role === "toolResult") {
+          return fauxAssistantMessage([fauxText(FAUX_FINAL_TEXT)]);
+        }
+        const available = contextToolNames(context);
+        const nextCall = selectFauxToolCall(available);
+        if (!nextCall) {
+          return fauxAssistantMessage([fauxThinking(FAUX_THINKING_TEXT), fauxText(FAUX_FINAL_TEXT)]);
+        }
+        return fauxAssistantMessage([
+          fauxThinking(FAUX_THINKING_TEXT),
+          nextCall,
+        ]);
+      };
+      faux.appendResponses([step(), step()]);
+    } else {
+      faux.appendResponses([
+        () => fauxAssistantMessage([fauxThinking(FAUX_THINKING_TEXT), fauxText(FAUX_FINAL_TEXT)]),
       ]);
-    };
-    faux.appendResponses([step(), step()]);
+    }
   }
 
   hosted.activePrompt = (async () => {
