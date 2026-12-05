@@ -178,7 +178,8 @@
   text-align: center;
 }
 
-.model-selector-settings {
+.model-selector-settings,
+.model-selector-retry {
   justify-self: center;
   margin: 0 auto 8px;
 }
