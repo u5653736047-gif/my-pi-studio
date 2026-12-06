@@ -124,11 +124,7 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     if (!state.enabled) return;
     open = true;
     step = state.selection
-      ? {
-          type: "levels",
-          providerId: state.selection.providerId,
-          modelId: state.selection.modelId,
-        }
+      ? { type: "models", providerId: state.selection.providerId }
       : { type: "providers" };
     draw();
     callbacks.onOpen();
