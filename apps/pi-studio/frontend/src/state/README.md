@@ -16,5 +16,11 @@ state/
 ├── sessions.test.ts  # 会话状态逻辑测试
 ├── sessions.ts  # 会话状态、排序、搜索和状态文字
 ├── theme.test.ts  # 主题状态逻辑测试
-└── theme.ts  # 主题状态与解析逻辑
+├── theme.ts  # 主题状态与解析逻辑
+├── tool-activity.test.ts  # 工具活动分组测试
+├── tool-activity.ts  # 连续工具调用分组逻辑
+├── tool-display-settings.test.ts  # 工具展开设置测试
+├── tool-display-settings.ts  # 工具展开设置解析和保存格式
+├── tool-file-change.test.ts  # 工具文件变更测试
+└── tool-file-change.ts  # write 和 edit 参数的文件变更解析逻辑
 ```
