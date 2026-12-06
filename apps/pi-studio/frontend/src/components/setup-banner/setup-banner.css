@@ -2,9 +2,9 @@
   flex: 0 0 auto;
   width: min(680px, calc(100% - 48px));
   margin: 0 auto 16px;
-  padding: 18px 22px;
+  padding: 16px 24px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-large);
+  border-radius: var(--radius-xlarge);
   background: var(--surface-raised);
   box-shadow: var(--shadow-small);
   text-align: center;
@@ -29,7 +29,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 9px;
+  gap: 8px;
   margin-top: 14px;
 }
 

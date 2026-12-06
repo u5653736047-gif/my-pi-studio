@@ -26,8 +26,13 @@
   --backdrop: rgb(15 15 15 / 32%);
   --shadow-small: 0 1px 2px rgb(0 0 0 / 5%), 0 4px 16px rgb(0 0 0 / 4%);
   --shadow-large: 0 18px 60px rgb(0 0 0 / 16%);
+  --radius-xsmall: 4px;
+  --radius-small: 8px;
   --radius-medium: 12px;
   --radius-large: 16px;
+  --radius-xlarge: 24px;
+  --radius-pill: 999px;
+  --radius-round: 50%;
   --sidebar-width: 288px;
   --navigation-rail-width: 48px;
   --top-navigation-height: 40px;

@@ -26,6 +26,12 @@ button {
   display: none !important;
 }
 
+@supports (corner-shape: superellipse(1.25)) {
+  :where(*) {
+    corner-shape: superellipse(1.25);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

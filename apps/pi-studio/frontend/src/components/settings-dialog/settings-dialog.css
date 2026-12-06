@@ -20,9 +20,9 @@
 .modal-card {
   position: relative;
   width: min(560px, calc(100vw - 48px));
-  padding: 22px;
+  padding: 16px;
   border: 1px solid var(--line-strong);
-  border-radius: 18px;
+  border-radius: var(--radius-xlarge);
   background: var(--surface-raised);
   box-shadow: var(--shadow-large);
 }
@@ -34,7 +34,7 @@
   height: 30px;
   place-items: center;
   padding: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -53,7 +53,7 @@
 
 .field {
   display: grid;
-  gap: 7px;
+  gap: 8px;
 }
 
 .field > span {
@@ -65,9 +65,9 @@
 .field input {
   width: 100%;
   height: 38px;
-  padding: 0 11px;
+  padding: 0 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 9px;
+  border-radius: var(--radius-small);
   outline: 0;
   background: var(--surface);
   color: var(--text);
@@ -95,14 +95,14 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 18px 10px 14px;
+  padding: 16px;
   border-right: 1px solid var(--line);
   background: var(--bg-soft);
 }
 
 .settings-dialog-sidebar-title {
-  margin: 0 0 14px;
-  padding: 2px 10px 0;
+  margin: 0 0 12px;
+  padding: 0 12px;
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -111,18 +111,18 @@
 .settings-dialog-nav {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .settings-dialog-nav-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
   height: 34px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   background: transparent;
   color: var(--text-soft);
   cursor: pointer;
@@ -177,7 +177,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 18px 24px 14px;
+  padding: 16px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -203,7 +203,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding: 16px 24px 20px;
+  padding: 16px;
   overflow: hidden;
 }
 
@@ -233,12 +233,12 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 24px;
-  padding: 14px 0;
+  padding: 16px 0;
   border-bottom: 1px solid var(--line);
 }
 
 .settings-dialog-row:first-child {
-  padding-top: 2px;
+  padding-top: 0;
 }
 
 .settings-dialog-row:last-child {
@@ -273,10 +273,10 @@
   display: inline-grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
-  gap: 2px;
-  padding: 3px;
+  gap: 4px;
+  padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-medium);
   background: var(--bg-soft);
 }
 
@@ -284,12 +284,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 74px;
   height: 28px;
-  padding: 0 11px;
+  padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-small);
   background: transparent;
   color: var(--text-soft);
   cursor: pointer;
@@ -363,7 +363,7 @@
 }
 
 .settings-dialog-message {
-  padding: 18px 4px;
+  padding: 16px 4px;
   color: var(--muted);
   font-size: 13px;
   text-align: center;
@@ -375,9 +375,9 @@
 
 .settings-dialog-error {
   margin-bottom: 12px;
-  padding: 10px 11px;
+  padding: 12px;
   border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
-  border-radius: 9px;
+  border-radius: var(--radius-small);
   background: var(--danger-soft);
   color: var(--danger);
   font-size: 13px;
@@ -393,19 +393,19 @@
   display: grid;
   flex: 1;
   align-content: start;
-  gap: 2px;
+  gap: 4px;
   min-height: 0;
-  margin: 0 -10px;
-  padding: 0 2px;
+  margin: 0 -8px;
+  padding: 0;
   overflow-y: auto;
 }
 
 .settings-dialog-provider {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 9px;
+  gap: 12px;
+  padding: 8px;
+  border-radius: var(--radius-large);
 }
 
 .settings-dialog-provider:hover {
@@ -415,7 +415,7 @@
 .settings-dialog-provider-main {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
   flex: 1;
 }
@@ -430,8 +430,8 @@
 
 .settings-dialog-provider-status {
   flex-shrink: 0;
-  padding: 1px 8px;
-  border-radius: 8px;
+  padding: 0 8px;
+  border-radius: var(--radius-xsmall);
   background: var(--surface-muted);
   color: var(--muted);
   font-size: 11px;
@@ -450,12 +450,12 @@
 .settings-dialog-provider-actions {
   display: flex;
   flex-shrink: 0;
-  gap: 6px;
+  gap: 8px;
 }
 
 .settings-dialog-provider-actions .button {
   min-height: 27px;
-  padding: 0 10px;
+  padding: 0 12px;
   font-size: 12px;
 }
 
@@ -480,9 +480,9 @@
 .settings-dialog-prompt select {
   width: 100%;
   height: 38px;
-  padding: 0 11px;
+  padding: 0 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 9px;
+  border-radius: var(--radius-small);
   outline: 0;
   background: var(--surface);
   color: var(--text);
@@ -495,7 +495,7 @@
 .settings-dialog-login-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 9px;
+  gap: 8px;
   margin-top: 18px;
 }
 
@@ -517,7 +517,7 @@
   }
 
   .settings-dialog-sidebar {
-    padding: 14px 16px 10px;
+    padding: 16px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
@@ -540,9 +540,9 @@
 .settings-dialog-select {
   min-width: 118px;
   min-height: 30px;
-  padding: 0 9px;
+  padding: 0 8px;
   border: 1px solid var(--line-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   background: var(--surface);
   color: var(--text);
   font-size: 12px;

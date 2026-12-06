@@ -3,9 +3,9 @@
   flex: 0 0 auto;
   width: min(760px, calc(100% - 48px));
   margin: 0 auto 16px;
-  padding: 11px 14px 10px;
+  padding: 16px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-large);
+  border-radius: var(--radius-xlarge);
   background: var(--surface-raised);
   box-shadow: var(--shadow-small);
 }
@@ -13,14 +13,14 @@
 .composer-centered {
   width: min(680px, calc(100% - 48px));
   margin-bottom: 0;
-  padding: 13px 15px 11px;
+  padding: 16px;
 }
 
 .composer-workspace {
   position: absolute;
   bottom: calc(100% + 8px);
-  left: 2px;
-  max-width: calc(100% - 4px);
+  left: 4px;
+  max-width: calc(100% - 8px);
   color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
@@ -34,7 +34,7 @@
 
 .composer-input-wrap {
   position: relative;
-  padding: 0 2px;
+  padding: 0;
 }
 
 
@@ -46,7 +46,7 @@
   left: 0;
   overflow: hidden;
   border: 1px solid var(--line-strong);
-  border-radius: 14px;
+  border-radius: var(--radius-large);
   background: var(--surface-raised);
   box-shadow: var(--shadow-large);
   transform-origin: bottom center;
@@ -70,7 +70,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-muted);
   color: var(--muted);
@@ -85,19 +85,19 @@
 
 .prompt-composer-slash-items {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   max-height: 292px;
-  padding: 6px;
+  padding: 8px;
   overflow-y: auto;
 }
 
 .prompt-composer-slash-item {
   display: grid;
   width: 100%;
-  gap: 1px;
-  padding: 7px 9px;
+  gap: 0;
+  padding: 8px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--radius-small);
   background: transparent;
   color: var(--text);
   cursor: pointer;
@@ -137,7 +137,7 @@
   width: 100%;
   max-height: 200px;
   min-height: 42px;
-  padding: 2px 0;
+  padding: 0;
   resize: none;
   border: 0;
   outline: 0;
@@ -160,10 +160,10 @@
 }
 
 .composer-error {
-  margin: 8px 2px 0;
-  padding: 9px 10px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
-  border-radius: 9px;
+  border-radius: var(--radius-small);
   background: var(--danger-soft);
   color: var(--danger);
   font-size: 13px;
@@ -179,7 +179,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
@@ -188,18 +188,20 @@
 .prompt-composer-attachments {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 2px 8px;
+  gap: 8px;
+  margin: 0 0 8px;
 }
 
 .prompt-composer-attachment-chip {
   display: inline-flex;
   align-items: center;
   max-width: 260px;
-  gap: 5px;
-  padding: 3px 4px 3px 7px;
+  min-height: 24px;
+  gap: 4px;
+  padding: 0 4px 0 8px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: var(--surface-muted);
   color: var(--text-soft);
   font-size: 12px;
@@ -233,7 +235,8 @@
   width: 18px;
   height: 18px;
   padding: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
+  corner-shape: round;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -264,7 +267,7 @@
   width: 30px;
   min-height: 30px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-small);
 }
 
 .prompt-composer-attachment-trigger-icon {
@@ -284,13 +287,15 @@
   left: 0;
   width: 148px;
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-large);
   background: var(--surface-raised);
   box-shadow: var(--shadow-large);
 }
 
 .prompt-composer-attachment-menu-inner {
-  padding: 5px;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
 }
 
 .prompt-composer-attachment-menu-item {
@@ -298,8 +303,8 @@
   width: 100%;
   align-items: center;
   gap: 8px;
-  padding: 7px 8px;
-  border-radius: 8px;
+  padding: 8px;
+  border-radius: var(--radius-small);
   background: transparent;
   color: var(--text);
   cursor: pointer;
@@ -327,14 +332,14 @@
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   margin-left: auto;
 }
 
 .composer-actions .button {
   min-height: 30px;
-  padding: 0 11px;
-  border-radius: 8px;
+  padding: 0 12px;
+  border-radius: var(--radius-small);
   font-size: 12.5px;
 }
 
