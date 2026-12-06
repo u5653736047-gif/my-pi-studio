@@ -29,6 +29,8 @@ state/
 ├── theme.ts  # 主题状态与解析逻辑
 ├── tool-activity.test.ts  # 工具活动分组测试
 ├── tool-activity.ts  # 连续工具调用分组逻辑
+├── tool-codemode.test.ts  # codemode 卡片解析测试
+├── tool-codemode.ts  # codemode 脚本预览、嵌套调用和输出解析逻辑
 ├── tool-display-settings.test.ts  # 工具展开设置测试
 ├── tool-display-settings.ts  # 工具展开设置解析和保存格式
 ├── tool-file-change.test.ts  # 工具文件变更测试

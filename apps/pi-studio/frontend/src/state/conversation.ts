@@ -42,9 +42,12 @@ export type ToolConversationBlock = {
   order: number;
   revision: number;
   toolCallId: string;
+  parentToolCallId?: string;
   name: string;
   argumentsText: string;
   output: string;
+  details?: unknown;
+  nestedTools?: ToolConversationBlock[];
   status: ToolConversationStatus;
   isError: boolean;
   durationMs?: number;
@@ -92,6 +95,7 @@ type JsonObject = Record<string, unknown>;
 type IndexedToolBlock = {
   entry: AssistantConversationEntry;
   block: ToolConversationBlock;
+  rootBlock?: ToolConversationBlock;
 };
 
 type ConversationProjection = {
@@ -426,37 +430,55 @@ function applyMessageEnd(projection: ConversationProjection, event: SessionEvent
 }
 
 function applyToolExecutionStart(projection: ConversationProjection, event: SessionEvent, data: JsonObject): void {
-  const target = toolBlockForExecution(projection, event, data);
+  const parentToolCallId = stringField(data, "parentToolCallId");
+  const target = parentToolCallId
+    ? nestedToolBlockForExecution(projection, event, data, parentToolCallId)
+    : toolBlockForExecution(projection, event, data);
   if (!target) return;
-  const { entry, block } = target;
+  const { entry, block, rootBlock } = target;
   block.status = "running";
   block.name = stringField(data, "toolName") || block.name;
   block.startedAt = block.startedAt || event.time;
   if ("args" in data) block.argumentsText = formatJson(data.args);
-  indexToolBlock(projection, entry, block);
-  touchBlock(entry, block);
+  indexToolBlock(projection, entry, block, rootBlock);
+  touchToolTarget(entry, block, rootBlock);
 }
 
 function applyToolExecutionUpdate(projection: ConversationProjection, event: SessionEvent, data: JsonObject): void {
-  const target = toolBlockForExecution(projection, event, data);
+  const parentToolCallId = stringField(data, "parentToolCallId");
+  const target = parentToolCallId
+    ? nestedToolBlockForExecution(projection, event, data, parentToolCallId)
+    : toolBlockForExecution(projection, event, data);
   if (!target) return;
-  const { entry, block } = target;
+  const { entry, block, rootBlock } = target;
   block.status = "running";
-  block.output = toolResultText(data.partialResult);
-  touchBlock(entry, block);
+  const details = toolResultDetails(data.partialResult);
+  if (details !== undefined) block.details = details;
+  const omitDetailsFallback = block.name === "codemode";
+  const output = toolResultText(data.partialResult, omitDetailsFallback);
+  if (output || !omitDetailsFallback) block.output = output;
+  touchToolTarget(entry, block, rootBlock);
 }
 
 function applyToolExecutionEnd(projection: ConversationProjection, event: SessionEvent, data: JsonObject): void {
-  const target = toolBlockForExecution(projection, event, data);
+  const parentToolCallId = stringField(data, "parentToolCallId");
+  const target = parentToolCallId
+    ? nestedToolBlockForExecution(projection, event, data, parentToolCallId)
+    : toolBlockForExecution(projection, event, data);
   if (!target) return;
-  const { entry, block } = target;
+  const { entry, block, rootBlock } = target;
   block.isError = booleanField(data, "isError");
   block.status = block.isError ? "failed" : "completed";
-  block.output = toolResultText(data.result);
+  const details = toolResultDetails(data.result);
+  if (details !== undefined) block.details = details;
+  block.output = toolResultText(data.result, block.name === "codemode");
   block.endedAt = event.time;
   const durationMs = numberField(data, "durationMs");
   block.durationMs = durationMs > 0 ? durationMs : undefined;
-  touchBlock(entry, block);
+  if (!parentToolCallId && block.nestedTools) {
+    settleNestedTools(block.nestedTools, "stopped", event.time);
+  }
+  touchToolTarget(entry, block, rootBlock);
 }
 
 function createAssistantEntry(event: SessionEvent, round?: ConversationRound): AssistantConversationEntry {
@@ -544,6 +566,39 @@ function applyToolCall(
   }
   if (block.status === "preparing") block.status = "pending";
   indexToolBlock(projection, entry, block);
+}
+
+function nestedToolBlockForExecution(
+  projection: ConversationProjection,
+  event: SessionEvent,
+  data: JsonObject,
+  parentToolCallId: string,
+): IndexedToolBlock | undefined {
+  const toolCallId = stringField(data, "toolCallId");
+  if (toolCallId) {
+    const existing = projection.toolBlocks.get(toolCallId);
+    if (existing) return existing;
+  }
+  const parent = projection.toolBlocks.get(parentToolCallId);
+  if (!parent) return undefined;
+  const rootBlock = parent.rootBlock ?? parent.block;
+  const nestedTools = rootBlock.nestedTools ?? (rootBlock.nestedTools = []);
+  const block: ToolConversationBlock = {
+    kind: "tool",
+    id: `${rootBlock.id}-nested-${event.sequence}`,
+    order: nestedTools.length,
+    revision: 0,
+    toolCallId,
+    parentToolCallId: rootBlock.toolCallId || parentToolCallId,
+    name: stringField(data, "toolName"),
+    argumentsText: "args" in data ? formatJson(data.args) : "",
+    output: "",
+    status: "pending",
+    isError: false,
+  };
+  nestedTools.push(block);
+  indexToolBlock(projection, parent.entry, block, rootBlock);
+  return { entry: parent.entry, block, rootBlock };
 }
 
 function toolBlockForExecution(
@@ -654,9 +709,20 @@ function indexToolBlock(
   projection: ConversationProjection,
   entry: AssistantConversationEntry,
   block: ToolConversationBlock,
+  rootBlock?: ToolConversationBlock,
 ): void {
   if (!block.toolCallId) return;
-  projection.toolBlocks.set(block.toolCallId, { entry, block });
+  projection.toolBlocks.set(block.toolCallId, rootBlock ? { entry, block, rootBlock } : { entry, block });
+}
+
+function touchToolTarget(
+  entry: AssistantConversationEntry,
+  block: ToolConversationBlock,
+  rootBlock?: ToolConversationBlock,
+): void {
+  block.revision += 1;
+  if (rootBlock && rootBlock !== block) rootBlock.revision += 1;
+  entry.revision += 1;
 }
 
 function touchBlock(entry: AssistantConversationEntry, block: ConversationBlock): void {
@@ -714,6 +780,10 @@ function settleProjection(
   for (const entry of finished) {
     for (const block of entry.blocks) {
       if (block.kind !== "tool") continue;
+      if (block.nestedTools && settleNestedTools(block.nestedTools, status, endedAt)) {
+        block.revision += 1;
+        entry.revision += 1;
+      }
       if (block.status !== "preparing" && block.status !== "pending" && block.status !== "running") continue;
       block.status = status === "stopped" ? "stopped" : "failed";
       block.isError = status === "error";
@@ -726,6 +796,23 @@ function settleProjection(
     }
   }
   return finished;
+}
+
+function settleNestedTools(
+  nestedTools: ToolConversationBlock[],
+  status: "stopped" | "error",
+  endedAt: string,
+): boolean {
+  let changed = false;
+  for (const block of nestedTools) {
+    if (block.status !== "preparing" && block.status !== "pending" && block.status !== "running") continue;
+    block.status = status === "stopped" ? "stopped" : "failed";
+    block.isError = status === "error";
+    if (!block.endedAt && endedAt) block.endedAt = endedAt;
+    block.revision += 1;
+    changed = true;
+  }
+  return changed;
 }
 
 function addNotice(
@@ -746,14 +833,20 @@ function addNotice(
   });
 }
 
-function toolResultText(result: unknown): string {
+function toolResultDetails(result: unknown): unknown {
+  const object = asObject(result);
+  if (!object || object.details == null || isEmptyObject(object.details)) return undefined;
+  return object.details;
+}
+
+function toolResultText(result: unknown, omitDetailsFallback = false): string {
   if (typeof result === "string") return result;
   const object = asObject(result);
   if (!object) return result == null ? "" : formatJson(result);
   const content = messageContentText(object.content);
   if (content) return content;
   if (object.structuredContent != null) return formatJson(object.structuredContent);
-  if (object.details != null && !isEmptyObject(object.details)) return formatJson(object.details);
+  if (!omitDetailsFallback && object.details != null && !isEmptyObject(object.details)) return formatJson(object.details);
   return "";
 }
 

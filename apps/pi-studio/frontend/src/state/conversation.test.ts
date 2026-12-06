@@ -297,4 +297,81 @@ assertTrue(
   "empty model change adds no notice",
 );
 
+const codemodeStore = new ConversationStore();
+codemodeStore.ingest(event(1, "pi", "message_start", { message: { role: "assistant" } }));
+codemodeStore.ingest(event(2, "pi", "tool_execution_start", {
+  toolCallId: "cm-1",
+  toolName: "codemode",
+  args: { code: 'const x = await tools.ls({ path: "." }); return x;' },
+}, "2026-12-04T10:06:00.000Z"));
+codemodeStore.ingest(event(3, "pi", "tool_execution_start", {
+  toolCallId: "cm-1/1",
+  toolName: "ls",
+  args: { path: "." },
+  parentToolCallId: "cm-1",
+}, "2026-12-04T10:06:00.100Z"));
+codemodeStore.ingest(event(4, "pi", "tool_execution_update", {
+  toolCallId: "cm-1",
+  toolName: "codemode",
+  partialResult: {
+    content: [],
+    details: { calls: [{ id: "cm-1/1", name: "ls", args: '{"path":"."}', status: "running" }] },
+  },
+}, "2026-12-04T10:06:00.150Z"));
+codemodeStore.ingest(event(5, "pi", "tool_execution_end", {
+  toolCallId: "cm-1/1",
+  toolName: "ls",
+  result: { content: [{ type: "text", text: "README.md" }] },
+  isError: false,
+  durationMs: 4,
+  parentToolCallId: "cm-1",
+}, "2026-12-04T10:06:00.200Z"));
+const runningCodemode = toolBlocks(requireAssistant(codemodeStore));
+assertEqual(runningCodemode.length, 1, "nested parentToolCallId events do not create top-level tool blocks");
+assertEqual(runningCodemode[0]?.output, "", "codemode partial details do not dump JSON into output");
+assertTrue(runningCodemode[0]?.details !== undefined, "codemode partial update captures structured details");
+assertEqual(runningCodemode[0]?.nestedTools?.length, 1, "nested parentToolCallId events attach to parent nestedTools");
+assertEqual(runningCodemode[0]?.nestedTools?.[0]?.toolCallId, "cm-1/1", "nested tool keeps its own toolCallId");
+assertEqual(runningCodemode[0]?.nestedTools?.[0]?.parentToolCallId, "cm-1", "nested tool keeps parentToolCallId");
+assertEqual(runningCodemode[0]?.nestedTools?.[0]?.name, "ls", "nested tool keeps its tool name");
+assertEqual(runningCodemode[0]?.nestedTools?.[0]?.status, "completed", "nested tool tracks completion status");
+assertEqual(runningCodemode[0]?.nestedTools?.[0]?.output, "README.md", "nested tool captures full output");
+assertEqual(runningCodemode[0]?.nestedTools?.[0]?.durationMs, 4, "nested tool keeps duration");
+codemodeStore.ingest(event(6, "pi", "tool_execution_end", {
+  toolCallId: "cm-1",
+  toolName: "codemode",
+  result: {
+    content: [
+      { type: "text", text: "Script completed\nWall time 0.2 seconds\nOutput:\n" },
+      { type: "text", text: "README.md" },
+    ],
+    details: {
+      calls: [{ id: "cm-1/1", name: "ls", args: '{"path":"."}', status: "ok", durationMs: 4 }],
+    },
+  },
+  isError: false,
+  durationMs: 200,
+}, "2026-12-04T10:06:00.300Z"));
+const finishedCodemode = toolBlocks(requireAssistant(codemodeStore))[0];
+assertTrue(finishedCodemode?.details !== undefined, "codemode end preserves structured details");
+assertTrue(finishedCodemode?.output.includes("README.md") ?? false, "codemode end preserves text output");
+
+const abortedNestedStore = new ConversationStore();
+abortedNestedStore.ingest(event(1, "user", "prompt", { text: "执行脚本" }));
+abortedNestedStore.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+abortedNestedStore.ingest(event(3, "pi", "tool_execution_start", {
+  toolCallId: "cm-abort",
+  toolName: "codemode",
+  args: { code: 'await tools.bash({ command: "sleep 10" });' },
+}, "2026-12-04T10:07:00.000Z"));
+abortedNestedStore.ingest(event(4, "pi", "tool_execution_start", {
+  toolCallId: "cm-abort/1",
+  toolName: "bash",
+  args: { command: "sleep 10" },
+  parentToolCallId: "cm-abort",
+}, "2026-12-04T10:07:00.100Z"));
+abortedNestedStore.ingest(event(5, "pi", "agent_settled", { aborted: true }, "2026-12-04T10:07:02.000Z"));
+const abortedNested = toolBlocks(requireAssistant(abortedNestedStore))[0]?.nestedTools?.[0];
+assertEqual(abortedNested?.status, "stopped", "abort stops active nested tools");
+
 console.log("conversation state tests passed");
