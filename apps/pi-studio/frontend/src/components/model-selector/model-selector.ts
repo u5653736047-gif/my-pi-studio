@@ -30,6 +30,27 @@ type SelectorStep =
   | { type: "models"; providerId: string }
   | { type: "levels"; providerId: string; modelId: string };
 
+type TransitionTarget =
+  | { type: "header" }
+  | { type: "provider"; providerId: string }
+  | { type: "model"; providerId: string; modelId: string };
+
+type SnapshotBox = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+
+type ElementSnapshot = {
+  element: HTMLElement;
+  box: SnapshotBox;
+};
+
+type ActiveStepTransition = {
+  cancel(): void;
+};
+
 const initialState: ModelSelectorState = {
   providers: [],
   selection: null,
@@ -57,20 +78,26 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
             </div>
           </div>
           <div class="model-selector-error hidden" data-model-error role="alert"></div>
-          <div class="model-selector-items" data-model-items></div>
+          <div class="model-selector-list-viewport" data-model-list-viewport>
+            <div class="model-selector-items" data-model-items></div>
+          </div>
         </div>
       </div>
+      <div class="model-selector-transition-layer" data-model-transition-layer aria-hidden="true" inert></div>
     </div>
   `;
 
   const trigger = requiredElement<HTMLButtonElement>(element, "[data-model-trigger]");
   const triggerLabel = requiredElement<HTMLSpanElement>(element, "[data-model-trigger-label]");
   const menu = requiredElement<HTMLDivElement>(element, "[data-model-menu]");
+  const header = requiredElement<HTMLDivElement>(element, ".model-selector-header");
   const backButton = requiredElement<HTMLButtonElement>(element, "[data-model-back]");
   const title = requiredElement<HTMLElement>(element, "[data-model-title]");
   const subtitle = requiredElement<HTMLSpanElement>(element, "[data-model-subtitle]");
   const error = requiredElement<HTMLDivElement>(element, "[data-model-error]");
+  const listViewport = requiredElement<HTMLDivElement>(element, "[data-model-list-viewport]");
   const items = requiredElement<HTMLDivElement>(element, "[data-model-items]");
+  const transitionLayer = requiredElement<HTMLDivElement>(element, "[data-model-transition-layer]");
 
   requiredElement(element, ".model-selector-trigger-chevron").append(createIcon("chevron-down"));
   backButton.append(createIcon("chevron-left"));
@@ -78,6 +105,7 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
   let state = initialState;
   let open = false;
   let step: SelectorStep = { type: "providers" };
+  let activeTransition: ActiveStepTransition | null = null;
   let lastProviders: ModelProvider[] | null = null;
   let lastRenderKey = "";
 
@@ -138,11 +166,231 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
 
   function goBack(): void {
     if (step.type === "levels") {
-      step = { type: "models", providerId: step.providerId };
-    } else {
-      step = { type: "providers" };
+      navigateToStep(
+        { type: "models", providerId: step.providerId },
+        header,
+        { type: "model", providerId: step.providerId, modelId: step.modelId },
+      );
+      return;
     }
-    draw();
+    if (step.type === "models") {
+      navigateToStep(
+        { type: "providers" },
+        header,
+        { type: "provider", providerId: step.providerId },
+      );
+    }
+  }
+
+  function navigateToStep(
+    nextStep: SelectorStep,
+    sourceElement: HTMLElement,
+    target: TransitionTarget,
+  ): void {
+    if (activeTransition) return;
+    if (!canAnimateStepTransition()) {
+      step = nextStep;
+      draw();
+      return;
+    }
+
+    const source = snapshotElement(sourceElement);
+    const previousItems = snapshotElement(items);
+    const previousHeader = target.type === "header" ? snapshotElement(header) : null;
+    const previousListHeight = listViewport.getBoundingClientRect().height;
+    step = nextStep;
+    draw({ preserveTransition: true, focus: false });
+    playStepTransition(target, source, previousItems, previousListHeight, previousHeader);
+  }
+
+  function canAnimateStepTransition(): boolean {
+    return !state.loading
+      && state.error.length === 0
+      && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function playStepTransition(
+    target: TransitionTarget,
+    source: ElementSnapshot,
+    previousItems: ElementSnapshot,
+    previousListHeight: number,
+    previousHeader: ElementSnapshot | null,
+  ): void {
+    const targetElement = transitionTargetElement(target);
+    if (!targetElement) {
+      scheduleFocus();
+      return;
+    }
+    const targetSnapshot = snapshotElement(targetElement);
+    const nextListHeight = listViewport.getBoundingClientRect().height;
+    targetElement.classList.add("model-selector-transition-target-hidden");
+
+    prepareTransitionClone(previousItems.element, previousItems.box);
+    previousItems.element.classList.add("model-selector-items-ghost");
+    const clones = [previousItems.element];
+    if (previousHeader) {
+      prepareTransitionClone(previousHeader.element, previousHeader.box);
+      clones.push(previousHeader.element);
+    }
+    prepareTransitionClone(source.element, source.box);
+    prepareTransitionClone(targetSnapshot.element, source.box);
+    targetSnapshot.element.style.opacity = "0";
+    clones.push(source.element, targetSnapshot.element);
+    transitionLayer.replaceChildren(...clones);
+
+    const morphDuration = 240;
+    const pauseDuration = 70;
+    const revealDuration = 240;
+    const revealDelay = morphDuration + pauseDuration;
+    const easing = "cubic-bezier(0.4, 0, 0.2, 1)";
+    const sourceBox = cssBox(source.box);
+    const targetBox = cssBox(targetSnapshot.box);
+    const animations = [
+      previousItems.element.animate([
+        { clipPath: "inset(0 0 0 0)", opacity: 1 },
+        { clipPath: "inset(0 0 100% 0)", opacity: 0.2, offset: 0.75 },
+        { clipPath: "inset(0 0 100% 0)", opacity: 0 },
+      ], {
+        duration: 120,
+        easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+        fill: "forwards",
+      }),
+      listViewport.animate([
+        { height: `${previousListHeight}px` },
+        { height: `${nextListHeight}px` },
+      ], {
+        delay: revealDelay,
+        duration: revealDuration,
+        easing,
+        fill: "both",
+      }),
+      items.animate([
+        { clipPath: "inset(0 0 100% 0)", opacity: 0, transform: "translateY(-12px)" },
+        { clipPath: "inset(0 0 0 0)", opacity: 1, transform: "translateY(0)" },
+      ], {
+        delay: revealDelay,
+        duration: revealDuration,
+        easing,
+        fill: "both",
+      }),
+      source.element.animate([
+        { ...sourceBox },
+        { ...targetBox },
+      ], {
+        duration: morphDuration,
+        easing,
+        fill: "forwards",
+      }),
+      source.element.animate([
+        { opacity: 1 },
+        { opacity: 0 },
+      ], {
+        delay: morphDuration - 70,
+        duration: 40,
+        easing: "linear",
+        fill: "both",
+      }),
+      targetSnapshot.element.animate([
+        { ...sourceBox },
+        { ...targetBox },
+      ], {
+        duration: morphDuration,
+        easing,
+        fill: "forwards",
+      }),
+      targetSnapshot.element.animate([
+        { opacity: 0 },
+        { opacity: 1 },
+      ], {
+        delay: morphDuration - 40,
+        duration: 40,
+        easing: "linear",
+        fill: "both",
+      }),
+    ];
+    if (previousHeader) {
+      animations.push(previousHeader.element.animate([
+        { opacity: 1 },
+        { opacity: 0 },
+      ], {
+        duration: 100,
+        easing: "linear",
+        fill: "both",
+      }));
+    }
+    if (target.type !== "header") {
+      animations.push(header.animate([
+        { opacity: 0 },
+        { opacity: 1 },
+      ], {
+        delay: 110,
+        duration: 110,
+        easing: "linear",
+        fill: "both",
+      }));
+    }
+
+    let cleaned = false;
+    const cleanup = (cancelled: boolean): void => {
+      if (cleaned) return;
+      cleaned = true;
+      for (const animation of animations) animation.cancel();
+      targetElement.classList.remove("model-selector-transition-target-hidden");
+      transitionLayer.replaceChildren();
+      if (activeTransition?.cancel === cancel) activeTransition = null;
+      if (!cancelled) scheduleFocus();
+    };
+    const cancel = (): void => cleanup(true);
+    activeTransition = { cancel };
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => cleanup(false));
+  }
+
+  function transitionTargetElement(target: TransitionTarget): HTMLElement | null {
+    if (target.type === "header") return header;
+    const button = itemButtons().find((item) => {
+      if (target.type === "provider") {
+        return item.dataset.providerId === target.providerId && !item.dataset.modelId;
+      }
+      return item.dataset.providerId === target.providerId && item.dataset.modelId === target.modelId;
+    });
+    return button ?? null;
+  }
+
+  function snapshotElement(element: HTMLElement): ElementSnapshot {
+    const layerBox = transitionLayer.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return {
+      element: element.cloneNode(true) as HTMLElement,
+      box: {
+        left: box.left - layerBox.left,
+        top: box.top - layerBox.top,
+        width: box.width,
+        height: box.height,
+      },
+    };
+  }
+
+  function prepareTransitionClone(clone: HTMLElement, box: SnapshotBox): void {
+    clone.classList.add("model-selector-transition-clone");
+    clone.setAttribute("aria-hidden", "true");
+    clone.style.left = `${box.left}px`;
+    clone.style.top = `${box.top}px`;
+    clone.style.width = `${box.width}px`;
+    clone.style.height = `${box.height}px`;
+    clone.style.margin = "0";
+  }
+
+  function cssBox(box: SnapshotBox): Record<string, string> {
+    return {
+      left: `${box.left}px`,
+      top: `${box.top}px`,
+      width: `${box.width}px`,
+      height: `${box.height}px`,
+    };
+  }
+
+  function cancelStepTransition(): void {
+    activeTransition?.cancel();
   }
 
   function itemButtons(): HTMLButtonElement[] {
@@ -209,7 +457,8 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     trigger.title = `${provider?.name ?? selection.providerId} / ${modelName} / ${levelLabel}`;
   }
 
-  function draw(): void {
+  function draw(options: { preserveTransition?: boolean; focus?: boolean } = {}): void {
+    if (!options.preserveTransition) cancelStepTransition();
     menu.dataset.dropdownOpen = open ? "true" : "false";
     menu.toggleAttribute("inert", !open);
     menu.setAttribute("aria-hidden", open ? "false" : "true");
@@ -235,13 +484,13 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     }
     if (state.loading && state.providers.length === 0) {
       items.append(createMessage("正在加载模型服务…"));
-      scheduleFocus();
+      if (options.focus !== false) scheduleFocus();
       return;
     }
     if (step.type === "providers") drawProviders();
     if (step.type === "models") drawModels(step.providerId);
     if (step.type === "levels") drawThinkingLevels(step.providerId, step.modelId);
-    scheduleFocus();
+    if (options.focus !== false) scheduleFocus();
   }
 
   function renderHeader(): void {
@@ -283,9 +532,13 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
         trailing: "chevron-right",
         active: state.selection?.providerId === provider.id,
       });
+      button.dataset.providerId = provider.id;
       button.addEventListener("click", () => {
-        step = { type: "models", providerId: provider.id };
-        draw();
+        navigateToStep(
+          { type: "models", providerId: provider.id },
+          button,
+          { type: "header" },
+        );
       });
       items.append(button);
     }
@@ -305,9 +558,14 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
         trailing: "chevron-right",
         active: state.selection?.providerId === providerId && state.selection.modelId === model.id,
       });
+      button.dataset.providerId = providerId;
+      button.dataset.modelId = model.id;
       button.addEventListener("click", () => {
-        step = { type: "levels", providerId, modelId: model.id };
-        draw();
+        navigateToStep(
+          { type: "levels", providerId, modelId: model.id },
+          button,
+          { type: "header" },
+        );
       });
       items.append(button);
     }
