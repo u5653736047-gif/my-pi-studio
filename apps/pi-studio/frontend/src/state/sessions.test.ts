@@ -2,6 +2,7 @@ import type { Session } from "../models/session";
 import {
   formatRelativeTime,
   groupSessionsByWorkspace,
+  listWorkspaceOptions,
   newSessionWorkspacePath,
   sessionWorkspaceKey,
   workspaceName,
@@ -80,6 +81,21 @@ assertEqual(
   newSessionWorkspacePath([], undefined),
   "",
   "new session without sessions has no workspace",
+);
+
+const draftWorkspaceOptions = listWorkspaceOptions(workspaceSessions, "D:/CODE/draft");
+assertEqual(
+  draftWorkspaceOptions.map((option) => option.projectPath).join(","),
+  "D:/CODE/draft,D:/CODE/new,D:/CODE/old",
+  "workspace options put a new draft workspace first",
+);
+assertEqual(draftWorkspaceOptions[0]?.name, "draft", "workspace option uses the directory name");
+
+const existingWorkspaceOptions = listWorkspaceOptions(workspaceSessions, "D:\\CODE\\new\\");
+assertEqual(
+  existingWorkspaceOptions.map((option) => option.projectPath).join(","),
+  "D:/CODE/new,D:/CODE/old",
+  "workspace options do not duplicate the current workspace",
 );
 
 const createdOnlySessions = [

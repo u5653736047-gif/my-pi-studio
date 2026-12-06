@@ -21,7 +21,6 @@
   bottom: calc(100% + 8px);
   left: 2px;
   max-width: calc(100% - 4px);
-  overflow: hidden;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.5;

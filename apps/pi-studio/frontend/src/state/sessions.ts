@@ -9,6 +9,11 @@ export type SessionWorkspaceGroup = {
   sessions: Session[];
 };
 
+export type WorkspaceOption = {
+  projectPath: string;
+  name: string;
+};
+
 type MutableSessionWorkspaceGroup = SessionWorkspaceGroup & {
   latestTime: number;
 };
@@ -104,6 +109,23 @@ export function groupSessionsByWorkspace(infos: Iterable<Session>): SessionWorks
   return [...groups.values()].sort((a, b) => {
     return b.latestTime - a.latestTime || a.name.localeCompare(b.name, "zh-Hans-CN");
   });
+}
+
+export function listWorkspaceOptions(infos: Iterable<Session>, currentProjectPath = ""): WorkspaceOption[] {
+  const options = groupSessionsByWorkspace(infos).map((group) => ({
+    projectPath: group.projectPath,
+    name: group.name,
+  }));
+  if (!currentProjectPath.trim()) return options;
+  const currentKey = sessionWorkspaceKey(currentProjectPath);
+  if (options.some((option) => sessionWorkspaceKey(option.projectPath) === currentKey)) return options;
+  return [
+    {
+      projectPath: currentProjectPath,
+      name: workspaceName(currentProjectPath),
+    },
+    ...options,
+  ];
 }
 
 export function workspaceName(projectPath: string): string {

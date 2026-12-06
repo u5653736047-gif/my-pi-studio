@@ -10,7 +10,6 @@ export type PromptComposerState = {
   draftKey: string;
   error: string;
   placement: "center" | "bottom";
-  workspacePath?: string;
 };
 
 export type PromptComposerCallbacks = {
@@ -30,6 +29,7 @@ export type PromptComposerView = {
 export type PromptComposerOptions = {
   presetSelector?: HTMLElement;
   modelSelector?: HTMLElement;
+  workspaceSelector?: HTMLElement;
 };
 
 export function createPromptComposer(
@@ -59,6 +59,7 @@ export function createPromptComposer(
   const error = requiredElement<HTMLDivElement>(element, "#composer-error");
   const sendButton = requiredElement<HTMLButtonElement>(element, "#send-button");
   const stopButton = requiredElement<HTMLButtonElement>(element, "#stop-button");
+  if (options.workspaceSelector) workspace.append(options.workspaceSelector);
   if (options.presetSelector) sendButton.before(options.presetSelector);
   if (options.modelSelector) sendButton.before(options.modelSelector);
 
@@ -123,16 +124,15 @@ export function createPromptComposer(
       const previousText = input.value;
       saveCurrentDraft();
       currentDraftKey = state.draftKey;
-      const carryWelcomeDraft = previousDraftKey === "welcome" && currentDraftKey.startsWith("draft:") && !drafts.has(currentDraftKey);
-      input.value = drafts.get(currentDraftKey) ?? (carryWelcomeDraft ? previousText : "");
-      if (carryWelcomeDraft) drafts.delete(previousDraftKey);
+      const carryWelcomeDraft = previousDraftKey === "welcome" && currentDraftKey.startsWith("draft:");
+      const carryWorkspaceDraft = previousDraftKey.startsWith("draft:") && currentDraftKey.startsWith("draft:");
+      const carryDraft = (carryWelcomeDraft || carryWorkspaceDraft) && !drafts.has(currentDraftKey);
+      input.value = drafts.get(currentDraftKey) ?? (carryDraft ? previousText : "");
+      if (carryDraft) drafts.delete(previousDraftKey);
       resizeInput();
     }
-    const workspacePath = state.workspacePath ?? "";
     element.classList.toggle("composer-centered", state.placement === "center");
-    workspace.textContent = workspacePath;
-    workspace.title = workspacePath;
-    workspace.hidden = state.placement !== "center" || workspacePath.length === 0;
+    workspace.hidden = state.placement !== "center";
     input.disabled = !state.canEdit;
     input.placeholder = state.canEdit && !state.canSend ? "运行完成后才能发送" : "给 Pi 分配一个任务";
     updateSendButton();

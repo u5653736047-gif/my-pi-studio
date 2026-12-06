@@ -12,6 +12,7 @@ import { createPromptComposer } from "./components/prompt-composer/prompt-compos
 import { createSessionList } from "./components/session-list/session-list";
 import { createSettingsDialog, type SettingsTab } from "./components/settings-dialog/settings-dialog";
 import { createSetupBanner } from "./components/setup-banner/setup-banner";
+import { createWorkspaceSelector } from "./components/workspace-selector/workspace-selector";
 import { errorText } from "./lib/errors";
 import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
@@ -24,7 +25,7 @@ import {
   resolveSelectedPresetId,
   resolveSessionPresetName,
 } from "./state/presets";
-import { isActive, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
+import { isActive, listWorkspaceOptions, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
 import { resolveThemeMode, themeStorageKey, type ThemeMode } from "./state/theme";
 import {
   parseToolDisplaySettings,
@@ -127,12 +128,19 @@ export async function startApp(root: HTMLElement): Promise<void> {
       openSettings("models");
     },
   });
+  const workspaceSelector = createWorkspaceSelector({
+    onSelectWorkspace: createSessionInWorkspace,
+    onPickWorkspace() {
+      void pickWorkspace();
+    },
+  });
   const composer = createPromptComposer({
     onSend: sendPrompt,
     onStop: stopSession,
   }, {
     presetSelector: presetSelector.element,
     modelSelector: modelSelector.element,
+    workspaceSelector: workspaceSelector.element,
   });
   const conversationView = createConversationView({
     onRetry(sessionId) {
@@ -212,9 +220,14 @@ export async function startApp(root: HTMLElement): Promise<void> {
       error: selected ? conversationErrors.get(selected.id) ?? "" : "",
       toolDisplay: toolDisplaySettings,
     });
+    workspaceSelector.render({
+      options: listWorkspaceOptions(store.list(), draft?.projectPath ?? ""),
+      currentPath: draft?.projectPath ?? "",
+      visible: mode === "draft",
+      enabled: !creatingSession,
+    });
     composer.render({
       placement: mode === "conversation" ? "bottom" : "center",
-      workspacePath: draft?.projectPath ?? selected?.projectPath ?? "",
       canEdit: !creatingSession && (!selected || isActive(selected.state)),
       canSend: !creatingSession && (!selected || selected.state === "running" || selected.state === "error"),
       canStop: selected?.state === "busy",
