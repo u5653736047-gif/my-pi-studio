@@ -57,10 +57,6 @@
   box-shadow: var(--shadow-large);
 }
 
-.preset-selector-menu.hidden {
-  display: none;
-}
-
 .preset-selector-header {
   display: grid;
   gap: 1px;

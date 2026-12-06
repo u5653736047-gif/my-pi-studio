@@ -41,10 +41,6 @@
   box-shadow: var(--shadow-large);
 }
 
-.model-selector-menu.hidden {
-  display: none;
-}
-
 .model-selector-header {
   display: flex;
   align-items: center;

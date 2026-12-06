@@ -46,15 +46,19 @@ export function createPresetSelector(callbacks: PresetSelectorCallbacks): Preset
       <span class="preset-selector-trigger-label" data-preset-trigger-label>默认工具</span>
       <span class="preset-selector-trigger-chevron" aria-hidden="true"></span>
     </button>
-    <div class="preset-selector-menu hidden" data-preset-menu role="menu" aria-label="Agent 预设选择器">
-      <div class="preset-selector-header">
-        <strong>Agent 预设</strong>
-        <span>仅在创建新会话时生效</span>
-      </div>
-      <div class="preset-selector-error hidden" data-preset-error role="alert"></div>
-      <div class="preset-selector-items" data-preset-items></div>
-      <div class="preset-selector-footer">
-        <button class="button subtle preset-selector-manage" type="button" data-preset-manage>管理预设</button>
+    <div class="preset-selector-menu" data-preset-menu data-dropdown-menu role="menu" aria-label="Agent 预设选择器">
+      <div class="preset-selector-menu-clip" data-dropdown-clip>
+        <div class="preset-selector-menu-inner" data-dropdown-inner>
+          <div class="preset-selector-header">
+            <strong>Agent 预设</strong>
+            <span>仅在创建新会话时生效</span>
+          </div>
+          <div class="preset-selector-error hidden" data-preset-error role="alert"></div>
+          <div class="preset-selector-items" data-preset-items></div>
+          <div class="preset-selector-footer">
+            <button class="button subtle preset-selector-manage" type="button" data-preset-manage>管理预设</button>
+          </div>
+        </div>
       </div>
     </div>
   `;
@@ -167,8 +171,7 @@ export function createPresetSelector(callbacks: PresetSelectorCallbacks): Preset
     element.hidden = !state.visible;
     if (!state.visible && open) open = false;
     renderTrigger();
-    if (open) draw();
-    else menu.classList.add("hidden");
+    draw();
   }
 
   function renderTrigger(): void {
@@ -187,7 +190,9 @@ export function createPresetSelector(callbacks: PresetSelectorCallbacks): Preset
   }
 
   function draw(): void {
-    menu.classList.toggle("hidden", !open);
+    menu.dataset.dropdownOpen = open ? "true" : "false";
+    menu.toggleAttribute("inert", !open);
+    menu.setAttribute("aria-hidden", open ? "false" : "true");
     trigger.setAttribute("aria-expanded", open ? "true" : "false");
     if (!open) return;
 

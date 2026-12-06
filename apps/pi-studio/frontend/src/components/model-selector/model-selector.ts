@@ -46,16 +46,20 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
       <span class="model-selector-trigger-label" data-model-trigger-label>选择模型</span>
       <span class="model-selector-trigger-chevron" aria-hidden="true"></span>
     </button>
-    <div class="model-selector-menu hidden" data-model-menu role="menu" aria-label="模型选择器">
-      <div class="model-selector-header">
-        <button class="model-selector-back" type="button" data-model-back aria-label="返回" hidden></button>
-        <div class="model-selector-heading">
-          <strong data-model-title>模型服务</strong>
-          <span data-model-subtitle>选择已配置的模型服务</span>
+    <div class="model-selector-menu" data-model-menu data-dropdown-menu role="menu" aria-label="模型选择器">
+      <div class="model-selector-menu-clip" data-dropdown-clip>
+        <div class="model-selector-menu-inner" data-dropdown-inner>
+          <div class="model-selector-header">
+            <button class="model-selector-back" type="button" data-model-back aria-label="返回" hidden></button>
+            <div class="model-selector-heading">
+              <strong data-model-title>模型服务</strong>
+              <span data-model-subtitle>选择已配置的模型服务</span>
+            </div>
+          </div>
+          <div class="model-selector-error hidden" data-model-error role="alert"></div>
+          <div class="model-selector-items" data-model-items></div>
         </div>
       </div>
-      <div class="model-selector-error hidden" data-model-error role="alert"></div>
-      <div class="model-selector-items" data-model-items></div>
     </div>
   `;
 
@@ -210,7 +214,9 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
   }
 
   function draw(): void {
-    menu.classList.toggle("hidden", !open);
+    menu.dataset.dropdownOpen = open ? "true" : "false";
+    menu.toggleAttribute("inert", !open);
+    menu.setAttribute("aria-hidden", open ? "false" : "true");
     trigger.setAttribute("aria-expanded", open ? "true" : "false");
     if (!open) return;
 
