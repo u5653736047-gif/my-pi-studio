@@ -28,6 +28,15 @@ import {
   type ScrollbarMetrics,
 } from "../../state/scrollbar";
 import { stateLabel } from "../../state/sessions";
+import {
+  groupToolActivity,
+  toolRunActive,
+  toolRunFailureCount,
+  type ToolActivityItem,
+  type ToolActivityRow,
+} from "../../state/tool-activity";
+import { defaultToolDisplaySettings, type ToolDisplaySettings } from "../../state/tool-display-settings";
+import { toolFileChange, type ToolFileChange } from "../../state/tool-file-change";
 import { renderMarkdown } from "./markdown";
 
 export type ConversationViewState = {
@@ -36,6 +45,7 @@ export type ConversationViewState = {
   entries: readonly ConversationEntry[];
   loading?: boolean;
   error?: string;
+  toolDisplay?: ToolDisplaySettings;
 };
 
 export type ConversationViewCallbacks = {
@@ -54,6 +64,7 @@ type EntryNode = {
 
 type TraceToggleView = {
   button: HTMLButtonElement;
+  icon: HTMLSpanElement;
   label: HTMLSpanElement;
   meta: HTMLSpanElement;
 };
@@ -80,21 +91,21 @@ type BlockNode =
   | {
       kind: "thinking";
       node: HTMLElement;
-      revision: number;
+      revision: string;
       drawer: TraceDrawerView;
       block: ThinkingConversationBlock;
     }
   | {
       kind: "tool";
       node: HTMLElement;
-      revision: number;
+      revision: string;
       drawer: TraceDrawerView;
       block: ToolConversationBlock;
     }
   | {
       kind: "text";
       node: HTMLElement;
-      revision: number;
+      revision: string;
     };
 
 type ScrollMemory = {
@@ -171,6 +182,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   const blockNodes = new Map<string, BlockNode>();
   const expandedOverrides = new Map<string, boolean>();
   const runExpansionOverrides = new Map<string, boolean>();
+  const toolRunExpansionOverrides = new Map<string, boolean>();
   const scrollMemory = new Map<string, ScrollMemory>();
   const contentSignatures = new Map<string, string>();
   const unreadSessions = new Set<string>();
@@ -506,14 +518,20 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     return record.node;
   }
 
+  function blockNodeRevision(block: ConversationBlock): string {
+    if (block.kind !== "tool") return String(block.revision);
+    return `${block.revision}:${isExpanded(block, isToolAutoExpanded(block))}`;
+  }
+
   function cachedBlockNode(block: ConversationBlock): HTMLElement {
+    const revision = blockNodeRevision(block);
     let record = blockNodes.get(block.id);
     if (!record || record.kind !== block.kind) {
       const created = createBlockNode(block);
       if (record) record.node.replaceWith(created.node);
       record = created;
       blockNodes.set(block.id, record);
-    } else if (record.revision !== block.revision) {
+    } else if (record.revision !== revision) {
       updateBlockNode(record, block);
     } else if (record.kind === "thinking" && block.kind === "thinking") {
       record.block = block;
@@ -523,8 +541,65 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     return record.node;
   }
 
+  function renderToolRunRow(row: Extract<ToolActivityRow, { kind: "toolRun" }>): HTMLElement {
+    const section = document.createElement("section");
+    section.className = "conversation-view-tool-run";
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "conversation-view-tool-run-toggle";
+
+    const chevron = document.createElement("span");
+    chevron.className = "conversation-view-tool-run-chevron";
+    chevron.append(createIcon("chevron-right"));
+    chevron.setAttribute("aria-hidden", "true");
+
+    const title = document.createElement("span");
+    title.className = "conversation-view-tool-run-title";
+    const failures = toolRunFailureCount(row.blocks);
+    title.textContent = `${row.blocks.length} 个工具调用${failures > 0 ? `（${failures} 个失败）` : ""}`;
+    toggle.append(chevron, title);
+
+    const card = document.createElement("div");
+    card.className = "conversation-view-tool-run-card";
+    const rows = document.createElement("div");
+    rows.className = "conversation-view-tool-run-rows";
+    card.append(rows);
+
+    const drawer = document.createElement("div");
+    drawer.className = "conversation-view-drawer conversation-view-tool-run-drawer";
+    const clip = document.createElement("div");
+    clip.className = "conversation-view-drawer-clip";
+    const inner = document.createElement("div");
+    inner.className = "conversation-view-drawer-inner conversation-view-tool-run-drawer-inner";
+    inner.append(card);
+    clip.append(inner);
+    drawer.append(clip);
+    section.append(toggle, drawer);
+
+    const expanded = toolRunExpansionOverrides.get(row.key) ?? true;
+    const applyExpanded = (nextExpanded: boolean) => {
+      toggle.setAttribute("aria-expanded", nextExpanded ? "true" : "false");
+      drawer.classList.toggle("conversation-view-drawer-expanded", nextExpanded);
+      drawer.setAttribute("aria-hidden", nextExpanded ? "false" : "true");
+      drawer.toggleAttribute("inert", !nextExpanded);
+    };
+    applyExpanded(expanded);
+    toggle.addEventListener("click", () => {
+      const nextExpanded = toggle.getAttribute("aria-expanded") !== "true";
+      toolRunExpansionOverrides.set(row.key, nextExpanded);
+      applyExpanded(nextExpanded);
+    });
+
+    if (toolRunActive(row.blocks)) section.classList.add("active");
+    if (failures > 0) section.classList.add("has-failures");
+    syncChildOrder(rows, row.blocks.map((block) => cachedBlockNode(block)));
+    return section;
+  }
+
   function runNodeRevision(run: ConversationRun): string {
-    return `${conversationRunRevision(run)}:${isRunExpanded(run)}`;
+    const settings = currentState.toolDisplay ?? defaultToolDisplaySettings;
+    return `${conversationRunRevision(run)}:${isRunExpanded(run)}:${settings.successExpansion}:${settings.failureExpansion}`;
   }
 
   function renderEmpty(session: Session | undefined, entries: readonly ConversationEntry[]): void {
@@ -664,14 +739,30 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
       const processBlocks = new Set(split.processBlocks);
       const processNotices = new Set(split.processNotices);
-      const desiredProcessNodes: HTMLElement[] = [];
+      const activityItems: ToolActivityItem[] = [];
       for (const entry of run.orderedEntries) {
         if (entry.kind === "notice") {
-          if (processNotices.has(entry)) desiredProcessNodes.push(cachedEntryNode(entry));
+          if (processNotices.has(entry)) activityItems.push({ kind: "notice", notice: entry });
           continue;
         }
         for (const block of entry.blocks) {
-          if (processBlocks.has(block)) desiredProcessNodes.push(cachedBlockNode(block));
+          if (!processBlocks.has(block)) continue;
+          if (block.kind === "tool") {
+            activityItems.push({ kind: "tool", block });
+          } else {
+            activityItems.push({ kind: "block", block });
+          }
+        }
+      }
+
+      const desiredProcessNodes: HTMLElement[] = [];
+      for (const row of groupToolActivity(activityItems)) {
+        if (row.kind === "notice") {
+          desiredProcessNodes.push(cachedEntryNode(row.notice));
+        } else if (row.kind === "block") {
+          desiredProcessNodes.push(cachedBlockNode(row.block));
+        } else {
+          desiredProcessNodes.push(renderToolRunRow(row));
         }
       }
       syncChildOrder(record.process.body, desiredProcessNodes);
@@ -756,7 +847,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       case "tool":
         return createToolBlockView(block);
       case "text":
-        return { kind: "text", node: renderTextBlock(block), revision: block.revision };
+        return { kind: "text", node: renderTextBlock(block), revision: blockNodeRevision(block) };
     }
   }
 
@@ -773,7 +864,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       const nextNode = renderTextBlock(block);
       record.node.replaceWith(nextNode);
       record.node = nextNode;
-      record.revision = block.revision;
+      record.revision = blockNodeRevision(block);
     }
   }
 
@@ -785,7 +876,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const record: Extract<BlockNode, { kind: "thinking" }> = {
       kind: "thinking",
       node: drawer.section,
-      revision: initialBlock.revision,
+      revision: blockNodeRevision(initialBlock),
       drawer,
       block: initialBlock,
     };
@@ -798,7 +889,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     block: ThinkingConversationBlock,
   ): void {
     record.block = block;
-    record.revision = block.revision;
+    record.revision = blockNodeRevision(block);
     record.node.className = `conversation-view-thinking${block.streaming ? " streaming" : ""}`;
     record.drawer.toggle.label.textContent = block.streaming ? "正在思考" : "思考完成";
     record.drawer.toggle.meta.textContent = block.streaming ? "接收中" : thinkingMeta(block);
@@ -829,13 +920,11 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   }
 
   function isToolAutoExpanded(block: ToolConversationBlock): boolean {
-    return (
-      block.status === "preparing" ||
-      block.status === "pending" ||
-      block.status === "running" ||
-      block.status === "failed" ||
-      block.status === "stopped"
-    );
+    if (block.status === "preparing" || block.status === "pending" || block.status === "running") return true;
+    if (block.status === "stopped") return true;
+    const settings = currentState.toolDisplay ?? defaultToolDisplaySettings;
+    const failed = block.status === "failed" || block.isError;
+    return failed ? settings.failureExpansion === "expanded" : settings.successExpansion === "expanded";
   }
 
   function createToolBlockView(initialBlock: ToolConversationBlock): Extract<BlockNode, { kind: "tool" }> {
@@ -847,7 +936,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const record: Extract<BlockNode, { kind: "tool" }> = {
       kind: "tool",
       node: drawer.section,
-      revision: initialBlock.revision,
+      revision: blockNodeRevision(initialBlock),
       drawer,
       block: initialBlock,
     };
@@ -860,17 +949,21 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     block: ToolConversationBlock,
   ): void {
     record.block = block;
-    record.revision = block.revision;
+    record.revision = blockNodeRevision(block);
     record.node.className = `conversation-view-tool ${block.status}`;
 
-    const metaParts = [toolStatusLabel(block)];
+    const failed = block.status === "failed" || block.isError;
+    const change = toolFileChange(block);
+    const metaParts = failed ? [] : [toolStatusLabel(block)];
     const target = toolTarget(block);
     if (target) metaParts.push(target);
+    if (change && (change.added > 0 || change.removed > 0)) metaParts.push(`+${change.added}/-${change.removed}`);
     const timing = toolTimingText(block);
-    const metaText = timing ? [...metaParts, timing].join(" · ") : metaParts.join(" · ");
+    const metaText = timing ? [...metaParts, timing].filter(Boolean).join(" · ") : metaParts.join(" · ");
 
     record.drawer.toggle.label.textContent = block.name || "tool";
     record.drawer.toggle.meta.textContent = metaText;
+    record.drawer.toggle.icon.replaceChildren(failed ? createFailureIcon() : createIcon("wrench"));
     record.drawer.toggle.button.title = block.toolCallId ?? "";
 
     const startedAt = block.status === "running" && block.startedAt ? Date.parse(block.startedAt) : NaN;
@@ -886,18 +979,35 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
     const body = record.drawer.body;
     body.replaceChildren();
-    if (block.argumentsText) {
-      body.append(createToolSection("参数", block.argumentsText, "arguments"));
-    } else if (block.status === "preparing") {
-      body.append(createToolHint("正在生成参数"));
-    }
+    if (block.name === "write" || block.name === "edit") {
+      if (change) {
+        body.append(createFileChangeDetail(change));
+      } else if (block.status === "preparing") {
+        body.append(createToolHint("正在生成文件变更"));
+      } else {
+        body.append(createToolHint("文件变更参数不完整"));
+      }
+      if (block.output && failed) {
+        body.append(createToolSection("输出", block.output, "output"));
+      } else if (block.status === "running") {
+        body.append(createToolHint("工具正在运行"));
+      } else if (block.status === "pending") {
+        body.append(createToolHint("等待工具执行"));
+      }
+    } else {
+      if (block.argumentsText) {
+        body.append(createToolSection("参数", block.argumentsText, "arguments"));
+      } else if (block.status === "preparing") {
+        body.append(createToolHint("正在生成参数"));
+      }
 
-    if (block.output) {
-      body.append(createToolSection("输出", block.output, "output"));
-    } else if (block.status === "running") {
-      body.append(createToolHint("工具正在运行"));
-    } else if (block.status === "pending") {
-      body.append(createToolHint("等待工具执行"));
+      if (block.output) {
+        body.append(createToolSection("输出", block.output, "output"));
+      } else if (block.status === "running") {
+        body.append(createToolHint("工具正在运行"));
+      } else if (block.status === "pending") {
+        body.append(createToolHint("等待工具执行"));
+      }
     }
 
     if (body.childElementCount === 0) {
@@ -967,23 +1077,139 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     chevron.setAttribute("aria-hidden", "true");
 
     button.append(icon, label, chevron, meta);
-    return { button, label, meta };
+    return { button, icon, label, meta };
   }
 
-  function createToolSection(label: string, text: string, kind: "arguments" | "output"): HTMLElement {
+  function createFailureIcon(): HTMLElement {
+    const element = document.createElement("span");
+    element.className = "conversation-view-tool-failure-icon";
+    element.textContent = "!";
+    return element;
+  }
+
+  function createToolSection(_label: string, text: string, kind: "arguments" | "output"): HTMLElement {
     const section = document.createElement("div");
     section.className = `conversation-view-tool-section ${kind}`;
-
-    const heading = document.createElement("div");
-    heading.className = "conversation-view-tool-section-label";
-    heading.textContent = label;
 
     const pre = document.createElement("pre");
     pre.className = "conversation-view-tool-code";
     pre.textContent = text;
 
-    section.append(heading, pre);
+    section.append(pre);
     return section;
+  }
+
+  function appendHighlightedCode(target: HTMLElement, text: string): void {
+    const keywords = new Set([
+      "async",
+      "await",
+      "const",
+      "else",
+      "export",
+      "for",
+      "from",
+      "function",
+      "if",
+      "import",
+      "in",
+      "interface",
+      "let",
+      "new",
+      "of",
+      "return",
+      "type",
+    ]);
+    const emit = (value: string, className = "") => {
+      if (!value) return;
+      if (!className) {
+        target.append(document.createTextNode(value));
+        return;
+      }
+      const span = document.createElement("span");
+      span.className = className;
+      span.textContent = value;
+      target.append(span);
+    };
+
+    let index = 0;
+    while (index < text.length) {
+      const char = text[index] ?? "";
+      if (char === '"' || char === "'" || char === "`") {
+        let end = index + 1;
+        while (end < text.length) {
+          if (text[end] === "\\") {
+            end += 2;
+            continue;
+          }
+          if (text[end] === char) break;
+          end += 1;
+        }
+        end = Math.min(end + 1, text.length);
+        emit(text.slice(index, end), "conversation-view-token-string");
+        index = end;
+        continue;
+      }
+      if ((char === "/" && text[index + 1] === "/") || char === "#") {
+        emit(text.slice(index), "conversation-view-token-comment");
+        break;
+      }
+      if (/[0-9]/.test(char)) {
+        let end = index + 1;
+        while (end < text.length && /[0-9.]/.test(text[end] ?? "")) end += 1;
+        emit(text.slice(index, end), "conversation-view-token-number");
+        index = end;
+        continue;
+      }
+      if (/[A-Za-z_$]/.test(char)) {
+        let end = index + 1;
+        while (end < text.length && /[A-Za-z0-9_$]/.test(text[end] ?? "")) end += 1;
+        const word = text.slice(index, end);
+        emit(word, keywords.has(word) ? "conversation-view-token-keyword" : "");
+        index = end;
+        continue;
+      }
+      emit(char);
+      index += 1;
+    }
+  }
+
+  function createFileChangeDetail(change: ToolFileChange): HTMLElement {
+    const container = document.createElement("div");
+    container.className = "conversation-view-file-change";
+
+    const path = document.createElement("div");
+    path.className = "conversation-view-file-change-path";
+    path.textContent = change.path;
+    path.title = change.path;
+
+    const stats = document.createElement("div");
+    stats.className = "conversation-view-file-change-stats";
+    stats.textContent = `+${change.added} -${change.removed}`;
+
+    const code = document.createElement("div");
+    code.className = "conversation-view-diff-code";
+    for (const operation of change.operations) {
+      const line = document.createElement("div");
+      line.className = `conversation-view-diff-line ${operation.type}`;
+
+      const number = document.createElement("span");
+      number.className = "conversation-view-diff-number";
+      number.textContent = String(operation.number);
+
+      const marker = document.createElement("span");
+      marker.className = "conversation-view-diff-marker";
+      marker.textContent = operation.type === "add" ? "+" : operation.type === "remove" ? "-" : " ";
+
+      const text = document.createElement("code");
+      text.className = "conversation-view-diff-text";
+      appendHighlightedCode(text, operation.text || " ");
+
+      line.append(number, marker, text);
+      code.append(line);
+    }
+
+    container.append(path, stats, code);
+    return container;
   }
 
   function createToolHint(text: string): HTMLElement {

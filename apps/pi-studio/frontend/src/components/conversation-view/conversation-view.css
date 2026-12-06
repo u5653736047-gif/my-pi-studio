@@ -563,13 +563,219 @@
   white-space: pre-wrap;
 }
 
-.conversation-view-tool.failed .conversation-view-trace-meta,
-.conversation-view-tool.failed .conversation-view-trace-toggle:hover .conversation-view-trace-meta {
+.conversation-view-tool.failed .conversation-view-trace-icon {
   color: var(--danger);
+  animation: none;
 }
 
-.conversation-view-tool.failed .conversation-view-tool-section.output .conversation-view-tool-code {
-  color: var(--danger);
+.conversation-view-tool-failure-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: var(--surface);
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 1;
+}
+
+.conversation-view-tool-run {
+  margin: 7px 0;
+}
+
+.conversation-view-tool-run-toggle {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 27px;
+  padding: 1px 4px 1px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+
+.conversation-view-tool-run-toggle:hover {
+  background: transparent;
+  color: var(--text);
+}
+
+.conversation-view-tool-run-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-right: 5px;
+  color: var(--muted);
+  transform: rotate(0deg);
+  transition: transform 180ms ease, color 120ms ease;
+}
+
+.conversation-view-tool-run-chevron svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.conversation-view-tool-run-toggle[aria-expanded="true"] .conversation-view-tool-run-chevron {
+  transform: rotate(90deg);
+}
+
+.conversation-view-tool-run-title {
+  overflow: hidden;
+  min-width: 0;
+  font-weight: 630;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-tool-run-card {
+  overflow: hidden;
+  margin: 2px 0 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+
+.conversation-view-tool-run-rows > .conversation-view-tool {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.conversation-view-tool-run-rows > .conversation-view-tool:first-child {
+  border-top: 0;
+}
+
+.conversation-view-tool-run-rows .conversation-view-trace-toggle {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 9px;
+}
+
+.conversation-view-tool-run-rows .conversation-view-tool-body {
+  padding: 0 9px 9px 29px;
+}
+
+.conversation-view-tool-run-rows .conversation-view-tool-section {
+  margin: 0;
+}
+
+.conversation-view-tool-run-rows .conversation-view-tool-section + .conversation-view-tool-section,
+.conversation-view-tool-run-rows .conversation-view-tool-section + .conversation-view-tool-hint,
+.conversation-view-tool-run-rows .conversation-view-file-change + .conversation-view-tool-section {
+  margin-top: 6px;
+}
+
+.conversation-view-tool-section.arguments .conversation-view-tool-code {
+  max-height: 150px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.conversation-view-tool-section.output .conversation-view-tool-code {
+  max-height: 280px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-muted) 72%, transparent);
+}
+
+.conversation-view-tool-section.arguments + .conversation-view-tool-section.output {
+  margin-top: 0;
+}
+
+.conversation-view-tool-section.arguments:has(+ .conversation-view-tool-section.output) .conversation-view-tool-code {
+  border-radius: 8px 8px 0 0;
+}
+
+.conversation-view-tool-section.arguments + .conversation-view-tool-section.output .conversation-view-tool-code {
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+}
+
+.conversation-view-file-change {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.conversation-view-file-change-path {
+  overflow: hidden;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-file-change-stats {
+  padding: 5px 9px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+}
+
+.conversation-view-diff-code {
+  max-height: 280px;
+  overflow: auto;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.conversation-view-diff-line {
+  display: grid;
+  grid-template-columns: 42px 16px minmax(0, 1fr);
+  min-width: max-content;
+  padding-right: 9px;
+}
+
+.conversation-view-diff-line.add {
+  background: color-mix(in srgb, var(--success, #4caf50) 15%, transparent);
+}
+
+.conversation-view-diff-line.remove {
+  background: color-mix(in srgb, var(--danger) 13%, transparent);
+}
+
+.conversation-view-diff-number {
+  padding: 0 7px;
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+
+.conversation-view-diff-marker {
+  color: var(--muted);
+  text-align: center;
+  user-select: none;
+}
+
+.conversation-view-diff-line.add .conversation-view-diff-marker,
+.conversation-view-diff-line.add .conversation-view-diff-text {
+  color: color-mix(in srgb, var(--success, #4caf50) 82%, var(--text));
+}
+
+.conversation-view-diff-line.remove .conversation-view-diff-marker,
+.conversation-view-diff-line.remove .conversation-view-diff-text {
+  color: color-mix(in srgb, var(--danger) 82%, var(--text));
+}
+
+.conversation-view-diff-text {
+  overflow-wrap: normal;
+  white-space: pre;
 }
 
 .conversation-view-tool-hint {
@@ -863,4 +1069,29 @@
     padding-right: 16px;
     padding-left: 16px;
   }
+}
+
+.conversation-view-token-keyword {
+  color: var(--accent-strong);
+}
+
+.conversation-view-token-string {
+  color: var(--running);
+}
+
+.conversation-view-token-number {
+  color: var(--warning);
+}
+
+.conversation-view-token-comment {
+  color: var(--muted);
+}
+
+.conversation-view-tool-run-rows .conversation-view-trace-label {
+  flex: 0 0 auto;
+}
+
+.conversation-view-tool-run-rows .conversation-view-trace-meta {
+  flex: 1 1 auto;
+  text-align: right;
 }
