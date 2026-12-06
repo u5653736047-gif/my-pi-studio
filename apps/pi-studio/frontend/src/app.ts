@@ -12,6 +12,10 @@ import { createPromptComposer } from "./components/prompt-composer/prompt-compos
 import { createSessionList } from "./components/session-list/session-list";
 import { createSettingsDialog, type SettingsTab } from "./components/settings-dialog/settings-dialog";
 import { createSetupBanner } from "./components/setup-banner/setup-banner";
+import {
+  createTopNavigation,
+  type TopNavigationView,
+} from "./components/top-navigation/top-navigation";
 import { createWorkspaceSelector } from "./components/workspace-selector/workspace-selector";
 import { errorText } from "./lib/errors";
 import type { AuthProvider } from "./models/auth";
@@ -157,33 +161,42 @@ export async function startApp(root: HTMLElement): Promise<void> {
       scheduleRender();
     },
   });
-  let navigationRail!: NavigationRailView;
+  let topNavigation!: TopNavigationView;
   const sessionList = createSessionList({
     onCreate: createDefaultSession,
     onCreateInWorkspace: createSessionInWorkspace,
-    onSelect: selectSession,
-    onCollapseChange(collapsed) {
-      navigationRail.setSessionsExpanded(!collapsed);
-      if (collapsed) navigationRail.focusSessions();
-    },
-  });
-  navigationRail = createNavigationRail({
-    onToggleSessions: () => sessionList.toggleCollapsed(),
-    onFocusSearch: () => sessionList.focusSearch(),
     onPickWorkspace: () => {
       void pickWorkspace();
     },
-    onCreateSession: createDefaultSession,
+    onSelect: selectSession,
+    onCollapseChange(collapsed) {
+      topNavigation.setSessionsExpanded(!collapsed);
+      navigationRail.setSessionsExpanded(!collapsed);
+      if (collapsed) topNavigation.focusSessions();
+    },
+  });
+  let navigationRail!: NavigationRailView;
+  topNavigation = createTopNavigation({
+    onToggleSessions: () => sessionList.toggleCollapsed(),
+  });
+  topNavigation.setSessionsExpanded(!sessionList.isCollapsed());
+  navigationRail = createNavigationRail({
+    onToggleSessions: () => {
+      if (sessionList.isCollapsed()) sessionList.toggleCollapsed();
+    },
     onOpenSettings: () => openSettings("appearance"),
   });
   navigationRail.setSessionsExpanded(!sessionList.isCollapsed());
 
   const shell = document.createElement("div");
   shell.className = "app-shell";
+  const body = document.createElement("div");
+  body.className = "app-body";
   const workspace = document.createElement("main");
   workspace.className = "workspace";
   workspace.append(conversationView.element, setupBanner.element, composer.element);
-  shell.append(navigationRail.element, sessionList.element, workspace);
+  body.append(navigationRail.element, sessionList.element, workspace);
+  shell.append(topNavigation.element, body);
   root.append(shell, settingsDialog.element, confirmDialog.element);
 
   document.addEventListener("keydown", handleShortcut);

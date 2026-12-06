@@ -30,6 +30,7 @@
   --radius-large: 16px;
   --sidebar-width: 288px;
   --navigation-rail-width: 48px;
+  --top-navigation-height: 40px;
 }
 
 :root[data-theme="dark"] {
