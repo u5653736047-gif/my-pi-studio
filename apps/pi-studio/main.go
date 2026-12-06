@@ -63,6 +63,8 @@ func main() {
 			BackgroundColor: "light-dark(#f8f8f8, #181818)",
 			StateKey:        "main",
 			URL:             "/",
+			TitleBarStyle:   mygo.TitleBarHidden,
+			TitleBarHeight:  40,
 		})
 	})
 	if err := mygo.App.Run(); err != nil {

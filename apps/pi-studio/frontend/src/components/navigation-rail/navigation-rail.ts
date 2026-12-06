@@ -2,7 +2,6 @@ import "./navigation-rail.css";
 
 import { requiredElement } from "../../lib/dom";
 import { createIcon } from "../icon/icon";
-import { createPiLogo } from "../pi-logo/pi-logo";
 
 export type NavigationRailCallbacks = {
   onToggleSessions(): void;
@@ -19,7 +18,6 @@ export function createNavigationRail(callbacks: NavigationRailCallbacks): Naviga
   element.className = "navigation-rail";
   element.setAttribute("aria-label", "主导航");
   element.innerHTML = `
-    <div class="navigation-rail-brand" title="Pi Studio" role="img" aria-label="Pi Studio"></div>
     <div class="navigation-rail-actions">
       <button class="navigation-rail-button" type="button" data-rail-action="sessions" aria-label="会话面板" aria-expanded="true" title="会话面板"></button>
     </div>
@@ -28,11 +26,9 @@ export function createNavigationRail(callbacks: NavigationRailCallbacks): Naviga
     </div>
   `;
 
-  const brand = requiredElement<HTMLDivElement>(element, ".navigation-rail-brand");
   const sessionsButton = requiredElement<HTMLButtonElement>(element, "[data-rail-action='sessions']");
   const settingsButton = requiredElement<HTMLButtonElement>(element, "[data-rail-action='settings']");
 
-  brand.append(createPiLogo());
   sessionsButton.append(createIcon("message-square-text"));
   settingsButton.append(createIcon("settings"));
 

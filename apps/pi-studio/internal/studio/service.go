@@ -142,6 +142,22 @@ func (s *Service) PickPromptFolders(ctx context.Context) ([]string, error) {
 	return cleanPromptFolders(paths)
 }
 
+func (s *Service) SetWindowButtonsTheme(ctx context.Context, theme string) error {
+	window := mygo.CallerWindow(ctx)
+	if window == nil {
+		return errors.New("窗口不存在")
+	}
+	switch theme {
+	case "light":
+		window.SetWindowButtonsTheme(mygo.ThemeLight)
+	case "dark":
+		window.SetWindowButtonsTheme(mygo.ThemeDark)
+	default:
+		return fmt.Errorf("未知主题 %q", theme)
+	}
+	return nil
+}
+
 func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	projectPath, err := cleanDirectory(input.ProjectPath)
 	if err != nil {

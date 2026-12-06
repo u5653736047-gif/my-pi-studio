@@ -7,158 +7,12 @@
   overflow: hidden;
 }
 
-.conversation-view-header {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  width: min(760px, calc(100% - 48px));
-  margin: 0 auto;
-  padding: 20px 0 12px;
-}
-
-.conversation-view-heading {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.conversation-view-title {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 16px;
-  font-weight: 680;
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.conversation-view-meta {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.conversation-view-workspace {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 260px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.conversation-view-workspace-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: var(--muted);
-}
-
-.conversation-view-workspace-icon svg {
-  display: block;
-  width: 13px;
-  height: 13px;
-}
-
-.conversation-view-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.conversation-view-preset {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 168px;
-  min-height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
-  color: var(--text-soft);
-  font-size: 12px;
-  line-height: 1;
-}
-
-.conversation-view-preset-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: var(--muted);
-}
-
-.conversation-view-preset-icon svg {
-  display: block;
-  width: 12px;
-  height: 12px;
-}
-
-.conversation-view-preset-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.conversation-view-badges {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 7px;
-}
-
-.conversation-view-state {
-  display: inline-flex;
-  align-items: center;
-  min-height: 24px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 78%, transparent);
-  color: var(--text-soft);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.conversation-view-state.busy {
-  border-color: color-mix(in srgb, var(--running) 28%, transparent);
-  background: color-mix(in srgb, var(--running) 10%, transparent);
-  color: var(--running);
-}
-
-.conversation-view-state.starting {
-  border-color: color-mix(in srgb, var(--warning) 28%, transparent);
-  background: color-mix(in srgb, var(--warning) 10%, transparent);
-  color: var(--warning);
-}
-
-.conversation-view-state.stopping {
-  border-color: color-mix(in srgb, var(--warning) 28%, transparent);
-  background: color-mix(in srgb, var(--warning) 10%, transparent);
-  color: var(--warning);
-}
-
-.conversation-view-state.error {
-  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
 .conversation-view-recovery {
   width: min(760px, calc(100% - 48px));
-  margin: 0 auto 6px;
-  padding: 7px 12px;
+  margin: 12px auto 6px;
+  padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
-  border-radius: 9px;
+  border-radius: var(--radius-small);
   background: var(--danger-soft);
   color: var(--danger);
   font-size: 13px;
@@ -213,7 +67,8 @@
   top: 0;
   right: 3px;
   width: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: color-mix(in srgb, var(--text) 24%, transparent);
   cursor: default;
   transition:
@@ -244,9 +99,9 @@
 .conversation-view-empty {
   width: min(760px, 100%);
   margin: 68px auto 0;
-  padding: 30px 26px;
+  padding: 32px 24px;
   border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-large);
+  border-radius: var(--radius-xlarge);
   background: color-mix(in srgb, var(--surface) 62%, transparent);
   color: var(--muted);
   font-size: 14px;
@@ -273,9 +128,9 @@
 
 .conversation-view-user-bubble {
   max-width: min(680px, 82%);
-  padding: 10px 14px;
+  padding: 12px 16px;
   border: 1px solid var(--line-strong);
-  border-radius: 16px 16px 5px 16px;
+  border-radius: var(--radius-large) var(--radius-large) var(--radius-xsmall) var(--radius-large);
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   box-shadow: var(--shadow-small);
   color: var(--text);
@@ -294,7 +149,7 @@
 .conversation-view-assistant-entry {
   display: grid;
   grid-template-columns: 31px minmax(0, 1fr);
-  gap: 10px;
+  gap: 12px;
   align-items: start;
 }
 
@@ -306,7 +161,7 @@
   height: 28px;
   margin-top: 3px;
   border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
-  border-radius: 9px;
+  border-radius: var(--radius-small);
   background: var(--surface-raised);
   box-shadow: var(--shadow-small);
 }
@@ -317,7 +172,7 @@
 
 .conversation-view-assistant-body {
   min-width: 0;
-  padding-top: 1px;
+  padding-top: 0;
 }
 
 .conversation-view-waiting {
@@ -332,7 +187,8 @@
 .conversation-view-waiting-dot {
   width: 7px;
   height: 7px;
-  border-radius: 2px;
+  border-radius: var(--radius-round);
+  corner-shape: round;
   background: var(--running);
   animation: conversation-view-pulse 1s ease-in-out infinite;
 }
@@ -360,7 +216,7 @@
   height: 1.15em;
   margin-left: 2px;
   transform: translateY(2px);
-  border-radius: 2px;
+  border-radius: var(--radius-xsmall);
   background: var(--accent);
   animation: conversation-view-cursor 760ms steps(2, end) infinite;
 }
@@ -380,7 +236,7 @@
   width: fit-content;
   max-width: 100%;
   min-height: 29px;
-  padding: 2px 4px 2px 0;
+  padding: 0 4px 0 0;
   border: 0;
   background: transparent;
   color: var(--text-soft);
@@ -527,7 +383,7 @@
 .conversation-view-thinking-body,
 .conversation-view-tool-body {
   margin: 0;
-  padding: 1px 0 11px 20px;
+  padding: 0 0 12px 20px;
 }
 
 .conversation-view-thinking-body {
@@ -574,7 +430,8 @@
   justify-content: center;
   width: 14px;
   height: 14px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
+  corner-shape: round;
   background: var(--danger);
   color: var(--surface);
   font-size: 10px;
@@ -592,7 +449,7 @@
   width: fit-content;
   max-width: 100%;
   min-height: 27px;
-  padding: 1px 4px 1px 0;
+  padding: 0 4px 0 0;
   border: 0;
   background: transparent;
   color: var(--text-soft);
@@ -637,7 +494,7 @@
   overflow: hidden;
   margin: 2px 0 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-large);
   background: color-mix(in srgb, var(--surface) 82%, transparent);
 }
 
@@ -655,11 +512,11 @@
   display: flex;
   width: 100%;
   min-height: 34px;
-  padding: 5px 9px;
+  padding: 4px 8px;
 }
 
 .conversation-view-tool-run-rows .conversation-view-tool-body {
-  padding: 0 9px 9px 29px;
+  padding: 0 8px 8px 28px;
 }
 
 .conversation-view-tool-run-rows .conversation-view-tool-section {
@@ -674,17 +531,17 @@
 
 .conversation-view-tool-section.arguments .conversation-view-tool-code {
   max-height: 150px;
-  padding: 7px 9px;
+  padding: 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   background: var(--surface-muted);
 }
 
 .conversation-view-tool-section.output .conversation-view-tool-code {
   max-height: 280px;
-  padding: 7px 9px;
+  padding: 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   background: color-mix(in srgb, var(--surface-muted) 72%, transparent);
 }
 
@@ -693,24 +550,24 @@
 }
 
 .conversation-view-tool-section.arguments:has(+ .conversation-view-tool-section.output) .conversation-view-tool-code {
-  border-radius: 8px 8px 0 0;
+  border-radius: var(--radius-small) var(--radius-small) 0 0;
 }
 
 .conversation-view-tool-section.arguments + .conversation-view-tool-section.output .conversation-view-tool-code {
   border-top: 0;
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 var(--radius-small) var(--radius-small);
 }
 
 .conversation-view-file-change {
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   background: var(--surface-muted);
 }
 
 .conversation-view-file-change-path {
   overflow: hidden;
-  padding: 7px 9px;
+  padding: 8px;
   border-bottom: 1px solid var(--line);
   color: var(--text);
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -720,7 +577,7 @@
 }
 
 .conversation-view-file-change-stats {
-  padding: 5px 9px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -739,7 +596,7 @@
   display: grid;
   grid-template-columns: 42px 16px minmax(0, 1fr);
   min-width: max-content;
-  padding-right: 9px;
+  padding-right: 8px;
 }
 
 .conversation-view-diff-line.add {
@@ -751,7 +608,7 @@
 }
 
 .conversation-view-diff-number {
-  padding: 0 7px;
+  padding: 0 8px;
   color: var(--muted);
   text-align: right;
   user-select: none;
@@ -779,16 +636,16 @@
 }
 
 .conversation-view-tool-hint {
-  padding: 5px 0;
+  padding: 4px 0;
   color: var(--muted);
   font-size: 12px;
 }
 
 .conversation-view-inline-error {
   margin-top: 8px;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
-  border-radius: 9px;
+  border-radius: var(--radius-small);
   background: var(--danger-soft);
   color: var(--danger);
   font-size: 12px;
@@ -799,9 +656,10 @@
   width: fit-content;
   max-width: min(680px, 92%);
   margin: 10px auto;
-  padding: 6px 10px;
+  padding: 4px 12px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: color-mix(in srgb, var(--surface) 78%, transparent);
   color: var(--muted);
   font-size: 12px;
@@ -823,7 +681,8 @@
   min-height: 32px;
   padding: 0 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+  corner-shape: round;
   background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
   box-shadow: var(--shadow-small);
   color: var(--text-soft);
@@ -850,7 +709,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .conversation-view-load-error-text {
@@ -861,7 +720,7 @@
   min-height: 30px;
   padding: 0 12px;
   border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
-  border-radius: 8px;
+  border-radius: var(--radius-small);
   background: var(--surface);
   color: var(--danger);
   cursor: pointer;
@@ -925,7 +784,7 @@
 
 .conversation-view-markdown ul,
 .conversation-view-markdown ol {
-  padding-left: 22px;
+  padding-left: 24px;
 }
 
 .conversation-view-markdown li + li {
@@ -937,15 +796,15 @@
 }
 
 .conversation-view-markdown blockquote {
-  padding: 1px 0 1px 12px;
+  padding: 0 0 0 12px;
   border-left: 3px solid var(--line-strong);
   color: var(--text-soft);
 }
 
 .conversation-view-markdown code {
-  padding: 1px 4px;
+  padding: 0 4px;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--radius-xsmall);
   background: var(--surface-muted);
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   font-size: 0.92em;
@@ -959,10 +818,10 @@
 .conversation-view-code-block pre {
   max-height: 420px;
   margin: 0;
-  padding: 10px 12px;
+  padding: 12px;
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-large);
   background: color-mix(in srgb, var(--surface-muted) 90%, transparent);
   color: var(--text-soft);
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -980,12 +839,12 @@
 
 .conversation-view-copy-button {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 8px;
+  right: 8px;
   min-height: 24px;
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--radius-small);
   background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
   color: var(--muted);
   cursor: pointer;
@@ -1015,7 +874,7 @@
 
 .conversation-view-markdown th,
 .conversation-view-markdown td {
-  padding: 5px 8px;
+  padding: 4px 8px;
   border: 1px solid var(--line);
 }
 
@@ -1057,10 +916,6 @@
 }
 
 @media (max-width: 760px) {
-  .conversation-view-header {
-    width: calc(100% - 32px);
-  }
-
   .conversation-view-recovery {
     width: calc(100% - 32px);
   }

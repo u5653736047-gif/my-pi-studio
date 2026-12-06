@@ -62,6 +62,9 @@ export const studioApi = {
   async setSessionModel(sessionID: string, selection: ModelSelection): Promise<void> {
     await Studio.setSessionModel(sessionID, toGeneratedModelSelection(selection));
   },
+  async setWindowButtonsTheme(theme: "light" | "dark"): Promise<void> {
+    await Studio.setWindowButtonsTheme(theme);
+  },
   async sessionEvents(sessionID: string): Promise<SessionEvent[]> {
     const items = await Studio.sessionEvents(sessionID);
     return items.map(toSessionEvent);

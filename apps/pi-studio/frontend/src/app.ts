@@ -229,9 +229,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
       attentionStore.attentionFor(session, session.id === store.selectedId),
     );
     setupBanner.element.hidden = !shouldShowSetupBanner(mode);
-    conversationView.render({
+    topNavigation.render({
       session: selected,
       presetName: selected ? resolveSessionPresetName(selected, agentPresets) : "",
+    });
+    conversationView.render({
+      session: selected,
       entries: selected ? conversationStore.entries(selected.id) : [],
       loading: selected ? hydratingConversations.has(selected.id) : false,
       error: selected ? conversationErrors.get(selected.id) ?? "" : "",
@@ -790,4 +793,7 @@ function writeStoredTheme(theme: ThemeMode): void {
 
 function applyTheme(theme: ThemeMode): void {
   document.documentElement.dataset.theme = theme;
+  void studioApi.setWindowButtonsTheme(theme).catch((cause) => {
+    console.warn("设置窗口按钮主题失败", cause);
+  });
 }

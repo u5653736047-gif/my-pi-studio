@@ -129,6 +129,7 @@ export const Studio = {
   sendPrompt: bind<[string, string], void>("Studio.SendPrompt", (sessionID: string, message: string) => [sessionID, message]),
   sessionEvents: bind<[string], SessionEvent[]>("Studio.SessionEvents", (sessionID: string) => [sessionID]),
   setSessionModel: bind<[string, ModelSelection], void>("Studio.SetSessionModel", (sessionID: string, selection: ModelSelection) => [sessionID, selection]),
+  setWindowButtonsTheme: bind<[string], void>("Studio.SetWindowButtonsTheme", (theme: string) => [theme]),
   shutdownAll: bind<[], void>("Studio.ShutdownAll", () => []),
   startAuthLogin: bind<[string, string], AuthLoginStart>("Studio.StartAuthLogin", (providerID: string, loginID: string) => [providerID, loginID]),
   stopSession: bind<[string], void>("Studio.StopSession", (sessionID: string) => [sessionID]),

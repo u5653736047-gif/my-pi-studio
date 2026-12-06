@@ -1,7 +1,7 @@
 import "./conversation-view.css";
 
 import { requiredElement } from "../../lib/dom";
-import { createAgentPresetIcon, createIcon, createToolIcon } from "../icon/icon";
+import { createIcon, createToolIcon } from "../icon/icon";
 import { createPiLogo } from "../pi-logo/pi-logo";
 import type { Session } from "../../models/session";
 import type {
@@ -27,7 +27,6 @@ import {
   scrollTopFromThumbOffset,
   type ScrollbarMetrics,
 } from "../../state/scrollbar";
-import { stateLabel } from "../../state/sessions";
 import {
   groupToolActivity,
   toolRunActive,
@@ -41,7 +40,6 @@ import { renderMarkdown } from "./markdown";
 
 export type ConversationViewState = {
   session: Session | undefined;
-  presetName?: string;
   entries: readonly ConversationEntry[];
   loading?: boolean;
   error?: string;
@@ -121,24 +119,6 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   element.className = "conversation-view";
   element.setAttribute("aria-label", "会话内容");
   element.innerHTML = `
-    <header class="conversation-view-header">
-      <div class="conversation-view-heading">
-        <strong class="conversation-view-title">选择一个会话</strong>
-        <div class="conversation-view-meta">
-          <span class="conversation-view-workspace">
-            <span class="conversation-view-workspace-icon" aria-hidden="true" hidden></span>
-            <span class="conversation-view-path">创建或选择一个会话开始工作。</span>
-          </span>
-          <span class="conversation-view-preset" hidden>
-            <span class="conversation-view-preset-icon" aria-hidden="true"></span>
-            <span class="conversation-view-preset-name"></span>
-          </span>
-        </div>
-      </div>
-      <div class="conversation-view-badges" hidden>
-        <span class="conversation-view-state"></span>
-      </div>
-    </header>
     <div class="conversation-view-recovery" role="alert" hidden>
       <div class="conversation-view-recovery-text">会话运行出错。发送下一条消息会自动恢复。</div>
       <div class="conversation-view-recovery-detail" hidden></div>
@@ -155,18 +135,6 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     <button class="conversation-view-bottom-button" type="button" hidden>回到底部</button>
   `;
 
-  const title = requiredElement<HTMLElement>(element, ".conversation-view-title");
-  const workspace = requiredElement<HTMLElement>(element, ".conversation-view-workspace");
-  const workspaceIcon = requiredElement<HTMLElement>(element, ".conversation-view-workspace-icon");
-  const path = requiredElement<HTMLElement>(element, ".conversation-view-path");
-  const preset = requiredElement<HTMLElement>(element, ".conversation-view-preset");
-  const presetIcon = requiredElement<HTMLElement>(element, ".conversation-view-preset-icon");
-  const presetName = requiredElement<HTMLElement>(element, ".conversation-view-preset-name");
-  const badges = requiredElement<HTMLElement>(element, ".conversation-view-badges");
-  const stateBadge = requiredElement<HTMLElement>(element, ".conversation-view-state");
-
-  workspaceIcon.append(createIcon("folder"));
-  presetIcon.append(createAgentPresetIcon());
   const recovery = requiredElement<HTMLDivElement>(element, ".conversation-view-recovery");
   const recoveryDetail = requiredElement<HTMLDivElement>(element, ".conversation-view-recovery-detail");
   const scrollArea = requiredElement<HTMLDivElement>(element, ".conversation-view-scroll-area");
@@ -267,7 +235,6 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     }
     currentState = state;
 
-    renderHeader(state.session, state.presetName);
     renderRecoveryBanner(state.session);
     renderEntries(state.session, state.entries);
     noteContentSignature(state.entries);
@@ -396,35 +363,6 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       unreadSessions.add(currentSessionId);
     }
     contentSignatures.set(currentSessionId, signature);
-  }
-
-  function renderHeader(session: Session | undefined, resolvedPresetName?: string): void {
-    const titleText = session ? session.name || "未命名会话" : "选择一个会话";
-    title.textContent = titleText;
-    title.title = session ? titleText : "";
-    workspaceIcon.hidden = !session?.projectPath;
-    path.textContent = session?.projectPath ?? "创建或选择一个会话开始工作。";
-    workspace.title = session?.projectPath ?? "";
-
-    const presetText = session ? (resolvedPresetName ?? "").trim() : "";
-    preset.hidden = presetText.length === 0;
-    if (presetText.length > 0) {
-      presetName.textContent = presetText;
-      preset.title = session?.tools?.length
-        ? `${presetText} · ${session.tools.join(", ")}`
-        : presetText;
-    } else {
-      presetName.textContent = "";
-      preset.title = "";
-    }
-
-    const showState = Boolean(session) && session!.state !== "running";
-    badges.hidden = !showState;
-    stateBadge.hidden = !showState;
-    if (showState && session) {
-      stateBadge.textContent = stateLabel(session.state);
-      stateBadge.className = `conversation-view-state ${session.state}`;
-    }
   }
 
   function renderRecoveryBanner(session: Session | undefined): void {
