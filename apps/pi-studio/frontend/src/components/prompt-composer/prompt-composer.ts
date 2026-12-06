@@ -4,6 +4,14 @@ import { requiredElement } from "../../lib/dom";
 import { errorText } from "../../lib/errors";
 import type { PromptAttachment } from "../../models/prompt-attachment";
 import { mergePromptAttachments } from "../../state/prompt-attachments";
+import {
+  completeSlashCommand,
+  filterSlashCommands,
+  findSlashCommandQuery,
+  piSlashCommands,
+  type SlashCommand,
+  type SlashCommandQuery,
+} from "../../state/slash-commands";
 import { createIcon } from "../icon/icon";
 
 export type PromptComposerState = {
@@ -37,6 +45,16 @@ export type PromptComposerOptions = {
   workspaceSelector?: HTMLElement;
 };
 
+type SlashMenuState =
+  | { status: "closed" }
+  | { status: "suppressed" }
+  | {
+      status: "open";
+      query: SlashCommandQuery;
+      matches: SlashCommand[];
+      selectedIndex: number;
+    };
+
 export function createPromptComposer(
   callbacks: PromptComposerCallbacks,
   options: PromptComposerOptions = {},
@@ -48,7 +66,14 @@ export function createPromptComposer(
     <div class="composer-workspace" hidden></div>
     <div class="prompt-composer-attachments" hidden></div>
     <div class="composer-input-wrap">
-      <textarea id="prompt-input" rows="2" placeholder="给 Pi 分配一个任务" disabled></textarea>
+      <div class="prompt-composer-slash-menu" data-slash-menu hidden>
+        <div class="prompt-composer-slash-header">
+          <span>Pi 命令</span>
+          <span>Enter 或 Tab 插入，Esc 关闭</span>
+        </div>
+        <div class="prompt-composer-slash-items" data-slash-items id="prompt-slash-options" role="listbox" aria-label="Pi 命令"></div>
+      </div>
+      <textarea id="prompt-input" rows="2" placeholder="给 Pi 分配一个任务" aria-autocomplete="list" aria-haspopup="listbox" aria-controls="prompt-slash-options" aria-expanded="false" disabled></textarea>
     </div>
     <div id="composer-error" class="composer-error hidden" role="alert"></div>
     <div class="composer-footer">
@@ -79,6 +104,7 @@ export function createPromptComposer(
   `;
 
   const input = requiredElement<HTMLTextAreaElement>(element, "#prompt-input");
+  const inputWrap = requiredElement<HTMLDivElement>(element, ".composer-input-wrap");
   const workspace = requiredElement<HTMLDivElement>(element, ".composer-workspace");
   const attachmentList = requiredElement<HTMLDivElement>(element, ".prompt-composer-attachments");
   const error = requiredElement<HTMLDivElement>(element, "#composer-error");
@@ -89,6 +115,8 @@ export function createPromptComposer(
   const attachmentMenu = requiredElement<HTMLDivElement>(element, "[data-attachment-menu]");
   const pickFilesButton = requiredElement<HTMLButtonElement>(element, "[data-pick-files]");
   const pickFoldersButton = requiredElement<HTMLButtonElement>(element, "[data-pick-folders]");
+  const slashMenu = requiredElement<HTMLDivElement>(element, "[data-slash-menu]");
+  const slashItems = requiredElement<HTMLDivElement>(element, "[data-slash-items]");
   if (options.workspaceSelector) workspace.append(options.workspaceSelector);
   if (options.presetSelector) sendButton.before(options.presetSelector);
   if (options.modelSelector) sendButton.before(options.modelSelector);
@@ -103,6 +131,7 @@ export function createPromptComposer(
   let currentCanEdit = false;
   let currentCanSend = false;
   let attachmentMenuOpen = false;
+  let slashMenuState: SlashMenuState = { status: "closed" };
   const drafts = new Map<string, string>();
   const attachmentDrafts = new Map<string, PromptAttachment[]>();
 
@@ -112,14 +141,51 @@ export function createPromptComposer(
   });
 
   input.addEventListener("input", () => {
+    if (slashMenuState.status === "suppressed") slashMenuState = { status: "closed" };
     resizeInput();
     updateSendButton();
+    updateSlashMenu();
   });
   input.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    const plainKey = !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+    if (slashMenuState.status === "open" && plainKey) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        moveSlashSelection(event.key === "ArrowDown" ? 1 : -1);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        suppressSlashMenu();
+        return;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        acceptSlashCommand();
+        return;
+      }
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void send();
     }
+  });
+  input.addEventListener("keyup", (event) => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End") {
+      updateSlashMenu();
+    }
+  });
+  input.addEventListener("click", () => {
+    updateSlashMenu();
+  });
+  input.addEventListener("blur", () => {
+    closeSlashMenu();
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (slashMenuState.status !== "open") return;
+    if (event.target instanceof Node && inputWrap.contains(event.target)) return;
+    closeSlashMenu();
   });
 
   stopButton.addEventListener("click", () => {
@@ -166,6 +232,7 @@ export function createPromptComposer(
     if (!message) return;
     const draftKey = currentDraftKey;
     const promptAttachments = currentAttachments();
+    closeSlashMenu();
     try {
       const sent = await callbacks.onSend(message, promptAttachments);
       if (sent) {
@@ -175,6 +242,7 @@ export function createPromptComposer(
         resizeInput();
         renderAttachments();
         updateSendButton();
+        closeSlashMenu();
       }
       clearLocalError();
     } catch (cause) {
@@ -304,6 +372,7 @@ export function createPromptComposer(
         }
       }
       resizeInput();
+      closeSlashMenu();
     }
     renderAttachments();
     element.classList.toggle("composer-centered", state.placement === "center");
@@ -316,6 +385,130 @@ export function createPromptComposer(
     stopButton.disabled = !state.canStop;
     stopButton.hidden = !state.canStop;
     renderError();
+    if (input.disabled) closeSlashMenu();
+  }
+
+  function slashQueryKey(query: SlashCommandQuery): string {
+    return `${query.start}:${query.end}:${query.query}`;
+  }
+
+  function updateSlashMenu(): void {
+    if (input.disabled) {
+      closeSlashMenu();
+      return;
+    }
+    if (slashMenuState.status === "suppressed") return;
+    if (input.selectionStart !== input.selectionEnd) {
+      closeSlashMenu();
+      return;
+    }
+    const query = findSlashCommandQuery(input.value, input.selectionStart);
+    if (!query) {
+      closeSlashMenu();
+      return;
+    }
+    const queryKey = slashQueryKey(query);
+    const matches = filterSlashCommands(piSlashCommands, query.query);
+    if (matches.length === 0) {
+      closeSlashMenu();
+      return;
+    }
+    const sameQuery = slashMenuState.status === "open" && slashQueryKey(slashMenuState.query) === queryKey;
+    const selectedIndex = sameQuery && slashMenuState.status === "open"
+      ? Math.min(slashMenuState.selectedIndex, matches.length - 1)
+      : 0;
+    if (
+      sameQuery
+      && slashMenuState.status === "open"
+      && slashMenuState.selectedIndex === selectedIndex
+      && slashMenuState.matches.length === matches.length
+    ) {
+      return;
+    }
+    slashMenuState = { status: "open", query, matches, selectedIndex };
+    drawSlashMenu();
+  }
+
+  function drawSlashMenu(): void {
+    if (slashMenuState.status !== "open") {
+      slashMenu.hidden = true;
+      slashItems.replaceChildren();
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      return;
+    }
+
+    const menuState = slashMenuState;
+    slashMenu.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+    slashItems.replaceChildren();
+    menuState.matches.forEach((command, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `prompt-composer-slash-item${index === menuState.selectedIndex ? " prompt-composer-slash-item-active" : ""}`;
+      button.id = `prompt-slash-option-${index}`;
+      button.setAttribute("role", "option");
+      button.setAttribute("aria-selected", index === menuState.selectedIndex ? "true" : "false");
+      button.tabIndex = -1;
+      button.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+      });
+      button.addEventListener("click", () => {
+        acceptSlashCommand(index);
+      });
+
+      const name = document.createElement("span");
+      name.className = "prompt-composer-slash-command";
+      name.textContent = `/${command.name}${command.argumentHint ? ` ${command.argumentHint}` : ""}`;
+      const description = document.createElement("span");
+      description.className = "prompt-composer-slash-description";
+      description.textContent = command.description;
+      button.append(name, description);
+      slashItems.append(button);
+    });
+    input.setAttribute("aria-activedescendant", `prompt-slash-option-${menuState.selectedIndex}`);
+  }
+
+  function closeSlashMenu(): void {
+    if (slashMenuState.status !== "closed") slashMenuState = { status: "closed" };
+    drawSlashMenu();
+  }
+
+  function suppressSlashMenu(): void {
+    if (slashMenuState.status !== "open") return;
+    slashMenuState = { status: "suppressed" };
+    drawSlashMenu();
+  }
+
+  function moveSlashSelection(delta: number): void {
+    if (slashMenuState.status !== "open") return;
+    const count = slashMenuState.matches.length;
+    slashMenuState = {
+      ...slashMenuState,
+      selectedIndex: (slashMenuState.selectedIndex + delta + count) % count,
+    };
+    drawSlashMenu();
+    scrollSlashSelection();
+  }
+
+  function scrollSlashSelection(): void {
+    if (slashMenuState.status !== "open") return;
+    slashItems.children[slashMenuState.selectedIndex]?.scrollIntoView({ block: "nearest" });
+  }
+
+  function acceptSlashCommand(index = -1): void {
+    if (slashMenuState.status !== "open") return;
+    const selectedIndex = index >= 0 ? index : slashMenuState.selectedIndex;
+    const command = slashMenuState.matches[selectedIndex];
+    if (!command) return;
+    const completion = completeSlashCommand(input.value, slashMenuState.query, command);
+    input.value = completion.text;
+    input.setSelectionRange(completion.cursor, completion.cursor);
+    slashMenuState = { status: "closed" };
+    resizeInput();
+    updateSendButton();
+    drawSlashMenu();
+    input.focus();
   }
 
   function updateSendButton(): void {
@@ -359,6 +552,7 @@ export function createPromptComposer(
       drafts.delete(currentDraftKey);
       resizeInput();
       updateSendButton();
+      closeSlashMenu();
     },
     clearError: clearLocalError,
     showError: setLocalError,
