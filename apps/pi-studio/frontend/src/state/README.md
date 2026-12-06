@@ -13,8 +13,16 @@ state/
 ├── conversation-run.ts  # 会话运行分组和输出拆分
 ├── conversation.test.ts  # 会话事件聚合测试
 ├── conversation.ts  # 会话事件流式聚合逻辑
+├── presets.test.ts  # Agent 预设状态测试
+├── presets.ts  # Agent 预设状态逻辑
+├── prompt-attachments.test.ts  # 输入区附件状态测试
+├── prompt-attachments.ts  # 输入区附件去重和消息组装逻辑
+├── scrollbar.test.ts  # 滚动条状态测试
+├── scrollbar.ts  # 滚动条尺寸和位置计算逻辑
 ├── sessions.test.ts  # 会话状态逻辑测试
 ├── sessions.ts  # 会话状态、排序、搜索和状态文字
+├── sidebar.test.ts  # 侧栏状态测试
+├── sidebar.ts  # 侧栏宽度和折叠状态逻辑
 ├── theme.test.ts  # 主题状态逻辑测试
 ├── theme.ts  # 主题状态与解析逻辑
 ├── tool-activity.test.ts  # 工具活动分组测试

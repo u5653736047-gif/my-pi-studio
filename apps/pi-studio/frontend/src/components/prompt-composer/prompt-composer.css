@@ -89,10 +89,142 @@
   border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
 }
 
-.prompt-composer-hint {
-  color: var(--muted);
+.prompt-composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 2px 8px;
+}
+
+.prompt-composer-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 260px;
+  gap: 5px;
+  padding: 3px 4px 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text-soft);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.45;
+}
+
+.prompt-composer-attachment-chip-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.prompt-composer-attachment-chip-icon svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.prompt-composer-attachment-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prompt-composer-attachment-remove {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.prompt-composer-attachment-remove:not(:disabled):hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+
+.prompt-composer-attachment-remove:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.prompt-composer-attachment-remove svg {
+  display: block;
+  width: 10px;
+  height: 10px;
+}
+
+.prompt-composer-attachment-picker {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.prompt-composer-attachment-trigger {
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 8px;
+}
+
+.prompt-composer-attachment-trigger-icon {
+  display: inline-flex;
+}
+
+.prompt-composer-attachment-trigger-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.prompt-composer-attachment-menu {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 148px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-large);
+}
+
+.prompt-composer-attachment-menu-inner {
+  padding: 5px;
+}
+
+.prompt-composer-attachment-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.prompt-composer-attachment-menu-item:hover {
+  background: var(--surface-muted);
+}
+
+.prompt-composer-attachment-menu-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.prompt-composer-attachment-menu-icon svg {
+  display: block;
+  width: 13px;
+  height: 13px;
 }
 
 .composer-actions {

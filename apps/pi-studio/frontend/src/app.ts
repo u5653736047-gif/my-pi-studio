@@ -21,6 +21,7 @@ import { errorText } from "./lib/errors";
 import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
 import type { AgentPreset, AgentPresetInput } from "./models/preset";
+import type { PromptAttachment, PromptAttachmentKind } from "./models/prompt-attachment";
 import { AttentionStore } from "./state/attention";
 import { ConversationStore } from "./state/conversation";
 import {
@@ -29,6 +30,7 @@ import {
   resolveSelectedPresetId,
   resolveSessionPresetName,
 } from "./state/presets";
+import { composePromptMessage, createPromptAttachment } from "./state/prompt-attachments";
 import { isActive, listWorkspaceOptions, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
 import { resolveThemeMode, themeStorageKey, type ThemeMode } from "./state/theme";
 import {
@@ -141,6 +143,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
   const composer = createPromptComposer({
     onSend: sendPrompt,
     onStop: stopSession,
+    onPickFiles: pickPromptFiles,
+    onPickFolders: pickPromptFolders,
   }, {
     presetSelector: presetSelector.element,
     modelSelector: modelSelector.element,
@@ -330,6 +334,24 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
   }
 
+  async function pickPromptFiles(): Promise<PromptAttachment[]> {
+    const paths = await studioApi.pickPromptFiles();
+    return toPromptAttachments("file", paths);
+  }
+
+  async function pickPromptFolders(): Promise<PromptAttachment[]> {
+    const paths = await studioApi.pickPromptFolders();
+    return toPromptAttachments("folder", paths);
+  }
+
+  function toPromptAttachments(kind: PromptAttachmentKind, paths: string[]): PromptAttachment[] {
+    return paths.map((path) => {
+      const attachment = createPromptAttachment(kind, path);
+      if (!attachment) throw new Error("系统返回了无效的附件路径");
+      return attachment;
+    });
+  }
+
   async function pickWorkspace(): Promise<void> {
     try {
       const projectPath = await studioApi.pickProject();
@@ -361,11 +383,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
     composer.focusInput();
   }
 
-  async function sendPrompt(message: string): Promise<boolean> {
+  async function sendPrompt(message: string, attachments: PromptAttachment[]): Promise<boolean> {
+    const prompt = composePromptMessage(message, attachments);
     if (!draft) {
       const sessionId = store.selectedId;
       if (sessionId) {
-        await studioApi.sendPrompt(sessionId, message);
+        await studioApi.sendPrompt(sessionId, prompt);
         return true;
       }
     }
@@ -384,6 +407,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       }
       const selectedPreset = currentAgentPreset();
       const info = await studioApi.createSession({
+        name: attachments.length > 0 ? message : undefined,
         projectPath: pending.projectPath,
         allowDuplicate: true,
         providerId: defaultModelSelection?.providerId,
@@ -395,7 +419,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       draft = null;
       store.upsert(info);
       selectSession(info.id);
-      await studioApi.sendPrompt(info.id, message);
+      await studioApi.sendPrompt(info.id, prompt);
       return true;
     } finally {
       creatingSession = false;

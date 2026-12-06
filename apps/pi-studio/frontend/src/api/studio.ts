@@ -47,6 +47,8 @@ export const studioApi = {
     return sessions.map(toSession);
   },
   pickProject: () => Studio.pickProject(),
+  pickPromptFiles: () => Studio.pickPromptFiles(),
+  pickPromptFolders: () => Studio.pickPromptFolders(),
   async projectSessions(projectPath: string): Promise<Session[]> {
     const sessions = await Studio.projectSessions(projectPath);
     return sessions.map(toSession);

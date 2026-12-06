@@ -118,6 +118,30 @@ func (s *Service) PickProject(ctx context.Context) (string, error) {
 	return paths[0], nil
 }
 
+func (s *Service) PickPromptFiles(ctx context.Context) ([]string, error) {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent:   mygo.CallerWindow(ctx),
+		Title:    "选择文件",
+		Multiple: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return cleanPromptFiles(paths)
+}
+
+func (s *Service) PickPromptFolders(ctx context.Context) ([]string, error) {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent:    mygo.CallerWindow(ctx),
+		Title:     "选择文件夹",
+		Directory: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return cleanPromptFolders(paths)
+}
+
 func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	projectPath, err := cleanDirectory(input.ProjectPath)
 	if err != nil {
@@ -1027,6 +1051,48 @@ func cleanDirectory(path string) (string, error) {
 	}
 	if !info.IsDir() {
 		return "", errors.New("项目路径不是目录")
+	}
+	return abs, nil
+}
+
+func cleanPromptFiles(paths []string) ([]string, error) {
+	return cleanPromptPaths(paths, false)
+}
+
+func cleanPromptFolders(paths []string) ([]string, error) {
+	return cleanPromptPaths(paths, true)
+}
+
+func cleanPromptPaths(paths []string, directory bool) ([]string, error) {
+	cleaned := make([]string, 0, len(paths))
+	for _, path := range paths {
+		clean, err := cleanPromptPath(path, directory)
+		if err != nil {
+			return nil, err
+		}
+		cleaned = append(cleaned, clean)
+	}
+	return cleaned, nil
+}
+
+func cleanPromptPath(path string, directory bool) (string, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", errors.New("附件路径不能为空")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", err
+	}
+	if directory && !info.IsDir() {
+		return "", fmt.Errorf("附件路径 %q 不是文件夹", path)
+	}
+	if !directory && info.IsDir() {
+		return "", fmt.Errorf("附件路径 %q 不是文件", path)
 	}
 	return abs, nil
 }

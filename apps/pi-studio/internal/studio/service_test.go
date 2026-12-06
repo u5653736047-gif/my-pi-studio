@@ -11,6 +11,56 @@ import (
 	"github.com/egoist/mygo"
 )
 
+func TestCleanPromptPaths(t *testing.T) {
+	root := t.TempDir()
+	filePath := filepath.Join(root, "参考 文件.txt")
+	if err := os.WriteFile(filePath, []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	folderPath := filepath.Join(root, "资料 文件夹")
+	if err := os.Mkdir(folderPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := cleanPromptFiles([]string{filePath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0] != filepath.Clean(filePath) {
+		t.Fatalf("clean prompt files: %v", files)
+	}
+
+	t.Chdir(root)
+	relativeFiles, err := cleanPromptFiles([]string{"参考 文件.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(relativeFiles) != 1 || relativeFiles[0] != filepath.Clean(filePath) {
+		t.Fatalf("relative prompt file did not become absolute: %v", relativeFiles)
+	}
+
+	folders, err := cleanPromptFolders([]string{folderPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(folders) != 1 || folders[0] != filepath.Clean(folderPath) {
+		t.Fatalf("clean prompt folders: %v", folders)
+	}
+
+	if _, err := cleanPromptFiles([]string{folderPath}); err == nil {
+		t.Fatal("expected folder to be rejected as a file")
+	}
+	if _, err := cleanPromptFolders([]string{filePath}); err == nil {
+		t.Fatal("expected file to be rejected as a folder")
+	}
+	if _, err := cleanPromptFiles([]string{filepath.Join(root, "missing.txt")}); err == nil {
+		t.Fatal("expected missing file to be rejected")
+	}
+	if _, err := cleanPromptFiles([]string{"  "}); err == nil {
+		t.Fatal("expected empty path to be rejected")
+	}
+}
+
 func TestServicePromptFlow(t *testing.T) {
 	service, tempDir := newTestService(t)
 	projectPath := makeProject(t, tempDir, "测试 项目")
