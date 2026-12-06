@@ -30,6 +30,7 @@ const workspaceSessionPageSize = 10;
 export type SessionListCallbacks = {
   onCreate(): void;
   onCreateInWorkspace(projectPath: string): void;
+  onPickWorkspace(): void;
   onSelect(sessionId: string): void;
   onCollapseChange?(collapsed: boolean): void;
 };
@@ -84,6 +85,11 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
         </label>
       </div>
 
+      <div class="session-list-workspace-actions">
+        <span class="session-list-workspace-actions-label">工作区</span>
+        <button class="session-list-workspace-add" type="button" data-session-list-action="pick-workspace" aria-label="添加工作区" title="添加工作区"></button>
+      </div>
+
       <div id="session-list" class="session-list"></div>
     </div>
     <div class="session-list-resize-handle" role="separator" aria-orientation="vertical" aria-label="调整会话面板宽度" title="拖动调整宽度，双击恢复默认"></div>
@@ -91,6 +97,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
 
   const createButton = requiredElement<HTMLButtonElement>(element, "#toggle-create");
   const toggleButton = requiredElement<HTMLButtonElement>(element, "#toggle-sidebar");
+  const pickWorkspaceButton = requiredElement<HTMLButtonElement>(element, "[data-session-list-action='pick-workspace']");
   const list = requiredElement<HTMLDivElement>(element, "#session-list");
   const count = requiredElement<HTMLSpanElement>(element, "#session-count");
   const search = requiredElement<HTMLInputElement>(element, "#session-search");
@@ -99,6 +106,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   requiredElement(element, ".session-list-toggle-icon").append(createIcon("panel-left-close"));
   requiredElement(element, ".button-icon").append(createIcon("plus"));
   requiredElement(element, ".search-icon").append(createIcon("search"));
+  pickWorkspaceButton.append(createIcon("plus"));
 
   let currentSessions: Session[] = [];
   let currentSelectedSessionId: string | null = null;
@@ -115,6 +123,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
 
   createButton.addEventListener("click", callbacks.onCreate);
   toggleButton.addEventListener("click", toggleCollapsed);
+  pickWorkspaceButton.addEventListener("click", callbacks.onPickWorkspace);
   search.addEventListener("input", draw);
   resizeHandle.addEventListener("pointerdown", handleResizePointerDown);
   resizeHandle.addEventListener("dblclick", resetWidth);

@@ -214,6 +214,19 @@
   color: var(--muted);
 }
 
+.session-list-workspace-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 6px 16px;
+}
+
+.session-list-workspace-actions-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 640;
+}
+
 .session-list {
   flex: 1;
   min-height: 0;

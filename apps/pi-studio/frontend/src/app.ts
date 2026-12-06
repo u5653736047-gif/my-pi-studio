@@ -153,6 +153,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
   const sessionList = createSessionList({
     onCreate: createDefaultSession,
     onCreateInWorkspace: createSessionInWorkspace,
+    onPickWorkspace: () => {
+      void pickWorkspace();
+    },
     onSelect: selectSession,
     onCollapseChange(collapsed) {
       navigationRail.setSessionsExpanded(!collapsed);
@@ -161,11 +164,6 @@ export async function startApp(root: HTMLElement): Promise<void> {
   });
   navigationRail = createNavigationRail({
     onToggleSessions: () => sessionList.toggleCollapsed(),
-    onFocusSearch: () => sessionList.focusSearch(),
-    onPickWorkspace: () => {
-      void pickWorkspace();
-    },
-    onCreateSession: createDefaultSession,
     onOpenSettings: () => openSettings("appearance"),
   });
   navigationRail.setSessionsExpanded(!sessionList.isCollapsed());
