@@ -62,13 +62,6 @@
   color: var(--text);
 }
 
-.navigation-rail-button.active {
-  border-color: var(--line-strong);
-  background: var(--surface);
-  box-shadow: var(--shadow-small);
-  color: var(--text);
-}
-
 .navigation-rail-button svg {
   display: block;
   width: 17px;
