@@ -67,9 +67,6 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
       <div class="session-list-header">
         <strong class="session-list-title">会话</strong>
         <span id="session-count" class="section-count">0</span>
-        <button id="toggle-sidebar" class="session-list-toggle" type="button" aria-label="折叠会话面板">
-          <span class="session-list-toggle-icon" aria-hidden="true"></span>
-        </button>
       </div>
 
       <button id="toggle-create" class="button new-session-button" type="button">
@@ -96,14 +93,12 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   `;
 
   const createButton = requiredElement<HTMLButtonElement>(element, "#toggle-create");
-  const toggleButton = requiredElement<HTMLButtonElement>(element, "#toggle-sidebar");
   const pickWorkspaceButton = requiredElement<HTMLButtonElement>(element, "[data-session-list-action='pick-workspace']");
   const list = requiredElement<HTMLDivElement>(element, "#session-list");
   const count = requiredElement<HTMLSpanElement>(element, "#session-count");
   const search = requiredElement<HTMLInputElement>(element, "#session-search");
   const resizeHandle = requiredElement<HTMLDivElement>(element, ".session-list-resize-handle");
 
-  requiredElement(element, ".session-list-toggle-icon").append(createIcon("panel-left-close"));
   requiredElement(element, ".button-icon").append(createIcon("plus"));
   requiredElement(element, ".search-icon").append(createIcon("search"));
   pickWorkspaceButton.append(createIcon("plus"));
@@ -122,7 +117,6 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   applyCollapsed();
 
   createButton.addEventListener("click", callbacks.onCreate);
-  toggleButton.addEventListener("click", toggleCollapsed);
   pickWorkspaceButton.addEventListener("click", callbacks.onPickWorkspace);
   search.addEventListener("input", draw);
   resizeHandle.addEventListener("pointerdown", handleResizePointerDown);
@@ -149,9 +143,6 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     element.classList.toggle("collapsed", collapsed);
     element.toggleAttribute("inert", collapsed);
     element.setAttribute("aria-hidden", collapsed ? "true" : "false");
-    const label = collapsed ? "展开会话面板" : "折叠会话面板";
-    toggleButton.setAttribute("aria-label", label);
-    toggleButton.title = `${label} (Ctrl+B)`;
   }
 
   function currentAppliedWidth(): number {

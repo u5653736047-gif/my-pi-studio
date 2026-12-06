@@ -10,6 +10,7 @@ import messageSquareText from "kubai-icons/line/icons/message-square-text";
 import moon from "kubai-icons/line/icons/moon";
 import palette from "kubai-icons/line/icons/palette";
 import panelLeftClose from "kubai-icons/line/icons/panel-left-close";
+import panelLeftOpen from "kubai-icons/line/icons/panel-left-open";
 import plus from "kubai-icons/line/icons/plus";
 import search from "kubai-icons/line/icons/search";
 import settings from "kubai-icons/line/icons/settings";
@@ -60,6 +61,7 @@ const icons = {
   moon,
   palette,
   "panel-left-close": panelLeftClose,
+  "panel-left-open": panelLeftOpen,
   plus,
   search,
   settings,

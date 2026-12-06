@@ -12,7 +12,6 @@ export type NavigationRailCallbacks = {
 export type NavigationRailView = {
   element: HTMLElement;
   setSessionsExpanded(expanded: boolean): void;
-  focusSessions(): void;
 };
 
 export function createNavigationRail(callbacks: NavigationRailCallbacks): NavigationRailView {
@@ -22,7 +21,7 @@ export function createNavigationRail(callbacks: NavigationRailCallbacks): Naviga
   element.innerHTML = `
     <div class="navigation-rail-brand" title="Pi Studio" role="img" aria-label="Pi Studio"></div>
     <div class="navigation-rail-actions">
-      <button class="navigation-rail-button" type="button" data-rail-action="sessions" aria-label="会话面板" aria-expanded="true" title="会话面板 (Ctrl+B)"></button>
+      <button class="navigation-rail-button" type="button" data-rail-action="sessions" aria-label="会话面板" aria-expanded="true" title="会话面板"></button>
     </div>
     <div class="navigation-rail-footer">
       <button class="navigation-rail-button" type="button" data-rail-action="settings" aria-label="设置" title="设置"></button>
@@ -43,14 +42,11 @@ export function createNavigationRail(callbacks: NavigationRailCallbacks): Naviga
   function setSessionsExpanded(expanded: boolean): void {
     sessionsButton.classList.toggle("active", expanded);
     sessionsButton.setAttribute("aria-expanded", expanded ? "true" : "false");
-    sessionsButton.title = `${expanded ? "折叠" : "展开"}会话面板 (Ctrl+B)`;
+    sessionsButton.title = expanded ? "会话面板" : "展开会话面板";
   }
 
   return {
     element,
     setSessionsExpanded,
-    focusSessions() {
-      sessionsButton.focus();
-    },
   };
 }
