@@ -5,12 +5,18 @@ import { trapFocus } from "../../lib/focus-trap";
 import type { FocusTrapRelease } from "../../lib/focus-trap";
 import type { AuthPrompt, AuthProvider } from "../../models/auth";
 import { themeOptions, type ThemeMode } from "../../state/theme";
+import {
+  defaultToolDisplaySettings,
+  type ToolDisplaySettings,
+  type ToolExpansionPreference,
+} from "../../state/tool-display-settings";
 import { createIcon, type IconName } from "../icon/icon";
 
 export type SettingsTab = "appearance" | "models" | "presets";
 
 export type SettingsDialogCallbacks = {
   onThemeChange(theme: ThemeMode): void;
+  onToolDisplayChange?(settings: ToolDisplaySettings): void;
   onConfigure(providerId: string): void;
   onPromptSubmit(promptId: string, value: string): void;
   onCancelLogin(): void;
@@ -29,6 +35,7 @@ export type SettingsDialogView = {
   close(): void;
   readonly isOpen: boolean;
   setTheme(theme: ThemeMode): void;
+  setToolDisplay(settings: ToolDisplaySettings): void;
   showLoading(): void;
   showProviders(providers: AuthProvider[]): void;
   showListError(text: string): void;
@@ -114,6 +121,24 @@ export function createSettingsDialog(
                   <div class="settings-dialog-theme-switch" role="radiogroup" aria-label="主题色" data-settings-theme-group></div>
                 </div>
               </div>
+              <div class="settings-dialog-row">
+                <div class="settings-dialog-row-info">
+                  <div class="settings-dialog-row-label">成功工具结果</div>
+                  <div class="settings-dialog-row-desc">设置成功工具的结果区域在默认状态下是否展开。</div>
+                </div>
+                <div class="settings-dialog-row-control">
+                  <select class="settings-dialog-select" aria-label="成功工具结果" data-settings-tool-success></select>
+                </div>
+              </div>
+              <div class="settings-dialog-row">
+                <div class="settings-dialog-row-info">
+                  <div class="settings-dialog-row-label">失败工具内容</div>
+                  <div class="settings-dialog-row-desc">设置失败工具的详细内容在默认状态下是否展开。</div>
+                </div>
+                <div class="settings-dialog-row-control">
+                  <select class="settings-dialog-select" aria-label="失败工具内容" data-settings-tool-failure></select>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -167,6 +192,8 @@ export function createSettingsDialog(
   const presetsView = requiredElement<HTMLDivElement>(element, "[data-settings-presets-view]");
   if (options.agentPresetSettings) presetsView.append(options.agentPresetSettings);
   const themeGroup = requiredElement<HTMLDivElement>(element, "[data-settings-theme-group]");
+  const toolSuccessSelect = requiredElement<HTMLSelectElement>(element, "[data-settings-tool-success]");
+  const toolFailureSelect = requiredElement<HTMLSelectElement>(element, "[data-settings-tool-failure]");
   const listView = requiredElement<HTMLDivElement>(element, "[data-settings-list-view]");
   const loginView = requiredElement<HTMLDivElement>(element, "[data-settings-login-view]");
   const filterInput = requiredElement<HTMLInputElement>(element, "[data-settings-filter]");
@@ -224,9 +251,26 @@ export function createSettingsDialog(
     themeGroup.append(button);
   }
 
+  for (const select of [toolSuccessSelect, toolFailureSelect]) {
+    for (const [value, label] of [["collapsed", "默认折叠"], ["expanded", "默认展开"]] as const) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      select.append(option);
+    }
+    select.addEventListener("change", () => {
+      currentToolDisplay = {
+        successExpansion: toolSuccessSelect.value as ToolExpansionPreference,
+        failureExpansion: toolFailureSelect.value as ToolExpansionPreference,
+      };
+      callbacks.onToolDisplayChange?.(currentToolDisplay);
+    });
+  }
+
   let open = false;
   let activeTab: SettingsTab = "appearance";
   let currentTheme: ThemeMode = "dark";
+  let currentToolDisplay: ToolDisplaySettings = defaultToolDisplaySettings;
   let releaseFocusTrap: FocusTrapRelease | null = null;
   let providers: AuthProvider[] = [];
   let inLoginView = false;
@@ -495,6 +539,11 @@ export function createSettingsDialog(
       return open;
     },
     setTheme,
+    setToolDisplay(settings: ToolDisplaySettings) {
+      currentToolDisplay = settings;
+      toolSuccessSelect.value = settings.successExpansion;
+      toolFailureSelect.value = settings.failureExpansion;
+    },
     showLoading() {
       providers = [];
       providersList.replaceChildren();

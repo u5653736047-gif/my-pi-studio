@@ -26,6 +26,12 @@ import {
 } from "./state/presets";
 import { isActive, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
 import { resolveThemeMode, themeStorageKey, type ThemeMode } from "./state/theme";
+import {
+  parseToolDisplaySettings,
+  serializeToolDisplaySettings,
+  toolDisplayStorageKey,
+  type ToolDisplaySettings,
+} from "./state/tool-display-settings";
 
 const modelSelectionStorageKey = "pi-studio.model-selection";
 const testModelAcceptedStorageKey = "pi-studio.test-model-accepted";
@@ -51,6 +57,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   let agentPresetsRequested = false;
   let agentPresetsRequest: Promise<void> | null = null;
   let selectedPresetId = readStoredPresetId();
+  let toolDisplaySettings = readStoredToolDisplaySettings();
   const conversationStore = new ConversationStore();
   const hydratedConversations = new Set<string>();
   const hydratingConversations = new Set<string>();
@@ -65,6 +72,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
       currentTheme = theme;
       applyTheme(theme);
       writeStoredTheme(theme);
+    },
+    onToolDisplayChange(settings) {
+      toolDisplaySettings = settings;
+      writeStoredToolDisplaySettings(settings);
+      render();
     },
     onConfigure(providerId) {
       void startAuthLogin(providerId);
@@ -92,6 +104,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     agentPresetSettings: agentPresetSettings.element,
   });
   settingsDialog.setTheme(currentTheme);
+  settingsDialog.setToolDisplay(toolDisplaySettings);
   const presetSelector = createPresetSelector({
     onOpen() {
       void ensureAgentPresets();
@@ -197,6 +210,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       entries: selected ? conversationStore.entries(selected.id) : [],
       loading: selected ? hydratingConversations.has(selected.id) : false,
       error: selected ? conversationErrors.get(selected.id) ?? "" : "",
+      toolDisplay: toolDisplaySettings,
     });
     composer.render({
       placement: mode === "conversation" ? "bottom" : "center",
@@ -692,6 +706,20 @@ function writeTestModelAccepted(accepted: boolean): void {
     } else {
       window.localStorage.removeItem(testModelAcceptedStorageKey);
     }
+  } catch {}
+}
+
+function readStoredToolDisplaySettings(): ToolDisplaySettings {
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(toolDisplayStorageKey);
+  } catch {}
+  return parseToolDisplaySettings(raw);
+}
+
+function writeStoredToolDisplaySettings(settings: ToolDisplaySettings): void {
+  try {
+    window.localStorage.setItem(toolDisplayStorageKey, serializeToolDisplaySettings(settings));
   } catch {}
 }
 

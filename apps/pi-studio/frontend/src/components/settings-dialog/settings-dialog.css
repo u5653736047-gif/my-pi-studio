@@ -536,3 +536,19 @@
     width: auto;
   }
 }
+
+.settings-dialog-select {
+  min-width: 118px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.settings-dialog-select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
