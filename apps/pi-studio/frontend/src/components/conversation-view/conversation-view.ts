@@ -34,8 +34,23 @@ import {
   type ToolActivityItem,
   type ToolActivityRow,
 } from "../../state/tool-activity";
+import {
+  CODEMODE_CALLS_PREVIEW_COUNT,
+  codemodePresentation,
+  formatCodemodeCost,
+  isCodemodeTool,
+  type CodemodeNestedCall,
+  type CodemodeOutputPreview,
+  type CodemodePresentation,
+  type CodemodeScriptPreview,
+} from "../../state/tool-codemode";
 import { defaultToolDisplaySettings, type ToolDisplaySettings } from "../../state/tool-display-settings";
-import { toolFileChange, type ToolFileChange } from "../../state/tool-file-change";
+import {
+  isFileChangeTool,
+  toolFileSummary,
+  type ToolFileChange,
+  type ToolFileSummary,
+} from "../../state/tool-file-change";
 import { renderMarkdown } from "./markdown";
 
 export type ConversationViewState = {
@@ -60,10 +75,19 @@ type EntryNode = {
   revision: number;
 };
 
+type ToolToggleSummaryView = {
+  container: HTMLSpanElement;
+  fileName: HTMLSpanElement;
+  diffStats: HTMLSpanElement;
+  added: HTMLSpanElement;
+  removed: HTMLSpanElement;
+};
+
 type TraceToggleView = {
   button: HTMLButtonElement;
   icon: HTMLSpanElement;
   label: HTMLSpanElement;
+  summary?: ToolToggleSummaryView;
   meta: HTMLSpanElement;
 };
 
@@ -111,6 +135,8 @@ type ScrollMemory = {
   stick: boolean;
 };
 
+type CodemodeSectionKind = "script" | "calls" | "output";
+
 const stickToBottomDistance = 72;
 const showBottomButtonDistance = 160;
 
@@ -149,6 +175,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   const runNodes = new Map<string, RunNode>();
   const blockNodes = new Map<string, BlockNode>();
   const expandedOverrides = new Map<string, boolean>();
+  const codemodeSectionOverrides = new Map<string, boolean>();
   const runExpansionOverrides = new Map<string, boolean>();
   const toolRunExpansionOverrides = new Map<string, boolean>();
   const scrollMemory = new Map<string, ScrollMemory>();
@@ -421,6 +448,12 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     for (const notice of run.notices) visibleEntryIds.add(notice.id);
     for (const entry of run.entries) {
       for (const block of entry.blocks) {
+        if (block.kind === "tool" && block.nestedTools) {
+          for (const nested of block.nestedTools) {
+            visibleBlockIds.add(nested.id);
+            cachedBlockNode(nested);
+          }
+        }
         visibleBlockIds.add(block.id);
         cachedBlockNode(block);
       }
@@ -458,7 +491,10 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
   function blockNodeRevision(block: ConversationBlock): string {
     if (block.kind !== "tool") return String(block.revision);
-    return `${block.revision}:${isExpanded(block, isToolAutoExpanded(block))}`;
+    const codemodeState = isCodemodeTool(block.name)
+      ? `:${Number(isCodemodeSectionExpanded(block, "script"))}${Number(isCodemodeSectionExpanded(block, "calls"))}${Number(isCodemodeSectionExpanded(block, "output"))}`
+      : "";
+    return `${block.revision}:${isExpanded(block, isToolAutoExpanded(block))}:${currentState.session?.projectPath ?? ""}${codemodeState}`;
   }
 
   function cachedBlockNode(block: ConversationBlock): HTMLElement {
@@ -858,6 +894,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   }
 
   function isToolAutoExpanded(block: ToolConversationBlock): boolean {
+    if (block.parentToolCallId) return false;
     if (block.status === "preparing" || block.status === "pending" || block.status === "running") return true;
     if (block.status === "stopped") return true;
     const settings = currentState.toolDisplay ?? defaultToolDisplaySettings;
@@ -891,23 +928,30 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     record.node.className = `conversation-view-tool ${block.status}`;
 
     const failed = block.status === "failed" || block.isError;
-    const change = toolFileChange(block);
-    const metaParts = failed ? [] : [toolStatusLabel(block)];
-    const target = toolTarget(block);
-    if (target) metaParts.push(target);
-    if (change && (change.added > 0 || change.removed > 0)) metaParts.push(`+${change.added}/-${change.removed}`);
+    const summary = toolFileSummary(block, currentState.session?.projectPath);
+    const codemode = codemodePresentation(block, currentState.session?.projectPath);
+    const change = summary?.change;
+    const detailParts: string[] = [];
+    if (codemode) {
+      if (codemode.headerSummary) detailParts.push(codemode.headerSummary);
+    } else if (!summary) {
+      const target = toolTarget(block);
+      if (target) detailParts.push(target);
+    }
     const timing = toolTimingText(block);
-    const metaText = timing ? [...metaParts, timing].filter(Boolean).join(" · ") : metaParts.join(" · ");
+    const trailingParts = timing ? [...detailParts, timing] : detailParts;
 
     record.drawer.toggle.label.textContent = block.name || "tool";
-    record.drawer.toggle.meta.textContent = metaText;
-    record.drawer.toggle.icon.replaceChildren(failed ? createFailureIcon() : createToolIcon(block.name));
+    updateToolToggleSummary(record.drawer.toggle, summary);
+    renderToolMeta(record.drawer.toggle.meta, failed ? "失败" : toolStatusLabel(block), failed, trailingParts);
+    record.drawer.toggle.icon.replaceChildren(createToolIcon(block.name));
     record.drawer.toggle.button.title = block.toolCallId ?? "";
 
     const startedAt = block.status === "running" && block.startedAt ? Date.parse(block.startedAt) : NaN;
     if (Number.isFinite(startedAt)) {
+      const clockPrefixParts = [toolStatusLabel(block), ...detailParts].filter(Boolean);
       record.drawer.toggle.button.dataset.startedAt = String(startedAt);
-      record.drawer.toggle.button.dataset.clockPrefix = metaParts.join(" · ");
+      record.drawer.toggle.button.dataset.clockPrefix = clockPrefixParts.join(" · ");
     } else {
       delete record.drawer.toggle.button.dataset.startedAt;
       delete record.drawer.toggle.button.dataset.clockPrefix;
@@ -917,7 +961,10 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
     const body = record.drawer.body;
     body.replaceChildren();
-    if (block.name === "write" || block.name === "edit") {
+    if (isFileChangeTool(block.name)) {
+      if (summary) {
+        body.append(createToolFilePath(summary.target.relativePath, summary.target.rawPath));
+      }
       if (change) {
         body.append(createFileChangeDetail(change));
       } else if (block.status === "preparing") {
@@ -932,6 +979,8 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       } else if (block.status === "pending") {
         body.append(createToolHint("等待工具执行"));
       }
+    } else if (codemode) {
+      appendCodemodeDetail(body, block, codemode, failed);
     } else {
       if (block.argumentsText) {
         body.append(createToolSection("参数", block.argumentsText, "arguments"));
@@ -1006,6 +1055,30 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const label = document.createElement("span");
     label.className = "conversation-view-trace-label";
 
+    let summary: ToolToggleSummaryView | undefined;
+    if (input.tool) {
+      const container = document.createElement("span");
+      container.className = "conversation-view-tool-file-summary";
+      container.hidden = true;
+
+      const fileName = document.createElement("span");
+      fileName.className = "conversation-view-tool-file-name";
+
+      const diffStats = document.createElement("span");
+      diffStats.className = "conversation-view-tool-diff-stats";
+      diffStats.hidden = true;
+
+      const added = document.createElement("span");
+      added.className = "conversation-view-tool-diff-added";
+
+      const removed = document.createElement("span");
+      removed.className = "conversation-view-tool-diff-removed";
+
+      diffStats.append(added, removed);
+      container.append(fileName, diffStats);
+      summary = { container, fileName, diffStats, added, removed };
+    }
+
     const meta = document.createElement("span");
     meta.className = "conversation-view-trace-meta";
 
@@ -1014,15 +1087,60 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     chevron.append(createIcon("chevron-right"));
     chevron.setAttribute("aria-hidden", "true");
 
-    button.append(icon, label, chevron, meta);
-    return { button, icon, label, meta };
+    if (summary) {
+      button.append(icon, label, summary.container, chevron, meta);
+    } else {
+      button.append(icon, label, chevron, meta);
+    }
+    return { button, icon, label, summary, meta };
   }
 
-  function createFailureIcon(): HTMLElement {
-    const element = document.createElement("span");
-    element.className = "conversation-view-tool-failure-icon";
-    element.textContent = "!";
-    return element;
+  function updateToolToggleSummary(toggle: TraceToggleView, summary: ToolFileSummary | undefined): void {
+    const view = toggle.summary;
+    if (!view) return;
+    const hasSummary = Boolean(summary);
+    toggle.button.classList.toggle("has-file-summary", hasSummary);
+    view.container.hidden = !hasSummary;
+    if (!summary) {
+      view.fileName.textContent = "";
+      view.fileName.removeAttribute("title");
+      view.diffStats.hidden = true;
+      view.added.textContent = "";
+      view.removed.textContent = "";
+      return;
+    }
+    view.fileName.textContent = summary.target.fileName;
+    view.fileName.title = summary.target.rawPath;
+    if (summary.diff) {
+      view.diffStats.hidden = false;
+      view.added.textContent = `+${summary.diff.added}`;
+      view.removed.textContent = `-${summary.diff.removed}`;
+    } else {
+      view.diffStats.hidden = true;
+      view.added.textContent = "";
+      view.removed.textContent = "";
+    }
+  }
+
+  function renderToolMeta(
+    meta: HTMLElement,
+    statusText: string,
+    failed: boolean,
+    trailingParts: readonly string[],
+  ): void {
+    const trailingText = trailingParts.filter(Boolean).join(" · ");
+    if (!failed) {
+      meta.textContent = [statusText, trailingText].filter(Boolean).join(" · ");
+      return;
+    }
+    const status = document.createElement("span");
+    status.className = "conversation-view-tool-status-failed";
+    status.textContent = statusText;
+    if (trailingText) {
+      meta.replaceChildren(status, document.createTextNode(` · ${trailingText}`));
+    } else {
+      meta.replaceChildren(status);
+    }
   }
 
   function createToolSection(_label: string, text: string, kind: "arguments" | "output"): HTMLElement {
@@ -1041,9 +1159,16 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const keywords = new Set([
       "async",
       "await",
+      "break",
+      "case",
+      "catch",
       "const",
+      "continue",
+      "default",
       "else",
       "export",
+      "false",
+      "finally",
       "for",
       "from",
       "function",
@@ -1053,9 +1178,17 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       "interface",
       "let",
       "new",
+      "null",
       "of",
       "return",
+      "switch",
+      "throw",
+      "true",
+      "try",
       "type",
+      "undefined",
+      "var",
+      "while",
     ]);
     const emit = (value: string, className = "") => {
       if (!value) return;
@@ -1111,18 +1244,352 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     }
   }
 
+  function appendCodemodeDetail(
+    body: HTMLElement,
+    block: ToolConversationBlock,
+    presentation: CodemodePresentation,
+    failed: boolean,
+  ): void {
+    const container = document.createElement("div");
+    container.className = "conversation-view-codemode";
+
+    if (presentation.script) {
+      container.append(createCodemodeScriptCard(block, presentation.script, presentation));
+    } else if (block.status === "preparing") {
+      container.append(createToolHint("正在生成脚本"));
+    } else if (presentation.calls.length === 0 && !presentation.output) {
+      container.append(createToolHint("脚本参数不完整"));
+    }
+
+    if (presentation.calls.length > 0) {
+      container.append(createCodemodeCallsCard(block, presentation));
+    }
+
+    if (presentation.output) {
+      container.append(createCodemodeOutputCard(block, presentation.output, presentation.fullOutputPath, failed));
+    } else if (block.status === "running" && presentation.calls.length === 0) {
+      container.append(createToolHint("脚本正在运行"));
+    } else if (block.status === "pending") {
+      container.append(createToolHint("等待执行脚本"));
+    }
+
+    if (container.childElementCount > 0) {
+      body.append(container);
+    }
+  }
+
+  function createCodemodeScriptCard(
+    block: ToolConversationBlock,
+    script: CodemodeScriptPreview,
+    presentation: CodemodePresentation,
+  ): HTMLElement {
+    const expanded = isCodemodeSectionExpanded(block, "script");
+    const card = document.createElement("div");
+    card.className = `conversation-view-codemode-card script${expanded ? "" : " collapsed"}`;
+
+    const header = document.createElement("button");
+    header.type = "button";
+    header.className = "conversation-view-codemode-header interactive";
+    header.setAttribute("aria-expanded", expanded ? "true" : "false");
+    header.addEventListener("click", () => toggleCodemodeSection(block, "script"));
+
+    const titleGroup = document.createElement("span");
+    titleGroup.className = "conversation-view-codemode-title-group";
+
+    const chevron = document.createElement("span");
+    chevron.className = "conversation-view-codemode-chevron";
+    chevron.append(createIcon("chevron-right"));
+    chevron.setAttribute("aria-hidden", "true");
+
+    const title = document.createElement("span");
+    title.className = "conversation-view-codemode-title";
+    title.textContent = "脚本";
+
+    const count = document.createElement("span");
+    count.className = "conversation-view-codemode-count";
+    count.textContent = `${script.totalLines} 行`;
+    titleGroup.append(chevron, title, count);
+
+    if (script.optionsSummary) {
+      const chip = document.createElement("span");
+      chip.className = "conversation-view-codemode-chip options";
+      chip.textContent = script.optionsSummary;
+      titleGroup.append(chip);
+    }
+
+    if (presentation.calls.length === 0 && presentation.inferredTools.length > 0) {
+      const visibleTools = presentation.inferredTools.slice(0, 4);
+      for (const toolName of visibleTools) {
+        const chip = document.createElement("span");
+        chip.className = "conversation-view-codemode-chip";
+        chip.textContent = toolName;
+        titleGroup.append(chip);
+      }
+      if (presentation.inferredTools.length > visibleTools.length) {
+        const moreChip = document.createElement("span");
+        moreChip.className = "conversation-view-codemode-chip";
+        moreChip.textContent = `+${presentation.inferredTools.length - visibleTools.length}`;
+        titleGroup.append(moreChip);
+      }
+    }
+
+    const action = document.createElement("span");
+    action.className = "conversation-view-codemode-toggle";
+    action.textContent = expanded
+      ? "收起脚本"
+      : script.truncated
+        ? `展开全部（${script.totalLines} 行）`
+        : "展开脚本";
+
+    header.append(titleGroup, action);
+    card.append(header);
+
+    if (!expanded) return card;
+
+    const code = document.createElement("div");
+    code.className = "conversation-view-codemode-code expanded";
+    script.fullLines.forEach((lineText, index) => {
+      const line = document.createElement("div");
+      line.className = "conversation-view-codemode-line";
+
+      const number = document.createElement("span");
+      number.className = "conversation-view-codemode-line-number";
+      number.textContent = String(index + 1);
+
+      const text = document.createElement("code");
+      text.className = "conversation-view-codemode-line-text";
+      appendHighlightedCode(text, lineText || " ");
+
+      line.append(number, text);
+      code.append(line);
+    });
+
+    card.append(code);
+    return card;
+  }
+
+  function createCodemodeCallsCard(
+    block: ToolConversationBlock,
+    presentation: CodemodePresentation,
+  ): HTMLElement {
+    const calls = presentation.calls;
+    const expanded = isCodemodeSectionExpanded(block, "calls");
+    const hasOverflow = calls.length > CODEMODE_CALLS_PREVIEW_COUNT;
+    const failedCount = calls.filter((call) => call.status === "error").length;
+
+    const card = document.createElement("div");
+    card.className = "conversation-view-codemode-card calls";
+
+    const header = document.createElement("div");
+    header.className = "conversation-view-codemode-header";
+
+    const titleGroup = document.createElement("div");
+    titleGroup.className = "conversation-view-codemode-title-group";
+
+    const title = document.createElement("span");
+    title.className = "conversation-view-codemode-title";
+    title.textContent = "嵌套调用";
+
+    const count = document.createElement("span");
+    count.className = "conversation-view-codemode-count";
+    count.textContent = `${calls.length} 次${failedCount > 0 ? ` · ${failedCount} 失败` : ""}`;
+    titleGroup.append(title, count);
+
+    if (presentation.totalCost) {
+      const costChip = document.createElement("span");
+      costChip.className = "conversation-view-codemode-chip";
+      costChip.textContent = formatCodemodeCost(presentation.totalCost);
+      titleGroup.append(costChip);
+    }
+
+    header.append(titleGroup);
+
+    if (hasOverflow) {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "conversation-view-codemode-toggle";
+      toggle.textContent = expanded ? "收起调用" : `展开全部（${calls.length} 次）`;
+      toggle.addEventListener("click", () => toggleCodemodeSection(block, "calls"));
+      header.append(toggle);
+    }
+
+    const list = document.createElement("div");
+    list.className = "conversation-view-codemode-calls";
+    const showTail = hasOverflow && !expanded && block.status === "running";
+    const visibleCalls = !hasOverflow || expanded
+      ? calls
+      : showTail
+        ? calls.slice(-CODEMODE_CALLS_PREVIEW_COUNT)
+        : calls.slice(0, CODEMODE_CALLS_PREVIEW_COUNT);
+    const hiddenCount = calls.length - visibleCalls.length;
+
+    if (showTail && hiddenCount > 0) {
+      const earlier = document.createElement("button");
+      earlier.type = "button";
+      earlier.className = "conversation-view-codemode-more top";
+      earlier.textContent = `展开更早的 ${hiddenCount} 次调用`;
+      earlier.addEventListener("click", () => toggleCodemodeSection(block, "calls"));
+      list.append(earlier);
+    }
+
+    for (const call of visibleCalls) {
+      if (call.toolBlock) {
+        list.append(cachedBlockNode(call.toolBlock));
+      } else {
+        list.append(createCodemodeCallRow(call));
+      }
+    }
+
+    card.append(header, list);
+
+    if (!showTail && hiddenCount > 0) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "conversation-view-codemode-more";
+      more.textContent = `展开剩余 ${hiddenCount} 次调用`;
+      more.addEventListener("click", () => toggleCodemodeSection(block, "calls"));
+      card.append(more);
+    }
+
+    return card;
+  }
+
+  function createCodemodeCallRow(call: CodemodeNestedCall): HTMLElement {
+    const row = document.createElement("div");
+    row.className = `conversation-view-codemode-call ${call.status}`;
+
+    const main = document.createElement("div");
+    main.className = "conversation-view-codemode-call-main";
+
+    const status = document.createElement("span");
+    status.className = "conversation-view-codemode-call-status";
+    status.textContent = codemodeCallStatusGlyph(call.status);
+    status.setAttribute("aria-hidden", "true");
+
+    const name = document.createElement("span");
+    name.className = "conversation-view-codemode-call-name";
+    name.textContent = call.name;
+
+    const args = document.createElement("span");
+    args.className = "conversation-view-codemode-call-args";
+    args.textContent = call.argsSummary;
+    if (call.rawArgs) args.title = call.rawArgs;
+
+    const metaParts: string[] = [];
+    if (call.durationMs !== undefined) metaParts.push(formatDuration(call.durationMs));
+    if (call.cost !== undefined) metaParts.push(formatCodemodeCost(call.cost));
+
+    const meta = document.createElement("span");
+    meta.className = "conversation-view-codemode-call-meta";
+    meta.textContent = metaParts.join(" · ");
+
+    main.append(status, name, args, meta);
+    row.append(main);
+
+    if (call.error) {
+      const error = document.createElement("div");
+      error.className = "conversation-view-codemode-call-error";
+      error.textContent = call.error;
+      row.append(error);
+    }
+
+    return row;
+  }
+
+  function createCodemodeOutputCard(
+    block: ToolConversationBlock,
+    output: CodemodeOutputPreview,
+    fullOutputPath: string | undefined,
+    failed: boolean,
+  ): HTMLElement {
+    const expanded = isCodemodeSectionExpanded(block, "output");
+    const card = document.createElement("div");
+    card.className = `conversation-view-codemode-card output${failed ? " error" : ""}`;
+
+    const header = document.createElement("div");
+    header.className = "conversation-view-codemode-header";
+
+    const titleGroup = document.createElement("div");
+    titleGroup.className = "conversation-view-codemode-title-group";
+
+    const title = document.createElement("span");
+    title.className = "conversation-view-codemode-title";
+    title.textContent = failed ? "错误输出" : "输出";
+
+    const count = document.createElement("span");
+    count.className = "conversation-view-codemode-count";
+    count.textContent = `${output.totalLines} 行`;
+    titleGroup.append(title, count);
+    header.append(titleGroup);
+
+    if (output.truncated) {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "conversation-view-codemode-toggle";
+      toggle.textContent = expanded ? "收起输出" : `展开全部（${output.totalLines} 行）`;
+      toggle.addEventListener("click", () => toggleCodemodeSection(block, "output"));
+      header.append(toggle);
+    }
+
+    const pre = document.createElement("pre");
+    pre.className = `conversation-view-codemode-output-text${expanded ? " expanded" : ""}`;
+    pre.textContent = expanded ? output.fullText : output.previewText;
+
+    card.append(header, pre);
+
+    if (output.truncated && !expanded) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "conversation-view-codemode-more";
+      more.textContent = output.hiddenLines > 0
+        ? `展开剩余 ${output.hiddenLines} 行输出`
+        : "展开完整输出";
+      more.addEventListener("click", () => toggleCodemodeSection(block, "output"));
+      card.append(more);
+    }
+
+    if (fullOutputPath) {
+      const spill = document.createElement("div");
+      spill.className = "conversation-view-codemode-spill";
+      spill.textContent = `完整输出：${fullOutputPath}`;
+      spill.title = fullOutputPath;
+      card.append(spill);
+    }
+
+    return card;
+  }
+
+  function codemodeSectionKey(block: ToolConversationBlock, section: CodemodeSectionKind): string {
+    return `${currentSessionId}:${block.id}:${section}`;
+  }
+
+  function isCodemodeSectionExpanded(block: ToolConversationBlock, section: CodemodeSectionKind): boolean {
+    return codemodeSectionOverrides.get(codemodeSectionKey(block, section)) ?? false;
+  }
+
+  function toggleCodemodeSection(block: ToolConversationBlock, section: CodemodeSectionKind): void {
+    const key = codemodeSectionKey(block, section);
+    codemodeSectionOverrides.set(key, !isCodemodeSectionExpanded(block, section));
+    const record = blockNodes.get(block.id);
+    if (!record || record.kind !== "tool") {
+      render(currentState);
+      return;
+    }
+    updateToolBlockView(record, record.block);
+    updateScrollbar();
+  }
+
+  function createToolFilePath(relativePath: string, rawPath: string): HTMLElement {
+    const path = document.createElement("div");
+    path.className = "conversation-view-tool-file-path";
+    path.textContent = relativePath;
+    path.title = rawPath;
+    return path;
+  }
+
   function createFileChangeDetail(change: ToolFileChange): HTMLElement {
     const container = document.createElement("div");
     container.className = "conversation-view-file-change";
-
-    const path = document.createElement("div");
-    path.className = "conversation-view-file-change-path";
-    path.textContent = change.path;
-    path.title = change.path;
-
-    const stats = document.createElement("div");
-    stats.className = "conversation-view-file-change-stats";
-    stats.textContent = `+${change.added} -${change.removed}`;
 
     const code = document.createElement("div");
     code.className = "conversation-view-diff-code";
@@ -1146,7 +1613,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       code.append(line);
     }
 
-    container.append(path, stats, code);
+    container.append(code);
     return container;
   }
 
@@ -1164,6 +1631,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       render(currentState);
       return;
     }
+    record.revision = blockNodeRevision(block);
     setTraceDrawerExpanded(record.drawer, expanded);
     updateScrollbar();
   }
@@ -1289,6 +1757,19 @@ function thinkingText(block: ThinkingConversationBlock): string {
   if (block.redacted) return "模型隐藏了这段思考内容。";
   if (block.streaming) return "正在接收思考内容。";
   return "没有思考内容。";
+}
+
+function codemodeCallStatusGlyph(status: CodemodeNestedCall["status"]): string {
+  switch (status) {
+    case "running":
+      return "…";
+    case "ok":
+      return "✓";
+    case "error":
+      return "✗";
+    case "cancelled":
+      return "⊘";
+  }
 }
 
 function toolStatusLabel(block: ToolConversationBlock): string {

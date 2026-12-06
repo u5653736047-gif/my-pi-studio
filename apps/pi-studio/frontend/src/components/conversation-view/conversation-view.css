@@ -302,6 +302,55 @@
   font-size: 12.5px;
 }
 
+.conversation-view-trace-toggle.has-file-summary .conversation-view-trace-label {
+  margin-right: 6px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.conversation-view-trace-toggle.has-file-summary:hover .conversation-view-trace-label {
+  color: var(--text-soft);
+}
+
+.conversation-view-tool-file-summary {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-right: 6px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.conversation-view-tool-file-name {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--accent-strong);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-tool-diff-stats {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.conversation-view-tool-diff-added {
+  color: var(--success);
+}
+
+.conversation-view-tool-diff-removed {
+  color: var(--danger);
+}
+
 .conversation-view-trace-meta {
   overflow: hidden;
   flex: 0 1 auto;
@@ -419,24 +468,8 @@
   white-space: pre-wrap;
 }
 
-.conversation-view-tool.failed .conversation-view-trace-icon {
+.conversation-view-tool-status-failed {
   color: var(--danger);
-  animation: none;
-}
-
-.conversation-view-tool-failure-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  border-radius: var(--radius-round);
-  corner-shape: round;
-  background: var(--danger);
-  color: var(--surface);
-  font-size: 10px;
-  font-weight: 750;
-  line-height: 1;
 }
 
 .conversation-view-tool-run {
@@ -515,8 +548,13 @@
   padding: 4px 8px;
 }
 
+.conversation-view-tool-run-rows .conversation-view-trace-icon {
+  justify-content: flex-start;
+  width: 19px;
+}
+
 .conversation-view-tool-run-rows .conversation-view-tool-body {
-  padding: 0 8px 8px 28px;
+  padding: 0 8px 8px;
 }
 
 .conversation-view-tool-run-rows .conversation-view-tool-section {
@@ -558,6 +596,17 @@
   border-radius: 0 0 var(--radius-small) var(--radius-small);
 }
 
+.conversation-view-tool-file-path {
+  overflow: hidden;
+  margin: 2px 0 6px;
+  color: var(--text-soft);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .conversation-view-file-change {
   overflow: hidden;
   border: 1px solid var(--line);
@@ -565,27 +614,9 @@
   background: var(--surface-muted);
 }
 
-.conversation-view-file-change-path {
-  overflow: hidden;
-  padding: 8px;
-  border-bottom: 1px solid var(--line);
-  color: var(--text);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.conversation-view-file-change-stats {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
-}
-
 .conversation-view-diff-code {
   max-height: 280px;
+  padding: 4px 0;
   overflow: auto;
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   font-size: 12px;
@@ -639,6 +670,335 @@
   padding: 4px 0;
   color: var(--muted);
   font-size: 12px;
+}
+
+.conversation-view-codemode {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.conversation-view-codemode-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--surface-muted);
+}
+
+.conversation-view-codemode-card.output {
+  background: color-mix(in srgb, var(--surface-muted) 72%, transparent);
+}
+
+.conversation-view-codemode-card.output.error {
+  border-color: color-mix(in srgb, var(--danger) 30%, var(--line));
+}
+
+.conversation-view-codemode-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 58%, var(--surface-muted));
+}
+
+.conversation-view-codemode-card.collapsed .conversation-view-codemode-header {
+  border-bottom: 0;
+}
+
+.conversation-view-codemode-header.interactive {
+  width: 100%;
+  cursor: pointer;
+  text-align: left;
+  transition: background 120ms ease;
+}
+
+.conversation-view-codemode-header.interactive:hover {
+  background: color-mix(in srgb, var(--surface) 80%, var(--surface-muted));
+}
+
+.conversation-view-codemode-header.interactive:hover .conversation-view-codemode-toggle {
+  color: var(--text);
+}
+
+.conversation-view-codemode-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--muted);
+  transform: rotate(0deg);
+  transition: transform 180ms ease, color 120ms ease;
+}
+
+.conversation-view-codemode-chevron svg {
+  display: block;
+  width: 11px;
+  height: 11px;
+}
+
+.conversation-view-codemode-header.interactive[aria-expanded="true"] .conversation-view-codemode-chevron {
+  transform: rotate(90deg);
+}
+
+.conversation-view-codemode-title-group {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.conversation-view-codemode-title {
+  color: var(--text-soft);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.conversation-view-codemode-card.output.error .conversation-view-codemode-title {
+  color: var(--danger);
+}
+
+.conversation-view-codemode-count {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.conversation-view-codemode-chip {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xsmall);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--text-soft);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.conversation-view-codemode-chip.options {
+  color: var(--muted);
+}
+
+.conversation-view-codemode-toggle {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-xsmall);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11px;
+  white-space: nowrap;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.conversation-view-codemode-toggle:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+.conversation-view-codemode-code {
+  overflow: hidden;
+  padding: 6px 0;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.conversation-view-codemode-code.expanded {
+  max-height: 320px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.conversation-view-codemode-line {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  min-width: 0;
+  padding-right: 10px;
+}
+
+.conversation-view-codemode-code.expanded .conversation-view-codemode-line {
+  min-width: max-content;
+}
+
+.conversation-view-codemode-line-number {
+  padding: 0 8px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: none;
+}
+
+.conversation-view-codemode-line-text {
+  overflow: hidden;
+  color: var(--text);
+  font-family: inherit;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.conversation-view-codemode-code.expanded .conversation-view-codemode-line-text {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.conversation-view-codemode-calls {
+  display: flex;
+  flex-direction: column;
+}
+
+.conversation-view-codemode-calls > .conversation-view-tool {
+  margin: 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  background: color-mix(in srgb, var(--surface) 44%, var(--surface-muted));
+}
+
+.conversation-view-codemode-calls > .conversation-view-tool:first-child {
+  border-top: 0;
+}
+
+.conversation-view-codemode-calls > .conversation-view-tool > .conversation-view-trace-toggle {
+  min-height: 30px;
+  padding: 3px 8px;
+}
+
+.conversation-view-codemode-calls > .conversation-view-tool .conversation-view-tool-body {
+  padding: 0 8px 8px;
+}
+
+.conversation-view-codemode-call {
+  padding: 5px 8px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+}
+
+.conversation-view-codemode-call:first-child {
+  border-top: 0;
+}
+
+.conversation-view-codemode-call-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.conversation-view-codemode-call-status {
+  flex: 0 0 auto;
+  width: 12px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.conversation-view-codemode-call.ok .conversation-view-codemode-call-status {
+  color: var(--success);
+}
+
+.conversation-view-codemode-call.error .conversation-view-codemode-call-status {
+  color: var(--danger);
+}
+
+.conversation-view-codemode-call.running .conversation-view-codemode-call-status {
+  color: var(--running);
+  animation: conversation-view-pulse 1.15s ease-in-out infinite;
+}
+
+.conversation-view-codemode-call.cancelled .conversation-view-codemode-call-status {
+  color: var(--muted);
+}
+
+.conversation-view-codemode-call-name {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.conversation-view-codemode-call-args {
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-codemode-call-meta {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.conversation-view-codemode-call-error {
+  margin: 3px 0 0 18px;
+  color: var(--danger);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.conversation-view-codemode-output-text {
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  color: var(--text-soft);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.conversation-view-codemode-output-text.expanded {
+  max-height: 300px;
+  scrollbar-width: thin;
+}
+
+.conversation-view-codemode-card.output.error .conversation-view-codemode-output-text {
+  color: var(--danger);
+}
+
+.conversation-view-codemode-more {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 44%, var(--surface-muted));
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11.5px;
+  text-align: left;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.conversation-view-codemode-more.top {
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.conversation-view-codemode-more:hover {
+  background: color-mix(in srgb, var(--surface) 74%, var(--surface-muted));
+  color: var(--text);
+}
+
+.conversation-view-codemode-spill {
+  overflow: hidden;
+  padding: 5px 8px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .conversation-view-inline-error {
@@ -949,4 +1309,9 @@
 .conversation-view-tool-run-rows .conversation-view-trace-meta {
   flex: 1 1 auto;
   text-align: right;
+}
+
+.conversation-view-tool-run-rows .conversation-view-trace-toggle.has-file-summary .conversation-view-trace-meta {
+  flex: 1 0 auto;
+  margin-left: 8px;
 }
