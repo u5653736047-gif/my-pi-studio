@@ -15,16 +15,126 @@ export type ToolFileChange = {
   removed: number;
 };
 
+export type ToolDiffCounts = {
+  added: number;
+  removed: number;
+};
+
+export type ToolFileTarget = {
+  rawPath: string;
+  fileName: string;
+  relativePath: string;
+};
+
+export type ToolFileSummary = {
+  target: ToolFileTarget;
+  diff?: ToolDiffCounts;
+  change?: ToolFileChange;
+};
+
+type SingleFileToolKind = "read" | "write" | "edit" | "file";
+
 type JsonObject = Record<string, unknown>;
 
-export function toolFileChange(block: Pick<ToolConversationBlock, "name" | "argumentsText">): ToolFileChange | undefined {
-  if (block.name !== "write" && block.name !== "edit") return undefined;
+type ParsedAbsolutePath = {
+  rootKey: string;
+  caseInsensitive: boolean;
+  separator: "/" | "\\";
+  segments: string[];
+};
+
+const SINGLE_FILE_TOOL_KINDS: Readonly<Record<string, SingleFileToolKind>> = {
+  read: "read",
+  read_file: "read",
+  view_file: "read",
+  write: "write",
+  write_file: "write",
+  create_file: "write",
+  edit: "edit",
+  edit_file: "edit",
+  patch_file: "edit",
+  delete_file: "file",
+};
+
+const FILE_PATH_KEYS = ["path", "file_path", "filePath", "file"] as const;
+
+export function isFileChangeTool(name: string): boolean {
+  const kind = singleFileToolKind(name);
+  return kind === "write" || kind === "edit";
+}
+
+export function toolFileSummary(
+  block: Pick<ToolConversationBlock, "name" | "argumentsText">,
+  workspacePath?: string,
+): ToolFileSummary | undefined {
+  const kind = singleFileToolKind(block.name);
+  if (!kind) return undefined;
   const args = parseJsonObject(block.argumentsText);
   if (!args) return undefined;
-  const path = stringValue(args.path) || stringValue(args.file_path);
-  if (!path) return undefined;
+  const rawPath = extractFilePath(args);
+  if (!rawPath) return undefined;
 
-  if (block.name === "write") {
+  const target: ToolFileTarget = {
+    rawPath,
+    fileName: fileBaseName(rawPath),
+    relativePath: toRelativeDisplayPath(rawPath, workspacePath),
+  };
+  const change = kind === "write" || kind === "edit" ? fileChangeFromArgs(kind, rawPath, args) : undefined;
+  const diff = change && (change.added > 0 || change.removed > 0)
+    ? { added: change.added, removed: change.removed }
+    : undefined;
+  return { target, diff, change };
+}
+
+export function toolFileChange(block: Pick<ToolConversationBlock, "name" | "argumentsText">): ToolFileChange | undefined {
+  const kind = singleFileToolKind(block.name);
+  if (kind !== "write" && kind !== "edit") return undefined;
+  const args = parseJsonObject(block.argumentsText);
+  if (!args) return undefined;
+  const path = extractFilePath(args);
+  if (!path) return undefined;
+  return fileChangeFromArgs(kind, path, args);
+}
+
+export function fileBaseName(rawPath: string): string {
+  const trimmed = rawPath.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return rawPath.trim();
+  const parts = trimmed.split(/[\\/]/).filter(Boolean);
+  return parts.at(-1) ?? trimmed;
+}
+
+export function toRelativeDisplayPath(rawPath: string, workspacePath?: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed) return "";
+
+  const parsedTarget = parseAbsolutePath(trimmed);
+  if (!parsedTarget) return normalizeRelativePath(trimmed);
+
+  const trimmedWorkspace = workspacePath?.trim() ?? "";
+  if (!trimmedWorkspace) return trimmed;
+  const parsedWorkspace = parseAbsolutePath(trimmedWorkspace);
+  if (!parsedWorkspace || parsedWorkspace.rootKey !== parsedTarget.rootKey) return trimmed;
+
+  const caseInsensitive = parsedWorkspace.caseInsensitive || parsedTarget.caseInsensitive;
+  let shared = 0;
+  const minLength = Math.min(parsedWorkspace.segments.length, parsedTarget.segments.length);
+  while (shared < minLength) {
+    const left = parsedWorkspace.segments[shared] ?? "";
+    const right = parsedTarget.segments[shared] ?? "";
+    const matches = caseInsensitive ? left.toLowerCase() === right.toLowerCase() : left === right;
+    if (!matches) break;
+    shared += 1;
+  }
+
+  const upCount = parsedWorkspace.segments.length - shared;
+  const remainder = parsedTarget.segments.slice(shared);
+  const parts = [...Array<string>(upCount).fill(".."), ...remainder];
+  if (parts.length === 0) return ".";
+  return parts.join(parsedWorkspace.separator);
+}
+
+function fileChangeFromArgs(kind: "write" | "edit", path: string, args: JsonObject): ToolFileChange | undefined {
+  if (kind === "write") {
     const content = stringValue(args.content);
     if (content === undefined) return undefined;
     const operations = content.split("\n").map((text, index) => ({
@@ -47,6 +157,81 @@ export function toolFileChange(block: Pick<ToolConversationBlock, "name" | "argu
     operations.push(...editOperations);
   }
   return { path, operations, added, removed };
+}
+
+function singleFileToolKind(name: string): SingleFileToolKind | undefined {
+  return SINGLE_FILE_TOOL_KINDS[name.trim().toLowerCase()];
+}
+
+function extractFilePath(args: JsonObject): string | undefined {
+  for (const key of FILE_PATH_KEYS) {
+    const value = stringValue(args[key])?.trim();
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function parseAbsolutePath(value: string): ParsedAbsolutePath | undefined {
+  const driveMatch = /^([A-Za-z]):(?:[\\/](.*))?$/.exec(value);
+  if (driveMatch) {
+    const drive = driveMatch[1]!.toLowerCase();
+    const rest = driveMatch[2] ?? "";
+    const separator: "/" | "\\" = value.includes("\\") ? "\\" : "/";
+    return {
+      rootKey: `${drive}:`,
+      caseInsensitive: true,
+      separator,
+      segments: normalizeSegments(rest, true),
+    };
+  }
+
+  const uncMatch = /^(?:\\\\|\/\/)([^\\/]+)[\\/]([^\\/]+)(?:[\\/](.*))?$/.exec(value);
+  if (uncMatch) {
+    const server = uncMatch[1]!.toLowerCase();
+    const share = uncMatch[2]!.toLowerCase();
+    const rest = uncMatch[3] ?? "";
+    const separator: "/" | "\\" = value.includes("\\") ? "\\" : "/";
+    return {
+      rootKey: `//${server}/${share}`,
+      caseInsensitive: true,
+      separator,
+      segments: normalizeSegments(rest, true),
+    };
+  }
+
+  if (value.startsWith("/")) {
+    return {
+      rootKey: "/",
+      caseInsensitive: false,
+      separator: "/",
+      segments: normalizeSegments(value.slice(1), true),
+    };
+  }
+
+  return undefined;
+}
+
+function normalizeRelativePath(value: string): string {
+  const separator: "/" | "\\" = value.includes("\\") ? "\\" : "/";
+  const segments = normalizeSegments(value, false);
+  return segments.length > 0 ? segments.join(separator) : ".";
+}
+
+function normalizeSegments(value: string, clampAtRoot: boolean): string[] {
+  const resolved: string[] = [];
+  for (const part of value.split(/[\\/]+/)) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (resolved.length > 0 && resolved.at(-1) !== "..") {
+        resolved.pop();
+      } else if (!clampAtRoot) {
+        resolved.push("..");
+      }
+      continue;
+    }
+    resolved.push(part);
+  }
+  return resolved;
 }
 
 export function diffLines(oldText: string, newText: string): DiffOperation[] {
