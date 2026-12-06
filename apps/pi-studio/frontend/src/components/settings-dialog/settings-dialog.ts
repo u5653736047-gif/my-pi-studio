@@ -10,7 +10,7 @@ import {
   type ToolDisplaySettings,
   type ToolExpansionPreference,
 } from "../../state/tool-display-settings";
-import { createIcon, type IconName } from "../icon/icon";
+import { agentPresetIconName, createIcon, type IconName } from "../icon/icon";
 
 export type SettingsTab = "appearance" | "models" | "presets";
 
@@ -73,7 +73,7 @@ const settingsTabs: readonly SettingsTabMeta[] = [
   {
     id: "presets",
     label: "Agent 预设",
-    icon: "wrench",
+    icon: agentPresetIconName,
     title: "Agent 预设",
     description: "管理新建会话可用的工具组合。",
   },

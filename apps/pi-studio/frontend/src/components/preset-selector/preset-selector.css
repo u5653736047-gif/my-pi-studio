@@ -128,12 +128,40 @@
   min-width: 0;
 }
 
+.preset-selector-item-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .preset-selector-item-title {
+  flex: 0 1 auto;
   overflow: hidden;
   font-size: 13px;
   font-weight: 610;
+  min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.preset-selector-item-tool-icons {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+}
+
+.preset-selector-item-tool-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.preset-selector-item-tool-icon svg {
+  display: block;
+  width: 11px;
+  height: 11px;
 }
 
 .preset-selector-item-meta {

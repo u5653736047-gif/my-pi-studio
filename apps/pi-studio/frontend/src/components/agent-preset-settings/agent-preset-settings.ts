@@ -12,7 +12,7 @@ import {
   splitPresetTools,
   validatePresetInput,
 } from "../../state/presets";
-import { createIcon } from "../icon/icon";
+import { createIcon, createToolIcon } from "../icon/icon";
 
 export type AgentPresetSettingsState = {
   presets: AgentPreset[];
@@ -34,6 +34,14 @@ export type AgentPresetSettingsView = {
 };
 
 const extensionToolIds = new Set(extensionToolOptions.map((item) => item.id));
+
+function createToolIconElement(toolId: string, className: string): HTMLSpanElement {
+  const wrapper = document.createElement("span");
+  wrapper.className = className;
+  wrapper.setAttribute("aria-hidden", "true");
+  wrapper.append(createToolIcon(toolId));
+  return wrapper;
+}
 
 export function createAgentPresetSettings(
   callbacks: AgentPresetSettingsCallbacks,
@@ -138,6 +146,7 @@ export function createAgentPresetSettings(
       syncEditorControls();
     });
 
+    const icon = createToolIconElement(option.id, "agent-preset-settings-tool-icon");
     const info = document.createElement("span");
     info.className = "agent-preset-settings-tool-info";
     const code = document.createElement("code");
@@ -148,7 +157,7 @@ export function createAgentPresetSettings(
     label.textContent = option.label;
     info.append(code, label);
     card.title = option.description;
-    card.append(checkbox, info);
+    card.append(checkbox, icon, info);
     builtinInputs.set(option.id, { card, checkbox });
     builtinGrid.append(card);
   }
@@ -191,7 +200,7 @@ export function createAgentPresetSettings(
     });
 
     switchButtons.set(option.id, toggle);
-    row.append(info, toggle);
+    row.append(createToolIconElement(option.id, "agent-preset-settings-tool-icon"), info, toggle);
     extensionsBox.append(row);
   }
 
@@ -360,7 +369,10 @@ export function createAgentPresetSettings(
       tag.className = extensionToolIds.has(tool)
         ? "agent-preset-settings-tag extension"
         : "agent-preset-settings-tag";
-      tag.textContent = tool;
+      tag.append(
+        createToolIconElement(tool, "agent-preset-settings-tag-icon"),
+        document.createTextNode(tool),
+      );
       tags.append(tag);
     }
     main.append(name, tags);

@@ -2,8 +2,8 @@ import "./preset-selector.css";
 
 import { requiredElement } from "../../lib/dom";
 import type { AgentPreset } from "../../models/preset";
-import { summarizePresetTools } from "../../state/presets";
-import { createIcon } from "../icon/icon";
+import { defaultFallbackTools, presetToolSummary, summarizePresetTools } from "../../state/presets";
+import { createAgentPresetIcon, createIcon, createToolIcon } from "../icon/icon";
 
 export type PresetSelectorState = {
   presets: AgentPreset[];
@@ -70,7 +70,7 @@ export function createPresetSelector(callbacks: PresetSelectorCallbacks): Preset
   const items = requiredElement<HTMLDivElement>(element, "[data-preset-items]");
   const manageButton = requiredElement<HTMLButtonElement>(element, "[data-preset-manage]");
 
-  requiredElement(element, ".preset-selector-trigger-icon").append(createIcon("wrench"));
+  requiredElement(element, ".preset-selector-trigger-icon").append(createAgentPresetIcon());
   requiredElement(element, ".preset-selector-trigger-chevron").append(createIcon("chevron-down"));
 
   let state = initialState;
@@ -182,7 +182,7 @@ export function createPresetSelector(callbacks: PresetSelectorCallbacks): Preset
       : undefined;
     if (!selected) {
       triggerLabel.textContent = "默认工具";
-      trigger.title = "默认工具 (ls)";
+      trigger.title = `默认工具 (${summarizePresetTools(defaultFallbackTools)})`;
       return;
     }
     triggerLabel.textContent = selected.name;
@@ -220,7 +220,7 @@ export function createPresetSelector(callbacks: PresetSelectorCallbacks): Preset
     const defaultActive = state.selectedPresetId === null;
     items.append(createOption({
       title: "默认工具",
-      meta: "ls",
+      tools: defaultFallbackTools,
       active: defaultActive,
       onClick: () => {
         callbacks.onSelect(null);
@@ -232,7 +232,7 @@ export function createPresetSelector(callbacks: PresetSelectorCallbacks): Preset
       const active = state.selectedPresetId === preset.id;
       items.append(createOption({
         title: preset.name,
-        meta: summarizePresetTools(preset.tools),
+        tools: preset.tools,
         active,
         onClick: () => {
           callbacks.onSelect(preset.id);
@@ -252,7 +252,7 @@ export function createPresetSelector(callbacks: PresetSelectorCallbacks): Preset
 
   function createOption(input: {
     title: string;
-    meta: string;
+    tools: readonly string[];
     active: boolean;
     onClick: () => void;
   }): HTMLButtonElement {
@@ -264,13 +264,27 @@ export function createPresetSelector(callbacks: PresetSelectorCallbacks): Preset
 
     const main = document.createElement("span");
     main.className = "preset-selector-item-main";
+    const heading = document.createElement("span");
+    heading.className = "preset-selector-item-heading";
     const title = document.createElement("span");
     title.className = "preset-selector-item-title";
     title.textContent = input.title;
+    const summary = presetToolSummary(input.tools);
+    const toolIcons = document.createElement("span");
+    toolIcons.className = "preset-selector-item-tool-icons";
+    toolIcons.setAttribute("aria-hidden", "true");
+    for (const tool of summary.visibleTools) {
+      const icon = document.createElement("span");
+      icon.className = "preset-selector-item-tool-icon";
+      icon.title = tool;
+      icon.append(createToolIcon(tool));
+      toolIcons.append(icon);
+    }
+    heading.append(title, toolIcons);
     const meta = document.createElement("span");
     meta.className = "preset-selector-item-meta";
-    meta.textContent = input.meta;
-    main.append(title, meta);
+    meta.textContent = summarizePresetTools(input.tools);
+    main.append(heading, meta);
 
     const trailing = document.createElement("span");
     trailing.className = "preset-selector-item-trailing";

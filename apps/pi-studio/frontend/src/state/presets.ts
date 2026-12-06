@@ -125,11 +125,27 @@ export function resolveSelectedPresetId(
   return presets.some((preset) => preset.id === id) ? id : null;
 }
 
-export function summarizePresetTools(tools: readonly string[]): string {
+export type PresetToolSummary = {
+  tools: string[];
+  visibleTools: string[];
+  hiddenCount: number;
+};
+
+export function presetToolSummary(tools: readonly string[]): PresetToolSummary {
   const normalized = normalizePresetTools(tools);
-  if (normalized.length === 0) return "未配置工具";
-  if (normalized.length <= 5) return normalized.join(", ");
-  return `${normalized.slice(0, 4).join(", ")} 等 ${normalized.length} 项`;
+  const visibleTools = normalized.length <= 5 ? normalized : normalized.slice(0, 4);
+  return {
+    tools: normalized,
+    visibleTools,
+    hiddenCount: normalized.length - visibleTools.length,
+  };
+}
+
+export function summarizePresetTools(tools: readonly string[]): string {
+  const summary = presetToolSummary(tools);
+  if (summary.tools.length === 0) return "未配置工具";
+  if (summary.hiddenCount === 0) return summary.visibleTools.join(", ");
+  return `${summary.visibleTools.join(", ")} 等 ${summary.tools.length} 项`;
 }
 
 export function resolveSessionPresetName(

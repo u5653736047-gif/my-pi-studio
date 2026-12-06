@@ -1,12 +1,19 @@
 import { createIcon as createKubaiIcon, type KubaiIconData } from "kubai-icons";
+import bot from "kubai-icons/line/icons/bot";
 import check from "kubai-icons/line/icons/check";
 import chevronDown from "kubai-icons/line/icons/chevron-down";
 import chevronLeft from "kubai-icons/line/icons/chevron-left";
 import chevronRight from "kubai-icons/line/icons/chevron-right";
+import code from "kubai-icons/line/icons/code";
 import cpu from "kubai-icons/line/icons/cpu";
 import file from "kubai-icons/line/icons/file";
+import fileDiff from "kubai-icons/line/icons/file-diff";
+import filePlus from "kubai-icons/line/icons/file-plus";
+import fileText from "kubai-icons/line/icons/file-text";
 import folder from "kubai-icons/line/icons/folder";
 import folderOpen from "kubai-icons/line/icons/folder-open";
+import folderSearch from "kubai-icons/line/icons/folder-search";
+import listTree from "kubai-icons/line/icons/list-tree";
 import messageSquareText from "kubai-icons/line/icons/message-square-text";
 import moon from "kubai-icons/line/icons/moon";
 import palette from "kubai-icons/line/icons/palette";
@@ -16,7 +23,10 @@ import plus from "kubai-icons/line/icons/plus";
 import search from "kubai-icons/line/icons/search";
 import settings from "kubai-icons/line/icons/settings";
 import sparkles from "kubai-icons/line/icons/sparkles";
+import squareTerminal from "kubai-icons/line/icons/square-terminal";
 import sun from "kubai-icons/line/icons/sun";
+import terminal from "kubai-icons/line/icons/terminal";
+import textSearch from "kubai-icons/line/icons/text-search";
 import x from "kubai-icons/line/icons/x";
 
 // Kubai's own wrench has a nearly closed head. The part below uses the
@@ -51,14 +61,21 @@ const wrench: KubaiIconData = {
 };
 
 const icons = {
+  bot,
   check,
   "chevron-down": chevronDown,
   "chevron-left": chevronLeft,
   "chevron-right": chevronRight,
+  code,
   cpu,
   file,
+  "file-diff": fileDiff,
+  "file-plus": filePlus,
+  "file-text": fileText,
   folder,
   "folder-open": folderOpen,
+  "folder-search": folderSearch,
+  "list-tree": listTree,
   "message-square-text": messageSquareText,
   moon,
   palette,
@@ -68,16 +85,46 @@ const icons = {
   search,
   settings,
   sparkles,
+  "square-terminal": squareTerminal,
   sun,
+  terminal,
+  "text-search": textSearch,
   wrench,
   x,
 } as const;
 
 export type IconName = keyof typeof icons;
 
+const toolIconNames: Readonly<Record<string, IconName>> = {
+  read: "file-text",
+  edit: "file-diff",
+  write: "file-plus",
+  bash: "terminal",
+  powershell: "square-terminal",
+  grep: "text-search",
+  find: "folder-search",
+  ls: "list-tree",
+  codemode: "code",
+  tool_search: "search",
+};
+
+export const agentPresetIconName: IconName = "bot";
+
 export function createIcon(name: IconName): SVGSVGElement {
   // The explicit width forces kubai to render from the line data instead of
   // the pre-rendered markup, which the custom wrench does not carry. Width 2
   // is the line style's regular width, so the output is identical.
   return createKubaiIcon(icons[name], { strokeWidth: 2, trigger: "parent" });
+}
+
+export function iconNameForTool(toolName: string): IconName {
+  return toolIconNames[toolName] ?? "wrench";
+}
+
+export function createToolIcon(toolName: string): SVGSVGElement {
+  return createIcon(iconNameForTool(toolName));
+}
+
+export function createAgentPresetIcon(): SVGSVGElement {
+  return createIcon(agentPresetIconName);
 }

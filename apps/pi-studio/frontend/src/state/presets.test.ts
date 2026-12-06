@@ -7,6 +7,7 @@ import {
   extensionToolOptions,
   normalizePresetName,
   normalizePresetTools,
+  presetToolSummary,
   resolveSelectedPresetId,
   resolveSessionPresetName,
   splitPresetTools,
@@ -94,6 +95,9 @@ assertEqual(
   "read, bash, powershell, edit 等 6 项",
   "summarizes long list",
 );
+const toolSummary = presetToolSummary(["read", "bash", "powershell", "edit", "write", "ls"]);
+assertEqual(toolSummary.visibleTools.join(","), "read,bash,powershell,edit", "keeps visible long-list tools");
+assertEqual(toolSummary.hiddenCount, 2, "counts hidden long-list tools");
 
 assertEqual(
   resolveSessionPresetName({ presetName: "已删除预设", tools: ["read", "bash", "edit", "write"] }, existing),

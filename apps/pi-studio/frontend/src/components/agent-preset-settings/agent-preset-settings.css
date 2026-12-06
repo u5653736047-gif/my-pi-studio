@@ -117,6 +117,9 @@
 }
 
 .agent-preset-settings-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 1px 7px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -125,6 +128,17 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
   line-height: 1.6;
+}
+
+.agent-preset-settings-tag-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.agent-preset-settings-tag-icon svg {
+  display: block;
+  width: 11px;
+  height: 11px;
 }
 
 .agent-preset-settings-tag.extension {
@@ -259,6 +273,22 @@
   cursor: pointer;
 }
 
+.agent-preset-settings-tool-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.agent-preset-settings-tool-card.checked .agent-preset-settings-tool-icon {
+  color: var(--accent);
+}
+
+.agent-preset-settings-tool-icon svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
 .agent-preset-settings-tool-info {
   display: flex;
   flex: 1;
@@ -295,7 +325,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
 }
@@ -305,6 +335,7 @@
 }
 
 .agent-preset-settings-switch-info {
+  flex: 1;
   min-width: 0;
 }
 

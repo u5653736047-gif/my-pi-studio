@@ -1,7 +1,7 @@
 import "./conversation-view.css";
 
 import { requiredElement } from "../../lib/dom";
-import { createIcon } from "../icon/icon";
+import { createAgentPresetIcon, createIcon, createToolIcon } from "../icon/icon";
 import { createPiLogo } from "../pi-logo/pi-logo";
 import type { Session } from "../../models/session";
 import type {
@@ -166,7 +166,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   const stateBadge = requiredElement<HTMLElement>(element, ".conversation-view-state");
 
   workspaceIcon.append(createIcon("folder"));
-  presetIcon.append(createIcon("wrench"));
+  presetIcon.append(createAgentPresetIcon());
   const recovery = requiredElement<HTMLDivElement>(element, ".conversation-view-recovery");
   const recoveryDetail = requiredElement<HTMLDivElement>(element, ".conversation-view-recovery-detail");
   const scrollArea = requiredElement<HTMLDivElement>(element, ".conversation-view-scroll-area");
@@ -963,7 +963,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
     record.drawer.toggle.label.textContent = block.name || "tool";
     record.drawer.toggle.meta.textContent = metaText;
-    record.drawer.toggle.icon.replaceChildren(failed ? createFailureIcon() : createIcon("wrench"));
+    record.drawer.toggle.icon.replaceChildren(failed ? createFailureIcon() : createToolIcon(block.name));
     record.drawer.toggle.button.title = block.toolCallId ?? "";
 
     const startedAt = block.status === "running" && block.startedAt ? Date.parse(block.startedAt) : NaN;
