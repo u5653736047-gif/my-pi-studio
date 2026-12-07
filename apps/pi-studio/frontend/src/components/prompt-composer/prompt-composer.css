@@ -1,19 +1,18 @@
 .composer {
-  position: relative;
+  position: static;
   flex: 0 0 auto;
-  width: min(760px, calc(100% - 48px));
-  margin: 0 auto 16px;
-  padding: 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xlarge);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-small);
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface-muted);
+  box-shadow: none;
 }
 
 .composer-centered {
-  width: min(680px, calc(100% - 48px));
+  width: 100%;
   margin-bottom: 0;
-  padding: 16px;
 }
 
 .composer-workspace {
@@ -136,7 +135,7 @@
   display: block;
   width: 100%;
   max-height: 200px;
-  min-height: 42px;
+  min-height: 34px;
   padding: 0;
   resize: none;
   border: 0;
@@ -144,11 +143,11 @@
   background: transparent;
   color: var(--text);
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .composer-centered textarea {
-  min-height: 60px;
+  min-height: 44px;
 }
 
 .composer textarea::placeholder {
@@ -160,14 +159,14 @@
 }
 
 .composer-error {
-  margin: 8px 0 0;
-  padding: 8px 12px;
+  margin: 6px 0 0;
+  padding: 6px 10px;
   border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
   border-radius: var(--radius-small);
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
 .composer-error.hidden {
@@ -179,17 +178,17 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: 8px;
-  padding-top: 8px;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
   border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
 }
 
 .prompt-composer-attachments {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 8px;
+  gap: 6px;
+  margin: 0 0 6px;
 }
 
 .prompt-composer-attachment-chip {
@@ -345,11 +344,4 @@
 
 .send-button {
   min-width: 64px;
-}
-
-@media (max-width: 760px) {
-  .composer,
-  .composer-centered {
-    width: calc(100% - 32px);
-  }
 }

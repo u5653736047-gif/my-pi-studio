@@ -13,6 +13,7 @@ components/
 ├── model-selector/  # 级联模型选择器组件
 ├── navigation-rail/  # 常驻图标导航栏组件
 ├── prompt-composer/  # 输入区组件
+├── session-info-panel/  # 会话信息框组件
 ├── session-list/  # 可折叠会话面板组件
 ├── setup-banner/  # 首次模型配置引导组件
 └── settings-dialog/  # 设置对话框组件
@@ -26,6 +27,7 @@ components/
 - [`model-selector/`](model-selector/README.md)：级联模型选择器组件。
 - [`navigation-rail/`](navigation-rail/README.md)：常驻图标导航栏组件。
 - [`prompt-composer/`](prompt-composer/README.md)：输入区组件。
+- [`session-info-panel/`](session-info-panel/README.md)：会话信息框组件。
 - [`session-list/`](session-list/README.md)：可折叠会话面板组件。
 - [`settings-dialog/`](settings-dialog/README.md)：设置对话框组件。
 - [`setup-banner/`](setup-banner/README.md)：首次模型配置引导组件。
