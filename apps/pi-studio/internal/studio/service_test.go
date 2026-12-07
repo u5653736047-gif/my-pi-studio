@@ -2,6 +2,7 @@ package studio
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,6 +88,9 @@ func TestServicePromptFlow(t *testing.T) {
 	})
 	waitFor(t, 5*time.Second, func() bool {
 		return currentSessionState(service, info.ID) == SessionRunning
+	})
+	waitFor(t, 5*time.Second, func() bool {
+		return hasPlausibleSessionStats(service, info.ID)
 	})
 	if hasInvalidWireUpdate(service, info.ID) {
 		t.Fatal("message_update contains cumulative data")
@@ -736,6 +740,67 @@ func hasEvent(events []SessionEvent, kind, name string) bool {
 		if event.Kind == kind && event.Name == name {
 			return true
 		}
+	}
+	return false
+}
+
+func finiteMetric(value any) (float64, bool) {
+	number, ok := value.(float64)
+	return number, ok && !math.IsNaN(number) && !math.IsInf(number, 0)
+}
+
+func hasPlausibleSessionStats(service *Service, sessionID string) bool {
+	events := service.SessionEvents(sessionID)
+	for index := len(events) - 1; index >= 0; index-- {
+		event := events[index]
+		if event.Kind != "host" || event.Name != "session_stats" {
+			continue
+		}
+		data, ok := event.Data.(map[string]any)
+		if !ok {
+			return false
+		}
+		contextStats, ok := data["context"].(map[string]any)
+		if !ok {
+			return false
+		}
+		contextTokens, contextTokensOK := finiteMetric(contextStats["tokens"])
+		contextWindow, contextWindowOK := finiteMetric(contextStats["window"])
+		contextPercent, contextPercentOK := finiteMetric(contextStats["percent"])
+		if !contextTokensOK || !contextWindowOK || !contextPercentOK || contextTokens < 0 || contextWindow <= 0 || contextPercent < 0 {
+			return false
+		}
+		tokens, ok := data["tokens"].(map[string]any)
+		if !ok {
+			return false
+		}
+		values := map[string]float64{}
+		for _, key := range []string{"input", "output", "cacheRead", "cacheWrite", "total"} {
+			value, valid := finiteMetric(tokens[key])
+			if !valid || value < 0 {
+				return false
+			}
+			values[key] = value
+		}
+		totalTokens := values["total"]
+		if math.Abs(totalTokens-(values["input"]+values["output"]+values["cacheRead"]+values["cacheWrite"])) > 0.0001 {
+			return false
+		}
+		cacheHitRate, cacheHitRateOK := finiteMetric(data["cacheHitRatePercent"])
+		averageRate, averageRateOK := finiteMetric(data["averageOutputTokensPerSecond"])
+		cacheDenominator := values["input"] + values["cacheRead"] + values["cacheWrite"]
+		if cacheDenominator <= 0 {
+			return false
+		}
+		expectedCacheHitRate := values["cacheRead"] / cacheDenominator * 100
+		if math.Abs(cacheHitRate-expectedCacheHitRate) > 0.0001 {
+			return false
+		}
+		expectedContextPercent := contextTokens / contextWindow * 100
+		if math.Abs(contextPercent-expectedContextPercent) > 0.0001 {
+			return false
+		}
+		return totalTokens > 0 && cacheHitRateOK && cacheHitRate >= 0 && averageRateOK && averageRate > 0
 	}
 	return false
 }

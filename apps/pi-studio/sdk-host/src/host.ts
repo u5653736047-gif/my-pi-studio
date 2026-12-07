@@ -55,6 +55,23 @@ type HostedSession = {
   agentDir: string;
 };
 
+type SessionStatsSnapshot = {
+  context: {
+    tokens: number | null;
+    window: number;
+    percent: number | null;
+  };
+  tokens: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    total: number;
+  };
+  cacheHitRatePercent: number | null;
+  averageOutputTokensPerSecond: number | null;
+};
+
 const FAUX_FINAL_TEXT = "Pi Studio 框架运行成功。";
 const FAUX_THINKING_TEXT = "我需要先查看项目目录。";
 const FAUX_TOKENS_PER_SECOND = 80;
@@ -365,6 +382,70 @@ function publishSessionDisplayName(sessionId: string, hosted: HostedSession, fal
   hostEvent("session_display_name", { name }, sessionId);
 }
 
+function finiteNumber(value: unknown, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function nullableFiniteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function averageOutputTokensPerSecond(hosted: HostedSession): number | null {
+  let outputTokens = 0;
+  let durationMs = 0;
+  let measured = false;
+  for (const entry of hosted.sessionManager.getEntries()) {
+    if (entry?.type !== "message" || entry.message?.role !== "assistant") continue;
+    const duration = entry.message.durationMs;
+    const output = entry.message.usage?.output;
+    if (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0) continue;
+    if (typeof output !== "number" || !Number.isFinite(output) || output < 0) continue;
+    outputTokens += output;
+    durationMs += duration;
+    measured = true;
+  }
+  if (!measured || durationMs <= 0 || !Number.isFinite(durationMs) || !Number.isFinite(outputTokens)) return null;
+  return outputTokens / (durationMs / 1000);
+}
+
+function sessionStatsSnapshot(hosted: HostedSession): SessionStatsSnapshot {
+  const stats = hosted.session.getSessionStats();
+  const tokens = {
+    input: finiteNumber(stats?.tokens?.input),
+    output: finiteNumber(stats?.tokens?.output),
+    cacheRead: finiteNumber(stats?.tokens?.cacheRead),
+    cacheWrite: finiteNumber(stats?.tokens?.cacheWrite),
+    total: finiteNumber(stats?.tokens?.total),
+  };
+  const cacheDenominator = tokens.input + tokens.cacheRead + tokens.cacheWrite;
+  const contextUsage = stats?.contextUsage;
+  return {
+    context: {
+      tokens: nullableFiniteNumber(contextUsage?.tokens),
+      window: finiteNumber(contextUsage?.contextWindow),
+      percent: nullableFiniteNumber(contextUsage?.percent),
+    },
+    tokens,
+    cacheHitRatePercent: cacheDenominator > 0 ? (tokens.cacheRead / cacheDenominator) * 100 : null,
+    averageOutputTokensPerSecond: averageOutputTokensPerSecond(hosted),
+  };
+}
+
+function publishSessionStats(sessionId: string, hosted: HostedSession, deferred = false): void {
+  const publish = () => {
+    try {
+      hostEvent("session_stats", sessionStatsSnapshot(hosted), sessionId);
+    } catch (error) {
+      console.error(error);
+    }
+  };
+  if (deferred) {
+    queueMicrotask(publish);
+    return;
+  }
+  publish();
+}
+
 function requireSessionId(command: Command): string {
   const sessionId = command.sessionId?.trim();
   if (!sessionId) throw new Error("command requires sessionId");
@@ -489,12 +570,16 @@ async function ensureSession(command: Command) {
     if (event?.type === "message_end" && event.message?.role === "user") {
       publishSessionDisplayName(sessionId, hosted, messageText(event.message.content));
     }
+    if (event?.type === "message_end" || event?.type === "compaction_end") {
+      publishSessionStats(sessionId, hosted, true);
+    }
   });
   sessions.set(sessionId, hosted);
 
   const requestedName = command.name?.trim();
   if (requestedName) result.session.setSessionName(requestedName);
   publishSessionDisplayName(sessionId, hosted);
+  publishSessionStats(sessionId, hosted);
 
   return describeSession(sessionId, hosted, command);
 }
@@ -565,6 +650,7 @@ async function setSessionModel(command: Command) {
   }
 
   await reconcileModel(sessionId, hosted, command);
+  publishSessionStats(sessionId, hosted);
   return describeSession(sessionId, hosted, command);
 }
 
