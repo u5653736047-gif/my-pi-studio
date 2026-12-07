@@ -1,7 +1,18 @@
+export type ComposerSlashCommandId = "file" | "folder";
+export type AppSlashCommandId = "model" | "compact" | "stop" | "new" | "settings";
+export type SlashCommandId = ComposerSlashCommandId | AppSlashCommandId;
+
+export type SlashCommandRequirement = "readySession" | "busySession";
+
 export type SlashCommand = {
-  name: string;
+  id: SlashCommandId;
   description: string;
-  argumentHint?: string;
+  requirement?: SlashCommandRequirement;
+};
+
+export type SlashCommandContext = {
+  hasReadySession: boolean;
+  hasBusySession: boolean;
 };
 
 export type SlashCommandQuery = {
@@ -10,37 +21,28 @@ export type SlashCommandQuery = {
   query: string;
 };
 
-export type SlashCommandCompletion = {
+export type SlashCommandRemoval = {
   text: string;
   cursor: number;
 };
 
-export const piSlashCommands: readonly SlashCommand[] = [
-  { name: "settings", description: "打开设置" },
-  { name: "model", description: "选择模型", argumentHint: "<provider/model>" },
-  { name: "tree", description: "浏览会话分支" },
-  { name: "thinking", description: "设置思考强度", argumentHint: "<level>" },
-  { name: "scoped-models", description: "配置模型循环列表" },
-  { name: "export", description: "导出会话" },
-  { name: "import", description: "导入 JSONL 会话" },
-  { name: "share", description: "分享会话" },
-  { name: "bug", description: "准备错误报告", argumentHint: "<description>" },
-  { name: "copy", description: "复制上一条 Agent 消息" },
-  { name: "name", description: "设置会话名称" },
-  { name: "session", description: "显示会话信息" },
-  { name: "changelog", description: "显示更新日志" },
-  { name: "hotkeys", description: "显示键盘快捷键" },
-  { name: "fork", description: "创建会话分叉" },
-  { name: "clone", description: "复制当前会话" },
-  { name: "trust", description: "保存项目信任决定" },
-  { name: "login", description: "配置模型服务登录", argumentHint: "<provider>" },
-  { name: "logout", description: "移除模型服务登录" },
-  { name: "new", description: "创建新会话" },
-  { name: "compact", description: "压缩当前上下文" },
-  { name: "resume", description: "恢复其他会话" },
-  { name: "reload", description: "重新加载 Pi 资源" },
-  { name: "quit", description: "退出 Pi" },
+export const guiSlashCommands: readonly SlashCommand[] = [
+  { id: "file", description: "添加文件附件" },
+  { id: "folder", description: "添加文件夹附件" },
+  { id: "model", description: "打开模型选择器" },
+  { id: "compact", description: "压缩当前上下文", requirement: "readySession" },
+  { id: "stop", description: "停止当前运行", requirement: "busySession" },
+  { id: "new", description: "创建新会话" },
+  { id: "settings", description: "打开设置" },
 ];
+
+export function availableSlashCommands(context: SlashCommandContext): SlashCommand[] {
+  return guiSlashCommands.filter((command) => {
+    if (command.requirement === "readySession") return context.hasReadySession;
+    if (command.requirement === "busySession") return context.hasBusySession;
+    return true;
+  });
+}
 
 export function findSlashCommandQuery(text: string, cursor: number): SlashCommandQuery | null {
   const boundedCursor = Math.max(0, Math.min(cursor, text.length));
@@ -67,24 +69,19 @@ export function filterSlashCommands(
 
   const matches: { command: SlashCommand; score: number }[] = [];
   for (const command of commands) {
-    const score = fuzzyScore(normalizedQuery, command.name.toLowerCase());
+    const score = fuzzyScore(normalizedQuery, command.id);
     if (score !== null) matches.push({ command, score });
   }
   matches.sort((a, b) => a.score - b.score);
   return matches.map((match) => match.command);
 }
 
-export function completeSlashCommand(
-  text: string,
-  query: SlashCommandQuery,
-  command: SlashCommand,
-): SlashCommandCompletion {
+export function removeSlashCommand(text: string, query: SlashCommandQuery): SlashCommandRemoval {
   const before = text.slice(0, query.start);
   const after = text.slice(query.end);
-  const insertion = `/${command.name} `;
   return {
-    text: `${before}${insertion}${after}`,
-    cursor: before.length + insertion.length,
+    text: `${before}${after}`,
+    cursor: before.length,
   };
 }
 

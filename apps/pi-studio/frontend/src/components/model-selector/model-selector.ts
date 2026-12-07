@@ -21,6 +21,7 @@ export type ModelSelectorCallbacks = {
 export type ModelSelectorView = {
   element: HTMLElement;
   render(state: ModelSelectorState): void;
+  open(): void;
   close(): void;
   readonly isOpen: boolean;
 };
@@ -156,6 +157,10 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
       : { type: "providers" };
     draw();
     callbacks.onOpen();
+  }
+
+  function openSelector(): void {
+    if (!open) openMenu();
   }
 
   function close(): void {
@@ -660,6 +665,7 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
   return {
     element,
     render,
+    open: openSelector,
     close,
     get isOpen() {
       return open;

@@ -5,10 +5,10 @@ import { errorText } from "../../lib/errors";
 import type { PromptAttachment } from "../../models/prompt-attachment";
 import { mergePromptAttachments } from "../../state/prompt-attachments";
 import {
-  completeSlashCommand,
   filterSlashCommands,
   findSlashCommandQuery,
-  piSlashCommands,
+  removeSlashCommand,
+  type AppSlashCommandId,
   type SlashCommand,
   type SlashCommandQuery,
 } from "../../state/slash-commands";
@@ -21,6 +21,7 @@ export type PromptComposerState = {
   draftKey: string;
   error: string;
   placement: "center" | "bottom";
+  slashCommands: readonly SlashCommand[];
 };
 
 export type PromptComposerCallbacks = {
@@ -28,6 +29,7 @@ export type PromptComposerCallbacks = {
   onStop(): Promise<void>;
   onPickFiles(): Promise<PromptAttachment[]>;
   onPickFolders(): Promise<PromptAttachment[]>;
+  onCommand(command: AppSlashCommandId): Promise<void>;
 };
 
 export type PromptComposerView = {
@@ -68,10 +70,10 @@ export function createPromptComposer(
     <div class="composer-input-wrap">
       <div class="prompt-composer-slash-menu" data-slash-menu hidden>
         <div class="prompt-composer-slash-header">
-          <span>Pi 命令</span>
-          <span>Enter 或 Tab 插入，Esc 关闭</span>
+          <span>命令</span>
+          <span>Enter 或 Tab 执行，Esc 关闭</span>
         </div>
-        <div class="prompt-composer-slash-items" data-slash-items id="prompt-slash-options" role="listbox" aria-label="Pi 命令"></div>
+        <div class="prompt-composer-slash-items" data-slash-items id="prompt-slash-options" role="listbox" aria-label="命令"></div>
       </div>
       <textarea id="prompt-input" rows="2" placeholder="给 Pi 分配一个任务" aria-autocomplete="list" aria-haspopup="listbox" aria-controls="prompt-slash-options" aria-expanded="false" disabled></textarea>
     </div>
@@ -130,6 +132,7 @@ export function createPromptComposer(
   let currentDraftKey = "";
   let currentCanEdit = false;
   let currentCanSend = false;
+  let currentSlashCommands: readonly SlashCommand[] = [];
   let attachmentMenuOpen = false;
   let slashMenuState: SlashMenuState = { status: "closed" };
   const drafts = new Map<string, string>();
@@ -354,6 +357,7 @@ export function createPromptComposer(
     externalError = state.error;
     currentCanSend = state.canSend;
     currentCanEdit = state.canEdit;
+    currentSlashCommands = state.slashCommands;
     if (state.draftKey !== currentDraftKey) {
       const previousDraftKey = currentDraftKey;
       const previousText = input.value;
@@ -385,7 +389,11 @@ export function createPromptComposer(
     stopButton.disabled = !state.canStop;
     stopButton.hidden = !state.canStop;
     renderError();
-    if (input.disabled) closeSlashMenu();
+    if (input.disabled) {
+      closeSlashMenu();
+    } else if (slashMenuState.status === "open") {
+      updateSlashMenu();
+    }
   }
 
   function slashQueryKey(query: SlashCommandQuery): string {
@@ -408,21 +416,20 @@ export function createPromptComposer(
       return;
     }
     const queryKey = slashQueryKey(query);
-    const matches = filterSlashCommands(piSlashCommands, query.query);
+    const matches = filterSlashCommands(currentSlashCommands, query.query);
     if (matches.length === 0) {
       closeSlashMenu();
       return;
     }
-    const sameQuery = slashMenuState.status === "open" && slashQueryKey(slashMenuState.query) === queryKey;
-    const selectedIndex = sameQuery && slashMenuState.status === "open"
-      ? Math.min(slashMenuState.selectedIndex, matches.length - 1)
+    const openState = slashMenuState.status === "open" ? slashMenuState : null;
+    const sameQuery = openState !== null && slashQueryKey(openState.query) === queryKey;
+    const selectedIndex = sameQuery && openState
+      ? Math.min(openState.selectedIndex, matches.length - 1)
       : 0;
-    if (
-      sameQuery
-      && slashMenuState.status === "open"
-      && slashMenuState.selectedIndex === selectedIndex
-      && slashMenuState.matches.length === matches.length
-    ) {
+    const sameMatches = openState !== null
+      && openState.matches.length === matches.length
+      && openState.matches.every((command, index) => command.id === matches[index]?.id);
+    if (sameQuery && openState?.selectedIndex === selectedIndex && sameMatches) {
       return;
     }
     slashMenuState = { status: "open", query, matches, selectedIndex };
@@ -459,7 +466,7 @@ export function createPromptComposer(
 
       const name = document.createElement("span");
       name.className = "prompt-composer-slash-command";
-      name.textContent = `/${command.name}${command.argumentHint ? ` ${command.argumentHint}` : ""}`;
+      name.textContent = `/${command.id}`;
       const description = document.createElement("span");
       description.className = "prompt-composer-slash-description";
       description.textContent = command.description;
@@ -501,14 +508,24 @@ export function createPromptComposer(
     const selectedIndex = index >= 0 ? index : slashMenuState.selectedIndex;
     const command = slashMenuState.matches[selectedIndex];
     if (!command) return;
-    const completion = completeSlashCommand(input.value, slashMenuState.query, command);
-    input.value = completion.text;
-    input.setSelectionRange(completion.cursor, completion.cursor);
+    const removal = removeSlashCommand(input.value, slashMenuState.query);
+    input.value = removal.text;
+    input.setSelectionRange(removal.cursor, removal.cursor);
     slashMenuState = { status: "closed" };
     resizeInput();
     updateSendButton();
     drawSlashMenu();
-    input.focus();
+
+    const commandId = command.id;
+    if (commandId === "file") {
+      void pickAttachments(callbacks.onPickFiles);
+      return;
+    }
+    if (commandId === "folder") {
+      void pickAttachments(callbacks.onPickFolders);
+      return;
+    }
+    void runAction(() => callbacks.onCommand(commandId));
   }
 
   function updateSendButton(): void {

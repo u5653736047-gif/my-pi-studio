@@ -1,8 +1,9 @@
 import {
-  completeSlashCommand,
+  availableSlashCommands,
   filterSlashCommands,
   findSlashCommandQuery,
-  piSlashCommands,
+  guiSlashCommands,
+  removeSlashCommand,
   type SlashCommand,
 } from "./slash-commands";
 
@@ -12,24 +13,56 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
   }
 }
 
-function command(name: string): SlashCommand {
-  const found = piSlashCommands.find((item) => item.name === name);
-  if (!found) throw new Error(`missing test command: ${name}`);
-  return found;
+function ids(commands: readonly SlashCommand[]): string {
+  return commands.map((command) => command.id).join(",");
 }
 
-assertEqual(piSlashCommands.length, 24, "mirrors 24 Pi builtin commands");
-assertEqual(piSlashCommands.some((item) => item.name === "compact"), true, "includes compact command");
-assertEqual(piSlashCommands.some((item) => item.name === "model"), true, "includes model command");
+assertEqual(ids(guiSlashCommands), "file,folder,model,compact,stop,new,settings", "keeps the curated GUI command catalog");
 assertEqual(
-  piSlashCommands.map((item) => item.name).join(","),
-  "settings,model,tree,thinking,scoped-models,export,import,share,bug,copy,name,session,changelog,hotkeys,fork,clone,trust,login,logout,new,compact,resume,reload,quit",
-  "keeps Pi builtin command order",
+  guiSlashCommands.map((command) => command.description).join(","),
+  "添加文件附件,添加文件夹附件,打开模型选择器,压缩当前上下文,停止当前运行,创建新会话,打开设置",
+  "describes GUI actions instead of Pi TUI commands",
+);
+
+const tuiOnlyCommands = [
+  "tree",
+  "scoped-models",
+  "export",
+  "import",
+  "share",
+  "bug",
+  "copy",
+  "name",
+  "session",
+  "changelog",
+  "hotkeys",
+  "fork",
+  "clone",
+  "trust",
+  "login",
+  "logout",
+  "resume",
+  "reload",
+  "quit",
+];
+for (const name of tuiOnlyCommands) {
+  assertEqual(guiSlashCommands.some((command) => command.id === name), false, `omits TUI-only command ${name}`);
+}
+
+assertEqual(
+  ids(availableSlashCommands({ hasReadySession: false, hasBusySession: false })),
+  "file,folder,model,new,settings",
+  "keeps unconditional commands without a session",
 );
 assertEqual(
-  piSlashCommands.filter((item) => item.argumentHint).map((item) => item.name).join(","),
-  "model,thinking,bug,login",
-  "keeps argument hints only for model, thinking, bug, and login",
+  ids(availableSlashCommands({ hasReadySession: true, hasBusySession: false })),
+  "file,folder,model,compact,new,settings",
+  "offers compact for a ready session",
+);
+assertEqual(
+  ids(availableSlashCommands({ hasReadySession: false, hasBusySession: true })),
+  "file,folder,model,stop,new,settings",
+  "offers stop for a busy session",
 );
 
 const singleSlash = findSlashCommandQuery("/", 1);
@@ -51,46 +84,34 @@ assertEqual(findSlashCommandQuery("/", 0), null, "ignores cursor before slash");
 
 const insideToken = findSlashCommandQuery("/modx value", 4);
 assertEqual(insideToken?.query, "mod", "reads query up to cursor inside token");
-assertEqual(insideToken?.end, 5, "extends replacement to the whole token");
+assertEqual(insideToken?.end, 5, "extends removal to the whole token");
 
-const emptyMatches = filterSlashCommands(piSlashCommands, "");
-assertEqual(emptyMatches.length, piSlashCommands.length, "keeps all commands for empty query");
-assertEqual(emptyMatches[0]?.name, "settings", "keeps Pi order for empty query");
-assertEqual(emptyMatches === piSlashCommands, false, "returns a new array for empty query");
+const emptyMatches = filterSlashCommands(guiSlashCommands, "");
+assertEqual(ids(emptyMatches), ids(guiSlashCommands), "keeps catalog order for empty query");
+assertEqual(emptyMatches === guiSlashCommands, false, "returns a new array for empty query");
 
-const customCommands: SlashCommand[] = [
-  { name: "alpha", description: "first" },
-  { name: "beta", description: "second" },
-];
-filterSlashCommands(customCommands, "a");
-assertEqual(
-  customCommands.map((item) => item.name).join(","),
-  "alpha,beta",
-  "does not mutate the input commands",
-);
+const commandsBefore = ids(guiSlashCommands);
+filterSlashCommands(guiSlashCommands, "mod");
+assertEqual(ids(guiSlashCommands), commandsBefore, "does not mutate the input commands");
+assertEqual(ids(filterSlashCommands(guiSlashCommands, "mod")), "model", "filters commands by the slash token");
+assertEqual(filterSlashCommands(guiSlashCommands, "f").some((command) => command.id === "file"), true, "matches file by ordered characters");
+assertEqual(filterSlashCommands(guiSlashCommands, "tree").length, 0, "does not match omitted TUI commands");
+assertEqual(filterSlashCommands(guiSlashCommands, "qp").length, 0, "returns no matches for unknown query");
 
-assertEqual(filterSlashCommands(piSlashCommands, "mod")[0]?.name, "model", "ranks contiguous prefix match first");
-assertEqual(filterSlashCommands(piSlashCommands, "sml")[0]?.name, "scoped-models", "matches ordered query characters");
-assertEqual(filterSlashCommands(piSlashCommands, "qp").length, 0, "returns no matches for unknown query");
+const simpleRemoval = removeSlashCommand("/mod", findSlashCommandQuery("/mod", 4)!);
+assertEqual(simpleRemoval.text, "", "removes a standalone slash token");
+assertEqual(simpleRemoval.cursor, 0, "places the cursor at the removal point");
 
-const completion = completeSlashCommand("/mod", findSlashCommandQuery("/mod", 4)!, command("model"));
-assertEqual(completion.text, "/model ", "replaces partial command");
-assertEqual(completion.cursor, 7, "places cursor after inserted space");
+const indentedRemoval = removeSlashCommand("  /mod\nnext", findSlashCommandQuery("  /mod\nnext", 6)!);
+assertEqual(indentedRemoval.text, "  \nnext", "preserves leading whitespace and following lines");
+assertEqual(indentedRemoval.cursor, 2, "tracks cursor with leading whitespace");
 
-const indentedCompletion = completeSlashCommand(
-  "  /mod\nnext",
-  findSlashCommandQuery("  /mod\nnext", 6)!,
-  command("model"),
-);
-assertEqual(indentedCompletion.text, "  /model \nnext", "preserves leading whitespace and following lines");
-assertEqual(indentedCompletion.cursor, 9, "tracks cursor with leading whitespace");
+const tokenRemoval = removeSlashCommand("/modx value", findSlashCommandQuery("/modx value", 4)!);
+assertEqual(tokenRemoval.text, " value", "removes only the slash token and preserves following text");
+assertEqual(tokenRemoval.cursor, 0, "places cursor before preserved text");
 
-const tokenCompletion = completeSlashCommand(
-  "/modx value",
-  findSlashCommandQuery("/modx value", 4)!,
-  command("model"),
-);
-assertEqual(tokenCompletion.text, "/model  value", "replaces the whole token and preserves following text");
-assertEqual(tokenCompletion.cursor, 7, "places cursor before existing separator");
+const multilineRemoval = removeSlashCommand("abc\n/modx keep", findSlashCommandQuery("abc\n/modx keep", 8)!);
+assertEqual(multilineRemoval.text, "abc\n keep", "preserves text outside the slash token");
+assertEqual(multilineRemoval.cursor, 4, "tracks cursor on the command line");
 
 console.log("slash command state tests passed");

@@ -33,6 +33,7 @@ import {
 } from "./state/presets";
 import { composePromptMessage, createPromptAttachment } from "./state/prompt-attachments";
 import { isActive, listWorkspaceOptions, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
+import { availableSlashCommands, type AppSlashCommandId } from "./state/slash-commands";
 import { resolveThemeMode, themeStorageKey, type ThemeMode } from "./state/theme";
 import {
   parseToolDisplaySettings,
@@ -146,6 +147,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onStop: stopSession,
     onPickFiles: pickPromptFiles,
     onPickFolders: pickPromptFolders,
+    onCommand: runSlashCommand,
   }, {
     presetSelector: presetSelector.element,
     modelSelector: modelSelector.element,
@@ -259,6 +261,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
       canStop: selected?.state === "busy",
       draftKey: draft ? `draft:${sessionWorkspaceKey(draft.projectPath)}` : selected ? `session:${selected.id}` : "welcome",
       error: "",
+      slashCommands: availableSlashCommands({
+        hasReadySession: !!selected?.hasUserMessages && (selected.state === "running" || selected.state === "error"),
+        hasBusySession: selected?.state === "busy",
+      }),
     });
     presetSelector.render({
       presets: agentPresets,
@@ -440,6 +446,34 @@ export async function startApp(root: HTMLElement): Promise<void> {
     const sessionId = store.selectedId;
     if (!sessionId) return;
     await studioApi.stopSession(sessionId);
+  }
+
+  async function runSlashCommand(command: AppSlashCommandId): Promise<void> {
+    switch (command) {
+      case "new":
+        createDefaultSession();
+        return;
+      case "settings":
+        openSettings("appearance");
+        return;
+      case "model":
+        modelSelector.open();
+        return;
+      case "stop":
+        await stopSession();
+        composer.focusInput();
+        return;
+      case "compact":
+        await compactSelectedSession();
+        composer.focusInput();
+        return;
+    }
+  }
+
+  async function compactSelectedSession(): Promise<void> {
+    const sessionId = store.selectedId;
+    if (!sessionId) return;
+    await studioApi.compactSession(sessionId);
   }
 
   function selectedSessionModel(): ModelSelection | null {
