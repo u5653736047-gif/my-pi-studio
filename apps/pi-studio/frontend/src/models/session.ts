@@ -27,6 +27,23 @@ export interface Session {
   lastError?: string;
 }
 
+export interface SessionMetrics {
+  context: {
+    tokens: number | null;
+    window: number;
+    percent: number | null;
+  };
+  tokens: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    total: number;
+  };
+  cacheHitRatePercent: number | null;
+  averageOutputTokensPerSecond: number | null;
+}
+
 export interface SessionEvent {
   sequence: number;
   sessionId: string;

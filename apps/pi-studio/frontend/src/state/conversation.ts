@@ -1,4 +1,4 @@
-import type { SessionEvent } from "../models/session";
+import type { SessionEvent, SessionMetrics } from "../models/session";
 
 export type ConversationListener = () => void;
 
@@ -103,6 +103,7 @@ type ConversationProjection = {
   activeAssistant?: AssistantConversationEntry;
   lastAssistant?: AssistantConversationEntry;
   activeRound?: ConversationRound;
+  metrics?: SessionMetrics;
   toolBlocks: Map<string, IndexedToolBlock>;
 };
 
@@ -146,6 +147,10 @@ export class ConversationStore {
 
   entries(sessionId: string): readonly ConversationEntry[] {
     return this.projections.get(sessionId)?.entries ?? [];
+  }
+
+  metrics(sessionId: string): SessionMetrics | undefined {
+    return this.projections.get(sessionId)?.metrics;
   }
 
   private projectionFor(sessionId: string): ConversationProjection {
@@ -223,6 +228,11 @@ function applyUserEvent(projection: ConversationProjection, event: SessionEvent)
 }
 
 function applyHostEvent(projection: ConversationProjection, event: SessionEvent): void {
+  if (event.name === "session_stats") {
+    const metrics = parseSessionMetrics(event.data);
+    if (metrics) projection.metrics = metrics;
+    return;
+  }
   if (event.name !== "prompt_done") return;
   const data = asObject(event.data);
   if (!data) return;
@@ -882,6 +892,66 @@ function formatJson(value: unknown): string {
 function isEmptyObject(value: unknown): boolean {
   const object = asObject(value);
   return Boolean(object && Object.keys(object).length === 0);
+}
+
+function parseSessionMetrics(value: unknown): SessionMetrics | undefined {
+  const object = asObject(value);
+  const context = asObject(object?.context);
+  const tokens = asObject(object?.tokens);
+  if (!context || !tokens) return undefined;
+
+  const contextTokens = nullableNumberField(context, "tokens");
+  const window = finiteField(context, "window");
+  const contextPercent = nullableNumberField(context, "percent");
+  const input = finiteField(tokens, "input");
+  const output = finiteField(tokens, "output");
+  const cacheRead = finiteField(tokens, "cacheRead");
+  const cacheWrite = finiteField(tokens, "cacheWrite");
+  const total = finiteField(tokens, "total");
+  const cacheHitRatePercent = nullableNumberField(object, "cacheHitRatePercent");
+  const averageOutputTokensPerSecond = nullableNumberField(object, "averageOutputTokensPerSecond");
+  if (
+    contextTokens === undefined
+    || window === undefined
+    || contextPercent === undefined
+    || input === undefined
+    || output === undefined
+    || cacheRead === undefined
+    || cacheWrite === undefined
+    || total === undefined
+    || cacheHitRatePercent === undefined
+    || averageOutputTokensPerSecond === undefined
+  ) {
+    return undefined;
+  }
+
+  return {
+    context: {
+      tokens: contextTokens,
+      window,
+      percent: contextPercent,
+    },
+    tokens: {
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      total,
+    },
+    cacheHitRatePercent,
+    averageOutputTokensPerSecond,
+  };
+}
+
+function finiteField(object: JsonObject | undefined, key: string): number | undefined {
+  const value = object?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function nullableNumberField(object: JsonObject | undefined, key: string): number | null | undefined {
+  const value = object?.[key];
+  if (value === null) return null;
+  return finiteField(object, key);
 }
 
 function asObject(value: unknown): JsonObject | undefined {

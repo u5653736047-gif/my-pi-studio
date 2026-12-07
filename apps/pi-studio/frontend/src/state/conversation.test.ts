@@ -23,6 +23,15 @@ function event(sequence: number, kind: string, name: string, data?: unknown, tim
   };
 }
 
+function sessionStats(output: number): unknown {
+  return {
+    context: { tokens: 54200, window: 128000, percent: 42.3 },
+    tokens: { input: 1200, output, cacheRead: 52000, cacheWrite: 800, total: 54000 + output },
+    cacheHitRatePercent: 96.2,
+    averageOutputTokensPerSecond: 81.5,
+  };
+}
+
 function assistantEntries(store: ConversationStore): AssistantConversationEntry[] {
   return store.entries("s-test").filter((entry): entry is AssistantConversationEntry => entry.kind === "assistant");
 }
@@ -373,5 +382,29 @@ abortedNestedStore.ingest(event(4, "pi", "tool_execution_start", {
 abortedNestedStore.ingest(event(5, "pi", "agent_settled", { aborted: true }, "2026-12-04T10:07:02.000Z"));
 const abortedNested = toolBlocks(requireAssistant(abortedNestedStore))[0]?.nestedTools?.[0];
 assertEqual(abortedNested?.status, "stopped", "abort stops active nested tools");
+
+const metricsStore = new ConversationStore();
+metricsStore.ingest(event(1, "host", "session_stats", sessionStats(12)));
+assertEqual(metricsStore.metrics("s-test")?.tokens.output, 12, "valid session stats are exposed");
+assertEqual(metricsStore.metrics("s-test")?.context.window, 128000, "session stats expose the context window");
+assertEqual(metricsStore.metrics("s-test")?.cacheHitRatePercent, 96.2, "session stats expose the cache hit rate");
+
+metricsStore.ingest(event(2, "host", "session_stats", sessionStats(18)));
+assertEqual(metricsStore.metrics("s-test")?.tokens.output, 18, "newer session stats replace older stats");
+
+metricsStore.ingest(event(3, "host", "session_stats", {
+  context: { tokens: null, window: "128000", percent: null },
+  tokens: { input: 0 },
+}));
+assertEqual(metricsStore.metrics("s-test")?.tokens.output, 18, "malformed session stats do not erase valid stats");
+metricsStore.ingest(event(4, "host", "session_stats", null));
+assertEqual(metricsStore.metrics("s-test")?.tokens.output, 18, "empty session stats do not erase valid stats");
+
+const replayedMetrics = new ConversationStore();
+replayedMetrics.replaceEvents("s-test", [
+  event(1, "host", "session_stats", sessionStats(20)),
+  event(2, "host", "session_stats", sessionStats(26)),
+]);
+assertEqual(replayedMetrics.metrics("s-test")?.tokens.output, 26, "replaceEvents rebuilds metrics from event history");
 
 console.log("conversation state tests passed");
