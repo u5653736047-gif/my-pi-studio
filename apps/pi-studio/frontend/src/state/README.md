@@ -24,7 +24,7 @@ state/
 ├── sidebar.test.ts  # 侧栏状态测试
 ├── sidebar.ts  # 侧栏宽度和折叠状态逻辑
 ├── slash-commands.test.ts  # 斜杠命令状态测试
-├── slash-commands.ts  # Pi 斜杠命令、查询解析、过滤和补全逻辑
+├── slash-commands.ts  # GUI 斜杠命令、查询解析、过滤和命令文本移除逻辑
 ├── theme.test.ts  # 主题状态逻辑测试
 ├── theme.ts  # 主题状态与解析逻辑
 ├── tool-activity.test.ts  # 工具活动分组测试

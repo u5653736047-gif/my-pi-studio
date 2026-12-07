@@ -8,5 +8,5 @@
 prompt-composer/
 ├── README.md  # 当前目录说明
 ├── prompt-composer.css  # 输入区和附件样式
-└── prompt-composer.ts  # 输入区结构、附件菜单和行为
+└── prompt-composer.ts  # 输入区结构、附件菜单、命令抽屉和行为
 ```
