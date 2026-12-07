@@ -114,6 +114,7 @@ export interface SessionInfo {
 export const Studio = {
   answerAuthPrompt: bind<[string, string], void>("Studio.AnswerAuthPrompt", (promptID: string, value: string) => [promptID, value]),
   cancelAuthLogin: bind<[string], void>("Studio.CancelAuthLogin", (loginID: string) => [loginID]),
+  compactSession: bind<[string], void>("Studio.CompactSession", (sessionID: string) => [sessionID]),
   createAgentPreset: bind<[AgentPresetInput], AgentPreset>("Studio.CreateAgentPreset", (input: AgentPresetInput) => [input]),
   createSession: bind<[CreateSessionInput], SessionInfo>("Studio.CreateSession", (input: CreateSessionInput) => [input]),
   deleteAgentPreset: bind<[string], void>("Studio.DeleteAgentPreset", (id: string) => [id]),

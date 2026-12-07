@@ -48,6 +48,7 @@ type HostedSession = {
   sessionManager: any;
   unsubscribe: (() => void) | undefined;
   activePrompt: Promise<void> | undefined;
+  activeCompaction: Promise<void> | undefined;
   lastDisplayName: string;
   usesFaux: boolean;
   tools: string[];
@@ -556,6 +557,7 @@ async function ensureSession(command: Command) {
     sessionManager: manager,
     unsubscribe: undefined,
     activePrompt: undefined,
+    activeCompaction: undefined,
     lastDisplayName: "",
     usesFaux,
     tools,
@@ -628,6 +630,28 @@ async function startPrompt(command: Command) {
       }, sessionId);
     } finally {
       hosted.activePrompt = undefined;
+    }
+  })();
+
+  return { disposition: "started" };
+}
+
+async function startCompaction(command: Command) {
+  const sessionId = requireSessionId(command);
+  const hosted = requireHostedSession(command);
+  if (hosted.activeCompaction) throw new Error("A compaction is already active");
+
+  hosted.activeCompaction = (async () => {
+    try {
+      await hosted.session.compact();
+      hostEvent("compact_done", { success: true }, sessionId);
+    } catch (error) {
+      hostEvent("compact_done", {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      }, sessionId);
+    } finally {
+      hosted.activeCompaction = undefined;
     }
   })();
 
@@ -855,6 +879,9 @@ async function handleCommand(command: Command) {
       return;
     case "prompt":
       respond(command.id, true, await startPrompt(command));
+      return;
+    case "compact":
+      respond(command.id, true, await startCompaction(command));
       return;
     case "set_model":
       respond(command.id, true, await setSessionModel(command));

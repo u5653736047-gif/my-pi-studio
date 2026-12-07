@@ -638,6 +638,59 @@ func TestStopSession(t *testing.T) {
 	}
 }
 
+func TestCompactSessionValidation(t *testing.T) {
+	service, tempDir := newValidationService(t)
+	projectPath := makeProject(t, tempDir, "压缩验证项目")
+	info := createTestSession(t, service, projectPath)
+
+	if err := service.CompactSession("s-missing"); err == nil {
+		t.Fatal("missing session accepted compaction")
+	}
+	if err := service.CompactSession(info.ID); err == nil {
+		t.Fatal("empty session accepted compaction")
+	}
+
+	for _, state := range []string{SessionStarting, SessionBusy, SessionStopping} {
+		service.mutateSession(info.ID, func(session *sessionState) {
+			session.info.HasUserMessages = true
+			session.info.State = state
+		})
+		if err := service.CompactSession(info.ID); err == nil {
+			t.Fatalf("%s session accepted compaction", state)
+		}
+	}
+
+	service.runtimeMu.Lock()
+	runtimeStarted := service.runtime != nil
+	service.runtimeMu.Unlock()
+	if runtimeStarted {
+		t.Fatal("validation started the SDK host")
+	}
+}
+
+func TestCompactSessionRestoresRunningAfterCompactionFailure(t *testing.T) {
+	service, tempDir := newTestService(t)
+	projectPath := makeProject(t, tempDir, "压缩项目")
+	info := createTestSession(t, service, projectPath)
+
+	if err := service.SendPrompt(info.ID, "请测试上下文压缩。"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return promptDoneCount(service, info.ID) == 1 && currentSessionState(service, info.ID) == SessionRunning
+	})
+
+	if err := service.CompactSession(info.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 10*time.Second, func() bool {
+		return compactDoneCount(service, info.ID) == 1 && currentSessionState(service, info.ID) == SessionRunning
+	})
+	if !hasEvent(service.SessionEvents(info.ID), "pi", "compaction_end") {
+		t.Fatal("compaction end event is missing")
+	}
+}
+
 func TestDuplicateProjectNeedsConfirmation(t *testing.T) {
 	service, tempDir := newTestService(t)
 	projectPath := makeProject(t, tempDir, "重复项目")
@@ -668,6 +721,16 @@ func TestCreateSessionNameUsesPiNormalization(t *testing.T) {
 	if info.HasUserMessages {
 		t.Fatal("named empty session has user messages")
 	}
+}
+
+func newValidationService(t *testing.T) (*Service, string) {
+	t.Helper()
+	tempDir := t.TempDir()
+	mygo.App.SetPath(mygo.PathUserData, filepath.Join(tempDir, "user-data"))
+	mygo.App.SetPath(mygo.PathLogs, filepath.Join(tempDir, "logs"))
+	service := NewService()
+	t.Cleanup(service.ShutdownAll)
+	return service, tempDir
 }
 
 func newTestService(t *testing.T) (*Service, string) {
@@ -720,6 +783,16 @@ func promptDoneCount(service *Service, sessionID string) int {
 	count := 0
 	for _, event := range service.SessionEvents(sessionID) {
 		if event.Kind == "host" && event.Name == "prompt_done" {
+			count++
+		}
+	}
+	return count
+}
+
+func compactDoneCount(service *Service, sessionID string) int {
+	count := 0
+	for _, event := range service.SessionEvents(sessionID) {
+		if event.Kind == "host" && event.Name == "compact_done" {
 			count++
 		}
 	}

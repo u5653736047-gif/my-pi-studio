@@ -24,6 +24,9 @@ export const studioApi = {
   async createAgentPreset(input: AgentPresetInput): Promise<AgentPreset> {
     return toAgentPreset(await Studio.createAgentPreset(toGeneratedAgentPresetInput(input)));
   },
+  async compactSession(sessionID: string): Promise<void> {
+    await Studio.compactSession(sessionID);
+  },
   async createSession(input: CreateSessionInput): Promise<Session> {
     return toSession(await Studio.createSession(toGeneratedCreateSessionInput(input)));
   },

@@ -536,6 +536,78 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 	return nil
 }
 
+func (s *Service) CompactSession(sessionID string) error {
+	s.mu.Lock()
+	state, ok := s.sessions[sessionID]
+	if !ok {
+		s.mu.Unlock()
+		return errors.New("会话不存在")
+	}
+	if !state.info.HasUserMessages {
+		s.mu.Unlock()
+		return errors.New("会话还没有可压缩的内容")
+	}
+	if state.info.State != SessionRunning && state.info.State != SessionError {
+		s.mu.Unlock()
+		return errors.New("会话当前不能压缩上下文")
+	}
+	state.info.State = SessionStarting
+	state.info.LastError = ""
+	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
+	info := cloneSessionInfo(state.info)
+	s.mu.Unlock()
+	s.emitInfo(info)
+
+	state.opMu.Lock()
+	defer state.opMu.Unlock()
+
+	s.mu.Lock()
+	stillStarting := state.info.State == SessionStarting
+	s.mu.Unlock()
+	if !stillStarting {
+		return errors.New("会话状态已改变")
+	}
+
+	host, err := s.ensureRuntime()
+	if err != nil {
+		s.setSessionError(sessionID, "启动 SDK 宿主进程失败", err)
+		return err
+	}
+	if err := s.ensureHostedSession(sessionID, host); err != nil {
+		s.setSessionError(sessionID, "准备 Pi 会话失败", err)
+		return err
+	}
+
+	s.mu.Lock()
+	if state.info.State != SessionStarting {
+		s.mu.Unlock()
+		return errors.New("会话状态已改变")
+	}
+	state.info.State = SessionBusy
+	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
+	info = cloneSessionInfo(state.info)
+	s.mu.Unlock()
+	s.emitInfo(info)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":        sessionID + "-compact-" + fmt.Sprint(time.Now().UnixNano()),
+		"type":      "compact",
+		"sessionId": sessionID,
+	})
+	cancel()
+	if err != nil {
+		s.setSessionError(sessionID, "压缩上下文失败", err)
+		return err
+	}
+	if response.Success == nil || !*response.Success {
+		err := errors.New(response.Error)
+		s.setSessionError(sessionID, "压缩上下文失败", err)
+		return err
+	}
+	return nil
+}
+
 func (s *Service) StopSession(sessionID string) error {
 	s.mu.Lock()
 	state, ok := s.sessions[sessionID]
@@ -920,6 +992,13 @@ func (s *Service) handleSessionHostMessage(sessionID string, message wireMessage
 						}
 					}
 				}
+				if state.info.State != SessionError {
+					state.info.State = SessionRunning
+				}
+			})
+		}
+		if message.Name == "compact_done" {
+			s.mutateSession(sessionID, func(state *sessionState) {
 				if state.info.State != SessionError {
 					state.info.State = SessionRunning
 				}
