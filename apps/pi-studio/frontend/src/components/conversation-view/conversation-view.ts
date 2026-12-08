@@ -118,6 +118,7 @@ type BlockNode =
       node: HTMLElement;
       revision: string;
       drawer: TraceDrawerView;
+      preview: HTMLSpanElement;
       block: ThinkingConversationBlock;
     }
   | {
@@ -882,11 +883,20 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       bodyClassName: "conversation-view-thinking-body",
       onToggle: () => toggleBlock(record.block, !isExpanded(record.block, record.block.streaming)),
     });
+    const header = document.createElement("div");
+    header.className = "conversation-view-thinking-header";
+    const preview = document.createElement("span");
+    preview.className = "conversation-view-thinking-preview";
+    preview.hidden = true;
+    preview.setAttribute("aria-hidden", "true");
+    drawer.section.insertBefore(header, drawer.drawer);
+    header.append(drawer.toggle.button, preview);
     const record: Extract<BlockNode, { kind: "thinking" }> = {
       kind: "thinking",
       node: drawer.section,
       revision: blockNodeRevision(initialBlock),
       drawer,
+      preview,
       block: initialBlock,
     };
     updateThinkingBlockView(record, initialBlock);
@@ -902,8 +912,18 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     record.node.className = `conversation-view-thinking${block.streaming ? " streaming" : ""}`;
     record.drawer.toggle.label.textContent = block.streaming ? "正在思考" : "思考完成";
     record.drawer.toggle.meta.textContent = block.streaming ? "接收中" : thinkingMeta(block);
-    setTraceDrawerExpanded(record.drawer, isExpanded(block, block.streaming));
+    const expanded = isExpanded(block, block.streaming);
+    setTraceDrawerExpanded(record.drawer, expanded);
+    syncThinkingPreview(record, expanded);
     record.drawer.body.textContent = thinkingText(block);
+  }
+
+  function syncThinkingPreview(record: Extract<BlockNode, { kind: "thinking" }>, expanded: boolean): void {
+    const text = thinkingPreviewText(record.block);
+    const visible = record.block.streaming && !expanded && text.length > 0;
+    record.preview.hidden = !visible;
+    record.preview.textContent = visible ? text : "";
+    if (visible) record.preview.scrollLeft = record.preview.scrollWidth;
   }
 
   function renderTextBlock(block: TextConversationBlock): HTMLElement {
@@ -1667,6 +1687,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     }
     record.revision = blockNodeRevision(block);
     setTraceDrawerExpanded(record.drawer, expanded);
+    if (record.kind === "thinking") syncThinkingPreview(record, expanded);
     updateScrollbar();
   }
 
@@ -1791,6 +1812,11 @@ function thinkingText(block: ThinkingConversationBlock): string {
   if (block.redacted) return "模型隐藏了这段思考内容。";
   if (block.streaming) return "正在接收思考内容。";
   return "没有思考内容。";
+}
+
+function thinkingPreviewText(block: ThinkingConversationBlock): string {
+  const compact = block.text.replace(/\s+/g, " ").trim();
+  return compact.slice(-120);
 }
 
 function codemodeCallStatusGlyph(status: CodemodeNestedCall["status"]): string {
