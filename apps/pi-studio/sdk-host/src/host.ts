@@ -1,5 +1,5 @@
 import { mkdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import quickjsWasmPath from "quickjs-wasi/quickjs.wasm";
 import {
@@ -13,6 +13,7 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { setEmbeddedQuickJSWasmPath } from "../../node_modules/@earendil-works/pi-coding-agent/dist/config.js";
+import { clearConfigValueCache } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/resolve-config-value.js";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -30,7 +31,9 @@ type Command = {
   sessionId?: string;
   cwd?: string;
   agentDir?: string;
+  agentConfigDir?: string;
   authPath?: string;
+  modelsPath?: string;
   sessionFile?: string;
   message?: string;
   name?: string;
@@ -46,6 +49,7 @@ type Command = {
 type HostedSession = {
   session: any;
   sessionManager: any;
+  settingsManager: any;
   unsubscribe: (() => void) | undefined;
   activePrompt: Promise<void> | undefined;
   activeCompaction: Promise<void> | undefined;
@@ -299,12 +303,14 @@ function selectFauxToolCall(activeTools: ReadonlySet<string>) {
 
 async function getRuntime(command: Command) {
   if (runtimePromise) return runtimePromise;
-  if (!command.authPath) throw new Error("command requires authPath");
-  const authPath = command.authPath;
+  const configDir = command.agentConfigDir ?? (command.authPath ? dirname(command.authPath) : undefined);
+  const authPath = command.authPath ?? (configDir ? join(configDir, "auth.json") : undefined);
+  if (!authPath) throw new Error("command requires authPath");
+  const modelsPath = command.modelsPath ?? (configDir ? join(configDir, "models.json") : undefined);
   runtimePromise = (async () => {
     const runtime = await ModelRuntime.create({
       authPath,
-      modelsPath: null,
+      modelsPath,
       refreshOnCreate: false,
     });
     faux = fauxProvider({
@@ -516,14 +522,21 @@ async function ensureSession(command: Command) {
   const thinkingLevel = normalizeThinkingLevel(command.thinkingLevel);
   const tools = resolveSessionTools(command.tools);
 
-  const settingsManager = SettingsManager.inMemory({
+  if (!command.agentConfigDir) throw new Error("ensure requires agentConfigDir");
+  const settingsManager = SettingsManager.create(command.cwd, command.agentConfigDir, {
+    projectTrusted: false,
+  });
+  settingsManager.applyOverrides({
     cacheWarming: "off",
   });
 
+  const resourceSettingsManager = SettingsManager.inMemory({
+    cacheWarming: "off",
+  });
   const resourceLoader = new DefaultResourceLoader({
     cwd: command.cwd,
     agentDir: command.agentDir,
-    settingsManager,
+    settingsManager: resourceSettingsManager,
     noExtensions: true,
     noSkills: true,
     noPromptTemplates: true,
@@ -555,6 +568,7 @@ async function ensureSession(command: Command) {
   const hosted: HostedSession = {
     session: result.session,
     sessionManager: manager,
+    settingsManager,
     unsubscribe: undefined,
     activePrompt: undefined,
     activeCompaction: undefined,
@@ -721,13 +735,17 @@ async function listAuthProviders(command: Command) {
 
 async function listConfiguredModelProviders(command: Command) {
   const runtime = await getRuntime(command);
+  await runtime.refresh({ allowNetwork: false });
   const credentials = await runtime.listCredentials();
+  const candidateIds = new Set<string>();
+  for (const credential of credentials) candidateIds.add(credential.providerId);
+  for (const provider of runtime.getProviders()) {
+    const status = runtime.getProviderAuthStatus(provider.id);
+    if (status?.configured || runtime.hasConfiguredAuth(provider.id)) candidateIds.add(provider.id);
+  }
   const providers = [];
-  const seen = new Set<string>();
-  for (const credential of credentials) {
-    if (seen.has(credential.providerId)) continue;
-    seen.add(credential.providerId);
-    const provider = runtime.getProvider(credential.providerId);
+  for (const providerId of candidateIds) {
+    const provider = runtime.getProvider(providerId);
     if (!provider?.auth?.apiKey?.login) continue;
     try {
       const auth = await runtime.checkAuth(provider.id);
@@ -865,6 +883,20 @@ async function logoutAuthProvider(command: Command) {
   return { loggedOut: true };
 }
 
+async function reloadConfig(command: Command) {
+  clearConfigValueCache();
+  for (const hosted of sessions.values()) {
+    await hosted.settingsManager.reload();
+    hosted.settingsManager.applyOverrides({ cacheWarming: "off" });
+    hosted.session.syncQueueModesFromSettings?.();
+  }
+  if (!runtimePromise) return { reloaded: false };
+  const runtime = await runtimePromise.catch(() => undefined);
+  if (!runtime) return { reloaded: false };
+  await runtime.refresh({ allowNetwork: false });
+  return { reloaded: true };
+}
+
 async function handleCommand(command: Command) {
   switch (command.type) {
     case "ping":
@@ -909,6 +941,9 @@ async function handleCommand(command: Command) {
       return;
     case "auth_logout":
       respond(command.id, true, await logoutAuthProvider(command));
+      return;
+    case "reload_config":
+      respond(command.id, true, await reloadConfig(command));
       return;
     case "shutdown": {
       const data = await disposeAll();
