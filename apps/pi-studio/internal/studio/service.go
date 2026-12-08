@@ -26,9 +26,11 @@ type Service struct {
 	eventsLoaded   map[string]bool
 	sequence       int64
 	userData       string
-	legacyUserData string
+	legacyUserData []string
 
-	presetsMu sync.Mutex
+	presetsMu        sync.Mutex
+	studioSettingsMu sync.Mutex
+	piSyncMu         sync.Mutex
 
 	runtimeMu      sync.Mutex
 	runtime        *hostProcess
@@ -52,21 +54,43 @@ type sessionState struct {
 }
 
 func NewService() *Service {
-	return NewServiceWithLegacyUserData("")
+	return NewServiceWithLegacyUserDataRoots(nil)
 }
 
 func NewServiceWithLegacyUserData(legacyUserData string) *Service {
+	return NewServiceWithLegacyUserDataRoots([]string{legacyUserData})
+}
+
+func NewServiceWithLegacyUserDataRoots(legacyUserData []string) *Service {
 	userData, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
 		userData = ""
+	}
+	legacyRoots := make([]string, 0, len(legacyUserData))
+	seenLegacyRoots := map[string]struct{}{}
+	for _, root := range legacyUserData {
+		root = strings.TrimSpace(root)
+		if root == "" {
+			continue
+		}
+		if _, exists := seenLegacyRoots[root]; exists {
+			continue
+		}
+		seenLegacyRoots[root] = struct{}{}
+		legacyRoots = append(legacyRoots, root)
 	}
 	service := &Service{
 		sessions:       map[string]*sessionState{},
 		events:         map[string][]SessionEvent{},
 		eventsLoaded:   map[string]bool{},
 		userData:       userData,
-		legacyUserData: strings.TrimSpace(legacyUserData),
+		legacyUserData: legacyRoots,
 		settingsLogins: map[string]string{},
+	}
+	if os.Getenv("MYGO_GENERATE") == "" && userData != "" {
+		if err := MigrateUserData(userData, legacyRoots); err != nil {
+			log.Printf("migrate user data: %v", err)
+		}
 	}
 	service.restoreSessions()
 	return service
@@ -412,12 +436,17 @@ func (s *Service) ensureRuntime() (*hostProcess, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(s.userData, 0o755); err != nil {
+	if err := os.MkdirAll(s.userData, 0o700); err != nil {
+		return nil, err
+	}
+	configDir := agentConfigDir(s.userData)
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
 		return nil, err
 	}
 
 	stderrPath := filepath.Join(logsDir, "sdk-host.log")
 	host, err := startHostProcess(program, s.userData, stderrPath,
+		[]string{"PI_CODING_AGENT_DIR=" + configDir},
 		func(message wireMessage) { s.handleRuntimeMessage(message) },
 		func(host *hostProcess, err error) { s.handleRuntimeExit(host, err) },
 	)
@@ -457,17 +486,29 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 	if len(tools) == 0 {
 		tools = defaultSessionTools()
 	}
+	configDir, configErr := s.agentConfigDir()
+	modelsPath, modelsErr := s.modelsPath()
+	if configErr != nil {
+		s.mu.Unlock()
+		return configErr
+	}
+	if modelsErr != nil {
+		s.mu.Unlock()
+		return modelsErr
+	}
 	command := map[string]any{
-		"id":            sessionID + "-ensure-" + fmt.Sprint(time.Now().UnixNano()),
-		"type":          "ensure",
-		"sessionId":     sessionID,
-		"cwd":           state.info.ProjectPath,
-		"agentDir":      state.agentDir,
-		"authPath":      state.authPath,
-		"providerId":    state.info.ModelProviderID,
-		"modelId":       state.info.ModelID,
-		"thinkingLevel": state.info.ThinkingLevel,
-		"tools":         tools,
+		"id":             sessionID + "-ensure-" + fmt.Sprint(time.Now().UnixNano()),
+		"type":           "ensure",
+		"sessionId":      sessionID,
+		"cwd":            state.info.ProjectPath,
+		"agentDir":       state.agentDir,
+		"agentConfigDir": configDir,
+		"authPath":       state.authPath,
+		"modelsPath":     modelsPath,
+		"providerId":     state.info.ModelProviderID,
+		"modelId":        state.info.ModelID,
+		"thinkingLevel":  state.info.ThinkingLevel,
+		"tools":          tools,
 	}
 	if state.sessionFile != "" {
 		command["sessionFile"] = state.sessionFile
@@ -665,15 +706,16 @@ func (s *Service) ShutdownAll() {
 }
 
 func (s *Service) ListAuthProviders() ([]AuthProviderInfo, error) {
-	host, authPath, err := s.runtimeWithAuthPath()
+	host, authPath, modelsPath, err := s.runtimeWithConfig()
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	response, err := host.call(ctx, map[string]any{
-		"id":       fmt.Sprintf("auth-providers-%d", time.Now().UnixNano()),
-		"type":     "auth_providers",
-		"authPath": authPath,
+		"id":         fmt.Sprintf("auth-providers-%d", time.Now().UnixNano()),
+		"type":       "auth_providers",
+		"authPath":   authPath,
+		"modelsPath": modelsPath,
 	})
 	cancel()
 	if err != nil {
@@ -692,15 +734,16 @@ func (s *Service) ListAuthProviders() ([]AuthProviderInfo, error) {
 }
 
 func (s *Service) ListConfiguredModelProviders() ([]ModelProviderInfo, error) {
-	host, authPath, err := s.runtimeWithAuthPath()
+	host, authPath, modelsPath, err := s.runtimeWithConfig()
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	response, err := host.call(ctx, map[string]any{
-		"id":       fmt.Sprintf("model-providers-%d", time.Now().UnixNano()),
-		"type":     "model_providers",
-		"authPath": authPath,
+		"id":         fmt.Sprintf("model-providers-%d", time.Now().UnixNano()),
+		"type":       "model_providers",
+		"authPath":   authPath,
+		"modelsPath": modelsPath,
 	})
 	cancel()
 	if err != nil {
@@ -727,7 +770,7 @@ func (s *Service) StartAuthLogin(providerID, loginID string) (AuthLoginStart, er
 	if loginID == "" {
 		return AuthLoginStart{}, errors.New("登录标识不能为空")
 	}
-	host, authPath, err := s.runtimeWithAuthPath()
+	host, authPath, modelsPath, err := s.runtimeWithConfig()
 	if err != nil {
 		return AuthLoginStart{}, err
 	}
@@ -739,6 +782,7 @@ func (s *Service) StartAuthLogin(providerID, loginID string) (AuthLoginStart, er
 		"id":         fmt.Sprintf("auth-login-%d", time.Now().UnixNano()),
 		"type":       "auth_login",
 		"authPath":   authPath,
+		"modelsPath": modelsPath,
 		"providerId": providerID,
 		"loginId":    loginID,
 	})
@@ -765,7 +809,7 @@ func (s *Service) AnswerAuthPrompt(promptID, value string) error {
 	if promptID == "" {
 		return errors.New("提问标识不能为空")
 	}
-	host, _, err := s.runtimeWithAuthPath()
+	host, _, _, err := s.runtimeWithConfig()
 	if err != nil {
 		return err
 	}
@@ -791,7 +835,7 @@ func (s *Service) CancelAuthLogin(loginID string) error {
 	if loginID == "" {
 		return errors.New("登录标识不能为空")
 	}
-	host, _, err := s.runtimeWithAuthPath()
+	host, _, _, err := s.runtimeWithConfig()
 	if err != nil {
 		return err
 	}
@@ -816,7 +860,7 @@ func (s *Service) RemoveAuthCredential(providerID string) error {
 	if providerID == "" {
 		return errors.New("模型服务不能为空")
 	}
-	host, authPath, err := s.runtimeWithAuthPath()
+	host, authPath, modelsPath, err := s.runtimeWithConfig()
 	if err != nil {
 		return err
 	}
@@ -825,6 +869,7 @@ func (s *Service) RemoveAuthCredential(providerID string) error {
 		"id":         fmt.Sprintf("auth-logout-%d", time.Now().UnixNano()),
 		"type":       "auth_logout",
 		"authPath":   authPath,
+		"modelsPath": modelsPath,
 		"providerId": providerID,
 	})
 	cancel()
@@ -844,26 +889,28 @@ func (s *Service) userDataDir() (string, error) {
 	return mygo.App.Path(mygo.PathUserData)
 }
 
-func (s *Service) hasLegacyUserData(userData string) bool {
-	return s.legacyUserData != "" && !samePath(s.legacyUserData, userData)
-}
-
 func (s *Service) authPath() (string, error) {
 	userData, err := s.userDataDir()
 	if err != nil {
 		return "", err
 	}
-	primary := filepath.Join(userData, "auth.json")
-	if fileExists(primary) {
-		return primary, nil
+	return canonicalAuthPath(userData), nil
+}
+
+func (s *Service) agentConfigDir() (string, error) {
+	userData, err := s.userDataDir()
+	if err != nil {
+		return "", err
 	}
-	if s.hasLegacyUserData(userData) {
-		legacy := filepath.Join(s.legacyUserData, "auth.json")
-		if fileExists(legacy) {
-			return legacy, nil
-		}
+	return agentConfigDir(userData), nil
+}
+
+func (s *Service) modelsPath() (string, error) {
+	userData, err := s.userDataDir()
+	if err != nil {
+		return "", err
 	}
-	return primary, nil
+	return canonicalModelsPath(userData), nil
 }
 
 func fileExists(path string) bool {
@@ -871,16 +918,50 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-func (s *Service) runtimeWithAuthPath() (*hostProcess, string, error) {
-	host, err := s.ensureRuntime()
-	if err != nil {
-		return nil, "", err
+func (s *Service) reloadRuntimeConfig() error {
+	host := s.runtimeIfAlive()
+	if host == nil {
+		return nil
 	}
 	authPath, err := s.authPath()
 	if err != nil {
-		return nil, "", err
+		return err
 	}
-	return host, authPath, nil
+	modelsPath, err := s.modelsPath()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	response, err := host.call(ctx, map[string]any{
+		"id":         fmt.Sprintf("reload-config-%d", time.Now().UnixNano()),
+		"type":       "reload_config",
+		"authPath":   authPath,
+		"modelsPath": modelsPath,
+	})
+	cancel()
+	if err != nil {
+		return err
+	}
+	if response.Success == nil || !*response.Success {
+		return errors.New(response.Error)
+	}
+	return nil
+}
+
+func (s *Service) runtimeWithConfig() (*hostProcess, string, string, error) {
+	host, err := s.ensureRuntime()
+	if err != nil {
+		return nil, "", "", err
+	}
+	authPath, err := s.authPath()
+	if err != nil {
+		return nil, "", "", err
+	}
+	modelsPath, err := s.modelsPath()
+	if err != nil {
+		return nil, "", "", err
+	}
+	return host, authPath, modelsPath, nil
 }
 
 func (s *Service) mutateSession(id string, update func(*sessionState)) (SessionInfo, bool) {

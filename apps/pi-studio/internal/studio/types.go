@@ -56,6 +56,47 @@ type ModelSelection struct {
 	ThinkingLevel string `json:"thinkingLevel,omitempty"`
 }
 
+type StudioToolDisplaySettings struct {
+	SuccessExpansion string `json:"successExpansion"`
+	FailureExpansion string `json:"failureExpansion"`
+}
+
+type StudioSettings struct {
+	Version               int                       `json:"version"`
+	Theme                 string                    `json:"theme"`
+	DefaultModel          ModelSelection            `json:"defaultModel"`
+	SelectedAgentPresetID string                    `json:"selectedAgentPresetId"`
+	TestModelAccepted     bool                      `json:"testModelAccepted"`
+	ToolDisplay           StudioToolDisplaySettings `json:"toolDisplay"`
+}
+
+type PiSyncInfo struct {
+	PiAgentDir        string `json:"piAgentDir"`
+	StudioAgentDir    string `json:"studioAgentDir"`
+	PiExists          bool   `json:"piExists"`
+	StudioAgentExists bool   `json:"studioAgentExists"`
+}
+
+type PiSyncOptions struct {
+	IncludeSessions bool `json:"includeSessions"`
+}
+
+type PiSyncSummary struct {
+	FilesAdded        int      `json:"filesAdded"`
+	FilesUpdated      int      `json:"filesUpdated"`
+	FilesUnchanged    int      `json:"filesUnchanged"`
+	FilesSkipped      int      `json:"filesSkipped"`
+	EntriesAdded      int      `json:"entriesAdded"`
+	EntriesUpdated    int      `json:"entriesUpdated"`
+	EntriesUnchanged  int      `json:"entriesUnchanged"`
+	SessionsCopied    int      `json:"sessionsCopied"`
+	SessionsUpdated   int      `json:"sessionsUpdated"`
+	SessionsSkipped   int      `json:"sessionsSkipped"`
+	SessionsConflicts int      `json:"sessionsConflicts"`
+	BackupDir         string   `json:"backupDir"`
+	Errors            []string `json:"errors"`
+}
+
 type ModelInfo struct {
 	ID             string   `json:"id"`
 	Name           string   `json:"name"`

@@ -67,7 +67,7 @@ func TestAuthLoginFlow(t *testing.T) {
 		t.Fatalf("login failed: %s", result.Error)
 	}
 
-	authFile := filepath.Join(tempDir, "user-data", "auth.json")
+	authFile := filepath.Join(tempDir, "user-data", "agent", "auth.json")
 	data, err := os.ReadFile(authFile)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestSessionModelSelection(t *testing.T) {
 	service, tempDir := newTestService(t)
 	defer service.ShutdownAll()
 
-	authFile := filepath.Join(tempDir, "user-data", "auth.json")
+	authFile := filepath.Join(tempDir, "user-data", "agent", "auth.json")
 	if err := os.MkdirAll(filepath.Dir(authFile), 0o755); err != nil {
 		t.Fatal(err)
 	}

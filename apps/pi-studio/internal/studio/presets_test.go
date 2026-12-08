@@ -190,8 +190,12 @@ func TestLegacyUserDataFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !samePath(authPath, legacyAuth) {
-		t.Fatalf("authPath = %q, want legacy %q", authPath, legacyAuth)
+	canonicalAuth := filepath.Join(primaryDir, "agent", "auth.json")
+	if !samePath(authPath, canonicalAuth) {
+		t.Fatalf("authPath = %q, want canonical %q", authPath, canonicalAuth)
+	}
+	if !fileExists(legacyAuth) {
+		t.Fatal("legacy auth file was removed")
 	}
 	presets, err := service.ListAgentPresets()
 	if err != nil {

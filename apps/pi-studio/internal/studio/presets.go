@@ -243,10 +243,6 @@ func (s *Service) readAgentPresetsLocked() ([]AgentPreset, error) {
 	}
 	primaryPath := filepath.Join(userData, agentPresetsFilename)
 	data, err := os.ReadFile(primaryPath)
-	if errors.Is(err, os.ErrNotExist) && s.hasLegacyUserData(userData) {
-		legacyPath := filepath.Join(s.legacyUserData, agentPresetsFilename)
-		data, err = os.ReadFile(legacyPath)
-	}
 	if errors.Is(err, os.ErrNotExist) {
 		return []AgentPreset{}, nil
 	}

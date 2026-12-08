@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -47,7 +48,7 @@ type hostProcess struct {
 	onExit     func(*hostProcess, error)
 }
 
-func startHostProcess(program, projectPath, stderrPath string, onMessage func(wireMessage), onExit func(*hostProcess, error)) (*hostProcess, error) {
+func startHostProcess(program, projectPath, stderrPath string, extraEnv []string, onMessage func(wireMessage), onExit func(*hostProcess, error)) (*hostProcess, error) {
 	if err := os.MkdirAll(filepath.Dir(stderrPath), 0o755); err != nil {
 		return nil, err
 	}
@@ -58,6 +59,7 @@ func startHostProcess(program, projectPath, stderrPath string, onMessage func(wi
 
 	cmd := exec.Command(program)
 	cmd.Dir = projectPath
+	cmd.Env = hostProcessEnvironment(extraEnv)
 	cmd.Stderr = stderrFile
 	hideHostWindow(cmd)
 
@@ -93,6 +95,26 @@ func startHostProcess(program, projectPath, stderrPath string, onMessage func(wi
 	}()
 	go hp.wait()
 	return hp, nil
+}
+
+func hostProcessEnvironment(extraEnv []string) []string {
+	environment := os.Environ()
+	for _, item := range extraEnv {
+		key, _, _ := strings.Cut(item, "=")
+		if key == "" {
+			continue
+		}
+		kept := environment[:0]
+		for _, existing := range environment {
+			existingKey, _, _ := strings.Cut(existing, "=")
+			if strings.EqualFold(existingKey, key) {
+				continue
+			}
+			kept = append(kept, existing)
+		}
+		environment = append(kept, item)
+	}
+	return environment
 }
 
 func (hp *hostProcess) scanStdout(stdout io.Reader) {

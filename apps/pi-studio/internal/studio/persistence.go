@@ -32,9 +32,6 @@ func (s *Service) restoreSessions() {
 		return
 	}
 	roots := []string{filepath.Join(s.userData, "sessions")}
-	if s.hasLegacyUserData(s.userData) {
-		roots = append(roots, filepath.Join(s.legacyUserData, "sessions"))
-	}
 
 	restored := []restoredSession{}
 	seen := map[string]struct{}{}
@@ -83,7 +80,7 @@ func (s *Service) restoreSessions() {
 
 	authPath, err := s.authPath()
 	if err != nil {
-		authPath = filepath.Join(s.userData, "auth.json")
+		authPath = canonicalAuthPath(s.userData)
 	}
 
 	sort.Slice(restored, func(a, b int) bool {

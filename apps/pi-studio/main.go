@@ -16,17 +16,23 @@ var AuthPrompt = mygo.NewEvent[studio.AuthPromptRequest]("auth:prompt")
 var AuthLoginResult = mygo.NewEvent[studio.AuthLoginResult]("auth:loginResult")
 
 func main() {
-	var legacyUserData string
-	if appData, err := mygo.App.Path(mygo.PathAppData); err == nil && appData != "" {
-		userData := filepath.Join(appData, "pi-studio")
-		mygo.App.SetPath(mygo.PathUserData, userData)
-		mygo.App.SetPath(mygo.PathLogs, filepath.Join(userData, "logs"))
-		if os.Getenv("MYGO_GENERATE") == "" {
-			_ = os.MkdirAll(userData, 0o755)
-		}
-		legacyUserData = filepath.Join(appData, "Pi Studio")
+	userData, err := studio.DefaultUserDataDir()
+	if err != nil {
+		log.Fatalf("resolve user data directory: %v", err)
 	}
-	service := studio.NewServiceWithLegacyUserData(legacyUserData)
+	mygo.App.SetPath(mygo.PathUserData, userData)
+	mygo.App.SetPath(mygo.PathLogs, filepath.Join(userData, "logs"))
+	if os.Getenv("MYGO_GENERATE") == "" {
+		_ = os.MkdirAll(userData, 0o700)
+	}
+	legacyRoots := []string{}
+	if appData, err := mygo.App.Path(mygo.PathAppData); err == nil && appData != "" {
+		legacyRoots = append(legacyRoots,
+			filepath.Join(appData, "pi-studio"),
+			filepath.Join(appData, "Pi Studio"),
+		)
+	}
+	service := studio.NewServiceWithLegacyUserDataRoots(legacyRoots)
 	service.WarmRuntime()
 	service.OnSessionInfo = func(info studio.SessionInfo) {
 		if err := SessionChanged.Broadcast(info); err != nil {

@@ -82,6 +82,33 @@ export interface ModelSelection {
   thinkingLevel?: string;
 }
 
+export interface PiSyncInfo {
+  piAgentDir: string;
+  studioAgentDir: string;
+  piExists: boolean;
+  studioAgentExists: boolean;
+}
+
+export interface PiSyncOptions {
+  includeSessions: boolean;
+}
+
+export interface PiSyncSummary {
+  filesAdded: number;
+  filesUpdated: number;
+  filesUnchanged: number;
+  filesSkipped: number;
+  entriesAdded: number;
+  entriesUpdated: number;
+  entriesUnchanged: number;
+  sessionsCopied: number;
+  sessionsUpdated: number;
+  sessionsSkipped: number;
+  sessionsConflicts: number;
+  backupDir: string;
+  errors: string[];
+}
+
 export interface SessionEvent {
   sequence: number;
   sessionId: string;
@@ -109,6 +136,20 @@ export interface SessionInfo {
   lastError?: string;
 }
 
+export interface StudioSettings {
+  version: number;
+  theme: string;
+  defaultModel: ModelSelection;
+  selectedAgentPresetId: string;
+  testModelAccepted: boolean;
+  toolDisplay: StudioToolDisplaySettings;
+}
+
+export interface StudioToolDisplaySettings {
+  successExpansion: string;
+  failureExpansion: string;
+}
+
 // ---- Services ----
 
 export const Studio = {
@@ -118,6 +159,11 @@ export const Studio = {
   createAgentPreset: bind<[AgentPresetInput], AgentPreset>("Studio.CreateAgentPreset", (input: AgentPresetInput) => [input]),
   createSession: bind<[CreateSessionInput], SessionInfo>("Studio.CreateSession", (input: CreateSessionInput) => [input]),
   deleteAgentPreset: bind<[string], void>("Studio.DeleteAgentPreset", (id: string) => [id]),
+  exportToPi: bind<[PiSyncOptions], PiSyncSummary>("Studio.ExportToPi", (options: PiSyncOptions) => [options]),
+  getPiSyncInfo: bind<[], PiSyncInfo>("Studio.GetPiSyncInfo", () => []),
+  getStudioSettings: bind<[], StudioSettings>("Studio.GetStudioSettings", () => []),
+  hasStudioSettings: bind<[], boolean>("Studio.HasStudioSettings", () => []),
+  importFromPi: bind<[], PiSyncSummary>("Studio.ImportFromPi", () => []),
   listAgentPresets: bind<[], AgentPreset[]>("Studio.ListAgentPresets", () => []),
   listAuthProviders: bind<[], AuthProviderInfo[]>("Studio.ListAuthProviders", () => []),
   listConfiguredModelProviders: bind<[], ModelProviderInfo[]>("Studio.ListConfiguredModelProviders", () => []),
@@ -127,6 +173,7 @@ export const Studio = {
   pickPromptFolders: bind<[], string[]>("Studio.PickPromptFolders", () => []),
   projectSessions: bind<[string], SessionInfo[]>("Studio.ProjectSessions", (projectPath: string) => [projectPath]),
   removeAuthCredential: bind<[string], void>("Studio.RemoveAuthCredential", (providerID: string) => [providerID]),
+  saveStudioSettings: bind<[StudioSettings], void>("Studio.SaveStudioSettings", (settings: StudioSettings) => [settings]),
   sendPrompt: bind<[string, string], void>("Studio.SendPrompt", (sessionID: string, message: string) => [sessionID, message]),
   sessionEvents: bind<[string], SessionEvent[]>("Studio.SessionEvents", (sessionID: string) => [sessionID]),
   setSessionModel: bind<[string, ModelSelection], void>("Studio.SetSessionModel", (sessionID: string, selection: ModelSelection) => [sessionID, selection]),
