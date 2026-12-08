@@ -86,8 +86,8 @@
 - 设置对话框可以配置、重新配置和移除模型服务的 API key。
 - API key 配置使用 `ModelRuntime.login` 执行各模型适配器自己的登录流程。
 - 登录流程的提问通过 stdio 转发到设置对话框。
-- 凭证保存在用户数据目录的 `auth.json` 中。
-- 全部会话和凭证操作共享同一个 `auth.json`。
+- 凭证保存在 `~/.pi-studio/agent/auth.json` 中。
+- 全部会话和凭证操作共享同一个 `~/.pi-studio/agent/auth.json`。
 - 应用启动时，Go 后端预热一个长寿命的 SDK 宿主进程。
 - SDK 宿主进程在内存中托管全部 Pi 会话，进程内只有一个共享的 `ModelRuntime`。
 - 凭证操作和会话命令都发给同一个 SDK 宿主进程。
@@ -164,6 +164,12 @@
 - 如果应用异常退出中断了运行，恢复后的会话显示错误状态。
 - 错误状态的会话可以继续发送消息。发送新消息时会话从错误状态恢复。
 - 应用还不能重命名、复制和分叉会话。
+- Pi Studio 的用户数据目录是 `~/.pi-studio`。
+- Pi 兼容配置保存在 `~/.pi-studio/agent`。
+- Pi Studio 会话保存在 `~/.pi-studio/sessions`。
+- Pi Studio 产品设置保存在 `~/.pi-studio/studio-settings.json`。
+- 设置对话框的同步页面可以手动从 Pi 导入配置，也可以把配置同步到 Pi。
+- 同步只复制和合并，不移动、不删除、不持续监听。
 
 ## 前端规范
 

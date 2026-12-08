@@ -6,13 +6,24 @@ import {
   type CreateSessionInput as GeneratedCreateSessionInput,
   type ModelProviderInfo as GeneratedModelProviderInfo,
   type ModelSelection as GeneratedModelSelection,
+  type PiSyncInfo as GeneratedPiSyncInfo,
+  type PiSyncOptions as GeneratedPiSyncOptions,
+  type PiSyncSummary as GeneratedPiSyncSummary,
   type SessionEvent as GeneratedSessionEvent,
   type SessionInfo as GeneratedSessionInfo,
+  type StudioSettings as GeneratedStudioSettings,
 } from "../generated/mygo";
 import type { AuthLoginResult, AuthPrompt, AuthProvider } from "../models/auth";
 import type { ModelProvider, ModelSelection } from "../models/model";
+import type { PiSyncInfo, PiSyncOptions, PiSyncSummary } from "../models/pi-sync";
 import type { AgentPreset, AgentPresetInput } from "../models/preset";
 import type { CreateSessionInput, Session, SessionEvent } from "../models/session";
+import {
+  studioSettingsVersion,
+  type StudioSettings,
+  type StudioTheme,
+  type StudioToolExpansion,
+} from "../models/studio-settings";
 
 export const studioApi = {
   async answerAuthPrompt(promptID: string, value: string): Promise<void> {
@@ -32,6 +43,21 @@ export const studioApi = {
   },
   async deleteAgentPreset(id: string): Promise<void> {
     await Studio.deleteAgentPreset(id);
+  },
+  async exportToPi(options: PiSyncOptions): Promise<PiSyncSummary> {
+    return toPiSyncSummary(await Studio.exportToPi(toGeneratedPiSyncOptions(options)));
+  },
+  async getPiSyncInfo(): Promise<PiSyncInfo> {
+    return toPiSyncInfo(await Studio.getPiSyncInfo());
+  },
+  async getStudioSettings(): Promise<StudioSettings> {
+    return toStudioSettings(await Studio.getStudioSettings());
+  },
+  async hasStudioSettings(): Promise<boolean> {
+    return Studio.hasStudioSettings();
+  },
+  async importFromPi(): Promise<PiSyncSummary> {
+    return toPiSyncSummary(await Studio.importFromPi());
   },
   async listAgentPresets(): Promise<AgentPreset[]> {
     const presets = await Studio.listAgentPresets();
@@ -58,6 +84,9 @@ export const studioApi = {
   },
   async removeAuthCredential(providerID: string): Promise<void> {
     await Studio.removeAuthCredential(providerID);
+  },
+  async saveStudioSettings(settings: StudioSettings): Promise<void> {
+    await Studio.saveStudioSettings(toGeneratedStudioSettings(settings));
   },
   async sendPrompt(sessionID: string, message: string): Promise<void> {
     await Studio.sendPrompt(sessionID, message);
@@ -120,6 +149,87 @@ function toModelProvider(info: GeneratedModelProviderInfo): ModelProvider {
       reasoning: model.reasoning ?? false,
       thinkingLevels: model.thinkingLevels ?? [],
     })),
+  };
+}
+
+function toStudioSettings(info: GeneratedStudioSettings): StudioSettings {
+  const providerId = info.defaultModel.providerId.trim();
+  const modelId = info.defaultModel.modelId.trim();
+  const thinkingLevel = info.defaultModel.thinkingLevel?.trim() ?? "";
+  const presetId = info.selectedAgentPresetId.trim();
+  return {
+    version: info.version > 0 ? info.version : studioSettingsVersion,
+    theme: parseStudioTheme(info.theme),
+    defaultModel: providerId && modelId
+      ? { providerId, modelId, thinkingLevel: thinkingLevel || "medium" }
+      : null,
+    selectedAgentPresetId: presetId || null,
+    testModelAccepted: info.testModelAccepted,
+    toolDisplay: {
+      successExpansion: parseStudioToolExpansion(info.toolDisplay.successExpansion),
+      failureExpansion: parseStudioToolExpansion(info.toolDisplay.failureExpansion),
+    },
+  };
+}
+
+function toGeneratedStudioSettings(settings: StudioSettings): GeneratedStudioSettings {
+  return {
+    version: settings.version > 0 ? settings.version : studioSettingsVersion,
+    theme: settings.theme ?? "",
+    defaultModel: settings.defaultModel
+      ? toGeneratedModelSelection(settings.defaultModel)
+      : { providerId: "", modelId: "", thinkingLevel: "" },
+    selectedAgentPresetId: settings.selectedAgentPresetId ?? "",
+    testModelAccepted: settings.testModelAccepted,
+    toolDisplay: {
+      successExpansion: settings.toolDisplay.successExpansion ?? "",
+      failureExpansion: settings.toolDisplay.failureExpansion ?? "",
+    },
+  };
+}
+
+function parseStudioTheme(raw: string): StudioTheme | null {
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "light") return "light";
+  if (normalized === "dark") return "dark";
+  return null;
+}
+
+function parseStudioToolExpansion(raw: string): StudioToolExpansion | null {
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "collapsed") return "collapsed";
+  if (normalized === "expanded") return "expanded";
+  return null;
+}
+
+function toGeneratedPiSyncOptions(options: PiSyncOptions): GeneratedPiSyncOptions {
+  return { includeSessions: options.includeSessions ?? false };
+}
+
+function toPiSyncInfo(info: GeneratedPiSyncInfo): PiSyncInfo {
+  return {
+    piAgentDir: info.piAgentDir,
+    studioAgentDir: info.studioAgentDir,
+    piExists: info.piExists,
+    studioAgentExists: info.studioAgentExists,
+  };
+}
+
+function toPiSyncSummary(summary: GeneratedPiSyncSummary): PiSyncSummary {
+  return {
+    filesAdded: summary.filesAdded,
+    filesUpdated: summary.filesUpdated,
+    filesUnchanged: summary.filesUnchanged,
+    filesSkipped: summary.filesSkipped,
+    entriesAdded: summary.entriesAdded,
+    entriesUpdated: summary.entriesUpdated,
+    entriesUnchanged: summary.entriesUnchanged,
+    sessionsCopied: summary.sessionsCopied,
+    sessionsUpdated: summary.sessionsUpdated,
+    sessionsSkipped: summary.sessionsSkipped,
+    sessionsConflicts: summary.sessionsConflicts,
+    backupDir: summary.backupDir || undefined,
+    errors: summary.errors.length > 0 ? [...summary.errors] : undefined,
   };
 }
 

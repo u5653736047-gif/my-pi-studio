@@ -1,4 +1,6 @@
-export type ThemeMode = "light" | "dark";
+import type { StudioTheme } from "../models/studio-settings";
+
+export type ThemeMode = StudioTheme;
 
 export type ThemeOption = {
   value: ThemeMode;

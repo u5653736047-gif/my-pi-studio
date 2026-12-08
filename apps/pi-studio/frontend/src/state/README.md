@@ -25,6 +25,8 @@ state/
 ├── sidebar.ts  # 侧栏宽度和折叠状态逻辑
 ├── slash-commands.test.ts  # 斜杠命令状态测试
 ├── slash-commands.ts  # GUI 斜杠命令、查询解析、过滤和命令文本移除逻辑
+├── studio-settings.test.ts  # Pi Studio 设置迁移测试
+├── studio-settings.ts  # Pi Studio 设置解析、迁移和兼容格式逻辑
 ├── theme.test.ts  # 主题状态逻辑测试
 ├── theme.ts  # 主题状态与解析逻辑
 ├── tool-activity.test.ts  # 工具活动分组测试

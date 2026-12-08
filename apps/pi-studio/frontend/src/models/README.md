@@ -9,7 +9,9 @@ models/
 ├── README.md  # 当前目录说明
 ├── auth.ts  # 模型服务和凭证类型
 ├── model.ts  # 模型目录和模型选择类型
+├── pi-sync.ts  # Pi 同步信息、选项和结果类型
 ├── preset.ts  # Agent 预设类型
 ├── prompt-attachment.ts  # 输入区附件类型
-└── session.ts  # 会话和会话事件类型
+├── session.ts  # 会话和会话事件类型
+└── studio-settings.ts  # Pi Studio 设置类型
 ```

@@ -4,6 +4,7 @@ import { requiredElement } from "../../lib/dom";
 import { trapFocus } from "../../lib/focus-trap";
 import type { FocusTrapRelease } from "../../lib/focus-trap";
 import type { AuthPrompt, AuthProvider } from "../../models/auth";
+import type { PiSyncInfo, PiSyncOperation, PiSyncSummary } from "../../models/pi-sync";
 import { themeOptions, type ThemeMode } from "../../state/theme";
 import {
   defaultToolDisplaySettings,
@@ -12,7 +13,18 @@ import {
 } from "../../state/tool-display-settings";
 import { agentPresetIconName, createIcon, type IconName } from "../icon/icon";
 
-export type SettingsTab = "appearance" | "models" | "presets";
+export type SettingsTab = "appearance" | "models" | "presets" | "sync";
+
+export type SettingsSyncState = {
+  info: PiSyncInfo | null;
+  loading: boolean;
+  busy: PiSyncOperation | null;
+  error: string;
+  result: {
+    operation: PiSyncOperation;
+    summary: PiSyncSummary;
+  } | null;
+};
 
 export type SettingsDialogCallbacks = {
   onThemeChange(theme: ThemeMode): void;
@@ -21,6 +33,8 @@ export type SettingsDialogCallbacks = {
   onPromptSubmit(promptId: string, value: string): void;
   onCancelLogin(): void;
   onRemove(providerId: string): void;
+  onImportFromPi?(): void;
+  onExportToPi?(includeSessions: boolean): void;
   onTabChange?(tab: SettingsTab): void;
   onClose?(): void;
 };
@@ -36,6 +50,7 @@ export type SettingsDialogView = {
   readonly isOpen: boolean;
   setTheme(theme: ThemeMode): void;
   setToolDisplay(settings: ToolDisplaySettings): void;
+  renderSync(state: SettingsSyncState): void;
   showLoading(): void;
   showProviders(providers: AuthProvider[]): void;
   showListError(text: string): void;
@@ -76,6 +91,13 @@ const settingsTabs: readonly SettingsTabMeta[] = [
     icon: agentPresetIconName,
     title: "Agent 预设",
     description: "管理新建会话可用的工具组合。",
+  },
+  {
+    id: "sync",
+    label: "同步",
+    icon: "sync",
+    title: "同步",
+    description: "在本机 Pi 与 Pi Studio 配置之间复制和合并。",
   },
 ];
 
@@ -174,6 +196,59 @@ export function createSettingsDialog(
           </div>
 
           <div class="settings-dialog-panel settings-dialog-presets hidden" role="tabpanel" data-settings-presets-view></div>
+
+          <div class="settings-dialog-panel settings-dialog-sync hidden" role="tabpanel" data-settings-sync-view>
+            <p class="settings-dialog-desc settings-dialog-sync-intro">同步只在本机复制并合并配置。目标目录独有的配置不会删除。凭证不会离开本机。</p>
+
+            <section class="settings-dialog-sync-location" aria-label="同步目录">
+              <div class="settings-dialog-sync-path-row">
+                <span class="settings-dialog-sync-path-label">Pi 配置目录</span>
+                <code class="settings-dialog-sync-path-value" data-settings-sync-pi-dir></code>
+              </div>
+              <div class="settings-dialog-sync-path-row">
+                <span class="settings-dialog-sync-path-label">Studio 配置目录</span>
+                <code class="settings-dialog-sync-path-value" data-settings-sync-studio-dir></code>
+              </div>
+              <div class="settings-dialog-sync-detection" data-settings-sync-detection>尚未检查 Pi 配置。</div>
+            </section>
+
+            <div class="settings-dialog-sync-cards">
+              <section class="settings-dialog-sync-card">
+                <div class="settings-dialog-sync-card-main">
+                  <h4 class="settings-dialog-sync-card-title">从 Pi 导入</h4>
+                  <p class="settings-dialog-sync-card-desc">把 Pi 的配置合并到 Pi Studio。键相同时使用 Pi 的值。</p>
+                </div>
+                <div class="settings-dialog-sync-card-actions">
+                  <button class="button primary" type="button" data-settings-sync-import>开始导入</button>
+                </div>
+              </section>
+
+              <section class="settings-dialog-sync-card">
+                <div class="settings-dialog-sync-card-main">
+                  <h4 class="settings-dialog-sync-card-title">同步到 Pi</h4>
+                  <p class="settings-dialog-sync-card-desc">把 Pi Studio 的配置合并到 Pi。键相同时使用 Pi Studio 的值。</p>
+                </div>
+                <div class="settings-dialog-sync-card-actions settings-dialog-sync-export-actions">
+                  <label class="settings-dialog-sync-checkbox-label">
+                    <input class="settings-dialog-sync-checkbox" type="checkbox" data-settings-sync-include-sessions />
+                    <span>包含会话记录</span>
+                  </label>
+                  <button class="button primary" type="button" data-settings-sync-export>开始同步</button>
+                </div>
+              </section>
+            </div>
+
+            <div class="settings-dialog-sync-busy" data-settings-sync-busy aria-live="polite" hidden></div>
+            <section class="settings-dialog-sync-result" data-settings-sync-result aria-live="polite" hidden>
+              <div class="settings-dialog-sync-result-title" data-settings-sync-result-title></div>
+              <div class="settings-dialog-sync-result-summary" data-settings-sync-result-summary></div>
+              <div class="settings-dialog-sync-backup" data-settings-sync-backup hidden>
+                <span>备份目录</span>
+                <code data-settings-sync-backup-path></code>
+              </div>
+            </section>
+            <div class="settings-dialog-error settings-dialog-sync-error" data-settings-sync-error role="alert" hidden></div>
+          </div>
         </div>
       </div>
     </section>
@@ -191,6 +266,20 @@ export function createSettingsDialog(
   const modelsView = requiredElement<HTMLDivElement>(element, "[data-settings-models-view]");
   const presetsView = requiredElement<HTMLDivElement>(element, "[data-settings-presets-view]");
   if (options.agentPresetSettings) presetsView.append(options.agentPresetSettings);
+  const syncView = requiredElement<HTMLDivElement>(element, "[data-settings-sync-view]");
+  const syncPiDir = requiredElement<HTMLElement>(element, "[data-settings-sync-pi-dir]");
+  const syncStudioDir = requiredElement<HTMLElement>(element, "[data-settings-sync-studio-dir]");
+  const syncDetection = requiredElement<HTMLDivElement>(element, "[data-settings-sync-detection]");
+  const syncImportButton = requiredElement<HTMLButtonElement>(element, "[data-settings-sync-import]");
+  const syncExportButton = requiredElement<HTMLButtonElement>(element, "[data-settings-sync-export]");
+  const syncIncludeSessions = requiredElement<HTMLInputElement>(element, "[data-settings-sync-include-sessions]");
+  const syncBusy = requiredElement<HTMLDivElement>(element, "[data-settings-sync-busy]");
+  const syncResult = requiredElement<HTMLElement>(element, "[data-settings-sync-result]");
+  const syncResultTitle = requiredElement<HTMLDivElement>(element, "[data-settings-sync-result-title]");
+  const syncResultSummary = requiredElement<HTMLDivElement>(element, "[data-settings-sync-result-summary]");
+  const syncBackup = requiredElement<HTMLDivElement>(element, "[data-settings-sync-backup]");
+  const syncBackupPath = requiredElement<HTMLElement>(element, "[data-settings-sync-backup-path]");
+  const syncError = requiredElement<HTMLDivElement>(element, "[data-settings-sync-error]");
   const themeGroup = requiredElement<HTMLDivElement>(element, "[data-settings-theme-group]");
   const toolSuccessSelect = requiredElement<HTMLSelectElement>(element, "[data-settings-tool-success]");
   const toolFailureSelect = requiredElement<HTMLSelectElement>(element, "[data-settings-tool-failure]");
@@ -282,6 +371,8 @@ export function createSettingsDialog(
   filterInput.addEventListener("input", drawProviders);
   loginCancel.addEventListener("click", cancelOrBack);
   loginSubmit.addEventListener("click", submitPrompt);
+  syncImportButton.addEventListener("click", () => callbacks.onImportFromPi?.());
+  syncExportButton.addEventListener("click", () => callbacks.onExportToPi?.(syncIncludeSessions.checked));
   promptInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -371,6 +462,7 @@ export function createSettingsDialog(
     appearanceView.classList.toggle("hidden", activeTab !== "appearance");
     modelsView.classList.toggle("hidden", activeTab !== "models");
     presetsView.classList.toggle("hidden", activeTab !== "presets");
+    syncView.classList.toggle("hidden", activeTab !== "sync");
   }
 
   function cancelOrBack(): void {
@@ -484,6 +576,56 @@ export function createSettingsDialog(
     listError.classList.toggle("hidden", text.length === 0);
   }
 
+  function renderSync(state: SettingsSyncState): void {
+    const busy = state.busy !== null;
+    syncPiDir.textContent = state.info?.piAgentDir ?? (state.loading ? "正在读取…" : "");
+    syncStudioDir.textContent = state.info?.studioAgentDir ?? (state.loading ? "正在读取…" : "");
+    if (state.loading) {
+      syncDetection.textContent = "正在检查 Pi 配置…";
+      syncDetection.dataset.status = "loading";
+    } else if (state.info?.piExists) {
+      syncDetection.textContent = "已检测到 Pi 配置。";
+      syncDetection.dataset.status = "present";
+    } else if (state.info) {
+      syncDetection.textContent = "未检测到 Pi 配置。";
+      syncDetection.dataset.status = "missing";
+    } else {
+      syncDetection.textContent = "尚未检查 Pi 配置。";
+      syncDetection.dataset.status = "unknown";
+    }
+
+    syncImportButton.disabled = busy || state.loading || !state.info?.piExists;
+    syncExportButton.disabled = busy;
+    syncIncludeSessions.disabled = busy;
+    syncImportButton.textContent = state.busy === "import" ? "正在导入…" : "开始导入";
+    syncExportButton.textContent = state.busy === "export" ? "正在同步…" : "开始同步";
+    syncBusy.hidden = !busy;
+    syncBusy.textContent = state.busy === "import" ? "正在从 Pi 导入…" : "正在同步到 Pi…";
+
+    if (state.result) {
+      syncResult.hidden = false;
+      syncResultTitle.textContent = state.result.operation === "import" ? "导入完成" : "同步完成";
+      syncResultSummary.textContent = formatPiSyncSummary(state.result.summary);
+      const backupDir = state.result.summary.backupDir ?? "";
+      syncBackup.hidden = backupDir.length === 0;
+      syncBackupPath.textContent = backupDir;
+    } else {
+      syncResult.hidden = true;
+      syncResultTitle.textContent = "";
+      syncResultSummary.textContent = "";
+      syncBackup.hidden = true;
+      syncBackupPath.textContent = "";
+    }
+
+    const errorLines: string[] = [];
+    if (state.error) errorLines.push(state.error);
+    for (const item of state.result?.summary.errors ?? []) {
+      if (item.trim()) errorLines.push(item);
+    }
+    syncError.textContent = errorLines.join("\n");
+    syncError.hidden = errorLines.length === 0;
+  }
+
   function render(): void {
     element.classList.toggle("hidden", !open);
     element.setAttribute("aria-hidden", open ? "false" : "true");
@@ -518,6 +660,7 @@ export function createSettingsDialog(
     open(tab: SettingsTab = "appearance") {
       const wasOpen = open;
       open = true;
+      syncIncludeSessions.checked = false;
       selectTab(tab);
       showListError("");
       render();
@@ -529,6 +672,8 @@ export function createSettingsDialog(
           filterInput.focus();
         } else if (activeTab === "appearance") {
           themeButtons.get(currentTheme)?.focus();
+        } else if (activeTab === "sync") {
+          (syncImportButton.disabled ? syncExportButton : syncImportButton).focus();
         } else {
           presetsView.querySelector<HTMLElement>("button, input")?.focus();
         }
@@ -539,6 +684,7 @@ export function createSettingsDialog(
       return open;
     },
     setTheme,
+    renderSync,
     setToolDisplay(settings: ToolDisplaySettings) {
       currentToolDisplay = settings;
       toolSuccessSelect.value = settings.successExpansion;
@@ -601,4 +747,20 @@ export function createSettingsDialog(
     },
     exitLogin,
   };
+}
+
+function formatPiSyncSummary(summary: PiSyncSummary): string {
+  const parts = [
+    `新增文件 ${summary.filesAdded}`,
+    `更新文件 ${summary.filesUpdated}`,
+    `未变化 ${summary.filesUnchanged}`,
+    `跳过 ${summary.filesSkipped}`,
+    `新增条目 ${summary.entriesAdded}`,
+    `更新条目 ${summary.entriesUpdated}`,
+  ];
+  if (summary.sessionsCopied > 0) parts.push(`复制会话 ${summary.sessionsCopied}`);
+  if (summary.sessionsUpdated > 0) parts.push(`更新会话 ${summary.sessionsUpdated}`);
+  if (summary.sessionsSkipped > 0) parts.push(`跳过会话 ${summary.sessionsSkipped}`);
+  if (summary.sessionsConflicts > 0) parts.push(`会话冲突 ${summary.sessionsConflicts}`);
+  return parts.join(" · ");
 }

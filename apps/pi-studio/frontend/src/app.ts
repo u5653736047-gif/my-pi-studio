@@ -11,7 +11,11 @@ import { createPresetSelector } from "./components/preset-selector/preset-select
 import { createPromptComposer } from "./components/prompt-composer/prompt-composer";
 import { createSessionInfoPanel } from "./components/session-info-panel/session-info-panel";
 import { createSessionList } from "./components/session-list/session-list";
-import { createSettingsDialog, type SettingsTab } from "./components/settings-dialog/settings-dialog";
+import {
+  createSettingsDialog,
+  type SettingsSyncState,
+  type SettingsTab,
+} from "./components/settings-dialog/settings-dialog";
 import { createSetupBanner } from "./components/setup-banner/setup-banner";
 import {
   createTopNavigation,
@@ -23,6 +27,7 @@ import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
 import type { AgentPreset, AgentPresetInput } from "./models/preset";
 import type { PromptAttachment, PromptAttachmentKind } from "./models/prompt-attachment";
+import type { StudioSettings } from "./models/studio-settings";
 import { AttentionStore } from "./state/attention";
 import { ConversationStore } from "./state/conversation";
 import {
@@ -34,10 +39,13 @@ import {
 import { composePromptMessage, createPromptAttachment } from "./state/prompt-attachments";
 import { isActive, listWorkspaceOptions, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
 import { availableSlashCommands, type AppSlashCommandId } from "./state/slash-commands";
+import {
+  effectiveToolDisplaySettings,
+  studioSettingsFromLegacy,
+  type LegacyStudioSettingsValues,
+} from "./state/studio-settings";
 import { resolveThemeMode, themeStorageKey, type ThemeMode } from "./state/theme";
 import {
-  parseToolDisplaySettings,
-  serializeToolDisplaySettings,
   toolDisplayStorageKey,
   type ToolDisplaySettings,
 } from "./state/tool-display-settings";
@@ -48,7 +56,24 @@ const testModelAcceptedStorageKey = "pi-studio.test-model-accepted";
 type WorkspaceMode = "no-session" | "draft" | "conversation";
 
 export async function startApp(root: HTMLElement): Promise<void> {
-  let currentTheme = readStoredTheme();
+  const legacyStudioSettings = readLegacyStudioSettings();
+  let studioSettings = studioSettingsFromLegacy(legacyStudioSettings);
+  let studioSettingsBackendAvailable = false;
+  let studioSettingsSaveQueue: Promise<void> = Promise.resolve();
+  try {
+    if (await studioApi.hasStudioSettings()) {
+      studioSettings = await studioApi.getStudioSettings();
+    } else {
+      await studioApi.saveStudioSettings(studioSettings);
+      removeLegacyStudioSettings();
+    }
+    studioSettingsBackendAvailable = true;
+  } catch (cause) {
+    console.warn("读取应用设置失败，使用本机兼容设置", cause);
+  }
+
+  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
+  let currentTheme = resolveThemeMode(studioSettings.theme, prefersDark);
   applyTheme(currentTheme);
   root.replaceChildren();
 
@@ -59,18 +84,44 @@ export async function startApp(root: HTMLElement): Promise<void> {
   let modelProvidersError = "";
   let modelProvidersRequested = false;
   let modelProvidersRequest: Promise<void> | null = null;
-  let defaultModelSelection = readStoredModelSelection();
+  let defaultModelSelection = studioSettings.defaultModel;
   let agentPresets: AgentPreset[] = [];
   let agentPresetsLoading = false;
   let agentPresetsError = "";
   let agentPresetsRequested = false;
   let agentPresetsRequest: Promise<void> | null = null;
-  let selectedPresetId = readStoredPresetId();
-  let toolDisplaySettings = readStoredToolDisplaySettings();
+  let selectedPresetId = studioSettings.selectedAgentPresetId;
+  let toolDisplaySettings = effectiveToolDisplaySettings(studioSettings.toolDisplay);
+  let testModelAccepted = studioSettings.testModelAccepted;
+
+  function queueStudioSettingsSave(): void {
+    if (!studioSettingsBackendAvailable) return;
+    studioSettingsSaveQueue = studioSettingsSaveQueue.then(async () => {
+      try {
+        await studioApi.saveStudioSettings(studioSettings);
+      } catch (cause) {
+        console.warn("保存应用设置失败", cause);
+      }
+    });
+  }
+
+  function updateStudioSettings(update: (current: StudioSettings) => StudioSettings): void {
+    studioSettings = update(studioSettings);
+    queueStudioSettingsSave();
+  }
+
   const conversationStore = new ConversationStore();
   const hydratedConversations = new Set<string>();
   const hydratingConversations = new Set<string>();
   const conversationErrors = new Map<string, string>();
+  let syncViewState: SettingsSyncState = {
+    info: null,
+    loading: false,
+    busy: null,
+    error: "",
+    result: null,
+  };
+  let piSyncInfoRequest: Promise<void> | null = null;
   const agentPresetSettings = createAgentPresetSettings({
     onCreate: createAgentPreset,
     onUpdate: updateAgentPreset,
@@ -80,11 +131,17 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onThemeChange(theme) {
       currentTheme = theme;
       applyTheme(theme);
-      writeStoredTheme(theme);
+      updateStudioSettings((current) => ({ ...current, theme }));
     },
     onToolDisplayChange(settings) {
       toolDisplaySettings = settings;
-      writeStoredToolDisplaySettings(settings);
+      updateStudioSettings((current) => ({
+        ...current,
+        toolDisplay: {
+          successExpansion: settings.successExpansion,
+          failureExpansion: settings.failureExpansion,
+        },
+      }));
       render();
     },
     onConfigure(providerId) {
@@ -99,12 +156,19 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onRemove(providerId) {
       void removeAuthCredential(providerId);
     },
+    onImportFromPi() {
+      void importFromPi();
+    },
+    onExportToPi(includeSessions) {
+      void exportToPi(includeSessions);
+    },
     onTabChange(tab) {
       if (tab === "presets") {
         void ensureAgentPresets(true);
       } else {
         agentPresetSettings.resetView();
       }
+      if (tab === "sync") void refreshPiSyncInfo();
     },
     onClose() {
       agentPresetSettings.resetView();
@@ -114,6 +178,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   });
   settingsDialog.setTheme(currentTheme);
   settingsDialog.setToolDisplay(toolDisplaySettings);
+  settingsDialog.renderSync(syncViewState);
   const presetSelector = createPresetSelector({
     onOpen() {
       void ensureAgentPresets();
@@ -165,7 +230,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
       openSettings("models");
     },
     onUseTestModel() {
-      writeTestModelAccepted(true);
+      testModelAccepted = true;
+      updateStudioSettings((current) => ({ ...current, testModelAccepted: true }));
       scheduleRender();
     },
   });
@@ -300,7 +366,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   function shouldShowSetupBanner(mode: WorkspaceMode): boolean {
     if (mode === "conversation") return false;
-    if (readTestModelAccepted()) return false;
+    if (testModelAccepted) return false;
     if (!modelProvidersRequested || modelProvidersLoading || modelProvidersError) return false;
     return modelProviders.length === 0;
   }
@@ -501,7 +567,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   async function selectModel(selection: ModelSelection): Promise<void> {
     defaultModelSelection = selection;
-    writeStoredModelSelection(selection);
+    updateStudioSettings((current) => ({ ...current, defaultModel: { ...selection } }));
     render();
 
     const selected = store.selected;
@@ -548,7 +614,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     const model = provider?.models.find((item) => item.id === defaultModelSelection?.modelId);
     if (!provider || !model) {
       defaultModelSelection = null;
-      writeStoredModelSelection(null);
+      updateStudioSettings((current) => ({ ...current, defaultModel: null }));
       return;
     }
     if (model.thinkingLevels.includes(defaultModelSelection.thinkingLevel)) return;
@@ -556,7 +622,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
       ...defaultModelSelection,
       thinkingLevel: model.thinkingLevels.includes("medium") ? "medium" : model.thinkingLevels[0] ?? "medium",
     };
-    writeStoredModelSelection(defaultModelSelection);
+    const nextSelection = { ...defaultModelSelection };
+    updateStudioSettings((current) => ({ ...current, defaultModel: nextSelection }));
   }
 
   function currentAgentPreset(): AgentPreset | null {
@@ -567,7 +634,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   function selectAgentPreset(presetId: string | null): void {
     selectedPresetId = resolveSelectedPresetId(presetId, agentPresets);
-    writeStoredPresetId(selectedPresetId);
+    updateStudioSettings((current) => ({ ...current, selectedAgentPresetId: selectedPresetId }));
     render();
   }
 
@@ -589,7 +656,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
         const nextSelectedId = resolveSelectedPresetId(selectedPresetId, agentPresets);
         if (nextSelectedId !== selectedPresetId) {
           selectedPresetId = nextSelectedId;
-          writeStoredPresetId(selectedPresetId);
+          updateStudioSettings((current) => ({ ...current, selectedAgentPresetId: nextSelectedId }));
         }
       } catch (cause) {
         agentPresetsError = errorText(cause);
@@ -630,12 +697,107 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
   }
 
+  function updateSyncView(update: Partial<SettingsSyncState>): void {
+    syncViewState = { ...syncViewState, ...update };
+    settingsDialog.renderSync(syncViewState);
+  }
+
+  async function refreshPiSyncInfo(force = false): Promise<void> {
+    if (piSyncInfoRequest) {
+      if (!force) return piSyncInfoRequest;
+      await piSyncInfoRequest;
+      return refreshPiSyncInfo(true);
+    }
+    piSyncInfoRequest = (async () => {
+      updateSyncView({ loading: true, error: "" });
+      try {
+        const info = await studioApi.getPiSyncInfo();
+        updateSyncView({ info, loading: false });
+      } catch (cause) {
+        updateSyncView({ loading: false, error: errorText(cause) });
+      } finally {
+        piSyncInfoRequest = null;
+      }
+    })();
+    return piSyncInfoRequest;
+  }
+
+  async function refreshStudioSettingsFromBackend(): Promise<void> {
+    try {
+      const backendSettings = await studioApi.getStudioSettings();
+      studioSettings = backendSettings;
+      studioSettingsBackendAvailable = true;
+
+      const systemPrefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
+      currentTheme = resolveThemeMode(studioSettings.theme, systemPrefersDark);
+      defaultModelSelection = studioSettings.defaultModel;
+      selectedPresetId = studioSettings.selectedAgentPresetId;
+      toolDisplaySettings = effectiveToolDisplaySettings(studioSettings.toolDisplay);
+      testModelAccepted = studioSettings.testModelAccepted;
+      applyTheme(currentTheme);
+      settingsDialog.setTheme(currentTheme);
+      settingsDialog.setToolDisplay(toolDisplaySettings);
+      scheduleRender();
+    } catch (cause) {
+      console.warn("刷新应用设置失败", cause);
+    }
+  }
+
+  async function importFromPi(): Promise<void> {
+    if (syncViewState.busy) return;
+    const confirmed = await confirmDialog.confirm({
+      title: "从 Pi 导入配置",
+      body: "键相同时使用 Pi 的值。Pi Studio 独有的配置不会删除。凭证不会离开本机。",
+      confirmText: "导入",
+    });
+    if (!confirmed || syncViewState.busy) return;
+    updateSyncView({ busy: "import", error: "", result: null });
+    try {
+      await studioSettingsSaveQueue;
+      const summary = await studioApi.importFromPi();
+      updateSyncView({ result: { operation: "import", summary } });
+      await Promise.all([
+        refreshStudioSettingsFromBackend(),
+        refreshAuthProviders(),
+        ensureModelProviders(true),
+        refreshPiSyncInfo(true),
+      ]);
+    } catch (cause) {
+      updateSyncView({ error: errorText(cause) });
+    } finally {
+      updateSyncView({ busy: null });
+    }
+  }
+
+  async function exportToPi(includeSessions: boolean): Promise<void> {
+    if (syncViewState.busy) return;
+    const sessionLine = includeSessions ? "\n会话记录也会复制到 Pi。" : "";
+    const confirmed = await confirmDialog.confirm({
+      title: "同步配置到 Pi",
+      body: `键相同的 Pi 配置会被 Pi Studio 的值覆盖。Pi 独有的配置不会删除。凭证不会离开本机。${sessionLine}`,
+      confirmText: "同步",
+    });
+    if (!confirmed || syncViewState.busy) return;
+    updateSyncView({ busy: "export", error: "", result: null });
+    try {
+      await studioSettingsSaveQueue;
+      const summary = await studioApi.exportToPi({ includeSessions });
+      updateSyncView({ result: { operation: "export", summary } });
+      await refreshPiSyncInfo(true);
+    } catch (cause) {
+      updateSyncView({ error: errorText(cause) });
+    } finally {
+      updateSyncView({ busy: null });
+    }
+  }
+
   function openSettings(tab: SettingsTab = "appearance"): void {
     settingsDialog.setTheme(currentTheme);
     settingsDialog.open(tab);
     settingsDialog.showLoading();
     void refreshAuthProviders();
     void ensureAgentPresets(true);
+    if (tab === "sync") void refreshPiSyncInfo();
   }
 
   async function refreshAuthProviders(): Promise<void> {
@@ -740,94 +902,35 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }
 }
 
-function readStoredPresetId(): string | null {
+function readLegacyStudioSettings(): LegacyStudioSettingsValues {
+  return {
+    theme: readStorageValue(themeStorageKey),
+    defaultModel: readStorageValue(modelSelectionStorageKey),
+    selectedAgentPresetId: readStorageValue(agentPresetStorageKey),
+    testModelAccepted: readStorageValue(testModelAcceptedStorageKey),
+    toolDisplay: readStorageValue(toolDisplayStorageKey),
+  };
+}
+
+function removeLegacyStudioSettings(): void {
+  removeStorageValue(themeStorageKey);
+  removeStorageValue(modelSelectionStorageKey);
+  removeStorageValue(agentPresetStorageKey);
+  removeStorageValue(testModelAcceptedStorageKey);
+  removeStorageValue(toolDisplayStorageKey);
+}
+
+function readStorageValue(key: string): string | null {
   try {
-    const raw = window.localStorage.getItem(agentPresetStorageKey)?.trim();
-    return raw ? raw : null;
+    return window.localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function writeStoredPresetId(presetId: string | null): void {
+function removeStorageValue(key: string): void {
   try {
-    if (presetId) {
-      window.localStorage.setItem(agentPresetStorageKey, presetId);
-    } else {
-      window.localStorage.removeItem(agentPresetStorageKey);
-    }
-  } catch {}
-}
-
-function readStoredModelSelection(): ModelSelection | null {
-  try {
-    const raw = window.localStorage.getItem(modelSelectionStorageKey);
-    if (!raw) return null;
-    const value = JSON.parse(raw) as Record<string, unknown>;
-    const providerId = typeof value.providerId === "string" ? value.providerId.trim() : "";
-    const modelId = typeof value.modelId === "string" ? value.modelId.trim() : "";
-    const thinkingLevel = typeof value.thinkingLevel === "string" ? value.thinkingLevel.trim() : "";
-    if (!providerId || !modelId || !thinkingLevel) return null;
-    return { providerId, modelId, thinkingLevel };
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredModelSelection(selection: ModelSelection | null): void {
-  try {
-    if (selection) {
-      window.localStorage.setItem(modelSelectionStorageKey, JSON.stringify(selection));
-    } else {
-      window.localStorage.removeItem(modelSelectionStorageKey);
-    }
-  } catch {}
-}
-
-function readTestModelAccepted(): boolean {
-  try {
-    return window.localStorage.getItem(testModelAcceptedStorageKey) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeTestModelAccepted(accepted: boolean): void {
-  try {
-    if (accepted) {
-      window.localStorage.setItem(testModelAcceptedStorageKey, "1");
-    } else {
-      window.localStorage.removeItem(testModelAcceptedStorageKey);
-    }
-  } catch {}
-}
-
-function readStoredToolDisplaySettings(): ToolDisplaySettings {
-  let raw: string | null = null;
-  try {
-    raw = window.localStorage.getItem(toolDisplayStorageKey);
-  } catch {}
-  return parseToolDisplaySettings(raw);
-}
-
-function writeStoredToolDisplaySettings(settings: ToolDisplaySettings): void {
-  try {
-    window.localStorage.setItem(toolDisplayStorageKey, serializeToolDisplaySettings(settings));
-  } catch {}
-}
-
-function readStoredTheme(): ThemeMode {
-  let raw: string | null = null;
-  try {
-    raw = window.localStorage.getItem(themeStorageKey);
-  } catch {}
-  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
-  return resolveThemeMode(raw, prefersDark);
-}
-
-function writeStoredTheme(theme: ThemeMode): void {
-  try {
-    window.localStorage.setItem(themeStorageKey, theme);
+    window.localStorage.removeItem(key);
   } catch {}
 }
 

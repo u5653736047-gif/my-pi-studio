@@ -25,6 +25,7 @@ import settings from "kubai-icons/line/icons/settings";
 import sparkles from "kubai-icons/line/icons/sparkles";
 import squareTerminal from "kubai-icons/line/icons/square-terminal";
 import sun from "kubai-icons/line/icons/sun";
+import sync from "kubai-icons/line/icons/sync";
 import terminal from "kubai-icons/line/icons/terminal";
 import textSearch from "kubai-icons/line/icons/text-search";
 import x from "kubai-icons/line/icons/x";
@@ -87,6 +88,7 @@ const icons = {
   sparkles,
   "square-terminal": squareTerminal,
   sun,
+  sync,
   terminal,
   "text-search": textSearch,
   wrench,

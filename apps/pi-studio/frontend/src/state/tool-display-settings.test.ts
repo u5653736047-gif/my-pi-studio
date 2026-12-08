@@ -1,5 +1,6 @@
 import {
   defaultToolDisplaySettings,
+  parseStoredToolDisplaySettings,
   parseToolDisplaySettings,
   serializeToolDisplaySettings,
 } from "./tool-display-settings";
@@ -21,6 +22,21 @@ assertEqual(
   parseToolDisplaySettings(JSON.stringify({ successExpansion: "invalid", failureExpansion: "expanded" })).failureExpansion,
   "expanded",
   "valid fields survive invalid fields",
+);
+assertEqual(
+  parseStoredToolDisplaySettings(JSON.stringify({ successExpansion: "expanded" })).successExpansion,
+  "expanded",
+  "stored parser keeps valid partial success expansion",
+);
+assertEqual(
+  parseStoredToolDisplaySettings(JSON.stringify({ successExpansion: "expanded" })).failureExpansion,
+  null,
+  "stored parser keeps missing failure expansion empty",
+);
+assertEqual(
+  parseStoredToolDisplaySettings("bad json").successExpansion,
+  null,
+  "stored parser keeps bad json empty",
 );
 
 console.log("tool display settings tests passed");
