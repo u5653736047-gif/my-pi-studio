@@ -15,6 +15,7 @@ import {
   createSettingsDialog,
   type SettingsSyncState,
   type SettingsTab,
+  type TerminalPathField,
 } from "./components/settings-dialog/settings-dialog";
 import { createSetupBanner } from "./components/setup-banner/setup-banner";
 import {
@@ -28,6 +29,7 @@ import type { ModelProvider, ModelSelection } from "./models/model";
 import type { AgentPreset, AgentPresetInput } from "./models/preset";
 import type { PromptAttachment, PromptAttachmentKind } from "./models/prompt-attachment";
 import type { StudioSettings } from "./models/studio-settings";
+import type { TerminalSettings } from "./models/terminal";
 import { AttentionStore } from "./state/attention";
 import { ConversationStore } from "./state/conversation";
 import {
@@ -44,6 +46,7 @@ import {
   studioSettingsFromLegacy,
   type LegacyStudioSettingsValues,
 } from "./state/studio-settings";
+import { normalizeTerminalSettings } from "./state/terminal";
 import { resolveThemeMode, themeStorageKey, type ThemeMode } from "./state/theme";
 import {
   toolDisplayStorageKey,
@@ -94,20 +97,18 @@ export async function startApp(root: HTMLElement): Promise<void> {
   let toolDisplaySettings = effectiveToolDisplaySettings(studioSettings.toolDisplay);
   let testModelAccepted = studioSettings.testModelAccepted;
 
-  function queueStudioSettingsSave(): void {
-    if (!studioSettingsBackendAvailable) return;
-    studioSettingsSaveQueue = studioSettingsSaveQueue.then(async () => {
-      try {
-        await studioApi.saveStudioSettings(studioSettings);
-      } catch (cause) {
-        console.warn("保存应用设置失败", cause);
-      }
+  function queueStudioSettingsSave(): Promise<void> {
+    if (!studioSettingsBackendAvailable) return Promise.resolve();
+    const save = studioSettingsSaveQueue.then(() => studioApi.saveStudioSettings(studioSettings));
+    studioSettingsSaveQueue = save.catch((cause) => {
+      console.warn("保存应用设置失败", cause);
     });
+    return save;
   }
 
-  function updateStudioSettings(update: (current: StudioSettings) => StudioSettings): void {
+  function updateStudioSettings(update: (current: StudioSettings) => StudioSettings): Promise<void> {
     studioSettings = update(studioSettings);
-    queueStudioSettingsSave();
+    return queueStudioSettingsSave();
   }
 
   const conversationStore = new ConversationStore();
@@ -162,22 +163,33 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onExportToPi(includeSessions) {
       void exportToPi(includeSessions);
     },
+    onTerminalSave(settings) {
+      void saveTerminalSettings(settings);
+    },
+    onTerminalBrowse(field) {
+      void browseTerminalExecutable(field);
+    },
     onTabChange(tab) {
       if (tab === "presets") {
         void ensureAgentPresets(true);
       } else {
         agentPresetSettings.resetView();
       }
+      if (tab === "terminal") {
+        settingsDialog.showTerminalSettings(studioSettings.terminal, { preserveDirty: true });
+      }
       if (tab === "sync") void refreshPiSyncInfo();
     },
     onClose() {
       agentPresetSettings.resetView();
+      settingsDialog.showTerminalSettings(studioSettings.terminal);
     },
   }, {
     agentPresetSettings: agentPresetSettings.element,
   });
   settingsDialog.setTheme(currentTheme);
   settingsDialog.setToolDisplay(toolDisplaySettings);
+  settingsDialog.showTerminalSettings(studioSettings.terminal);
   settingsDialog.renderSync(syncViewState);
   const presetSelector = createPresetSelector({
     onOpen() {
@@ -737,6 +749,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       applyTheme(currentTheme);
       settingsDialog.setTheme(currentTheme);
       settingsDialog.setToolDisplay(toolDisplaySettings);
+      settingsDialog.showTerminalSettings(studioSettings.terminal, { preserveDirty: true });
       scheduleRender();
     } catch (cause) {
       console.warn("刷新应用设置失败", cause);
@@ -791,12 +804,40 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
   }
 
+  async function saveTerminalSettings(input: TerminalSettings): Promise<void> {
+    settingsDialog.setTerminalSaving(true);
+    const terminal = normalizeTerminalSettings(input);
+    const previousTerminal = studioSettings.terminal;
+    try {
+      await updateStudioSettings((current) => ({ ...current, terminal }));
+      settingsDialog.showTerminalSettings(studioSettings.terminal);
+    } catch (cause) {
+      studioSettings = { ...studioSettings, terminal: previousTerminal };
+      settingsDialog.showTerminalError(errorText(cause));
+    } finally {
+      settingsDialog.setTerminalSaving(false);
+    }
+  }
+
+  async function browseTerminalExecutable(field: TerminalPathField): Promise<void> {
+    try {
+      const path = await studioApi.pickTerminalExecutable();
+      if (!path) return;
+      settingsDialog.setTerminalPath(field, path);
+    } catch (cause) {
+      settingsDialog.showTerminalError(errorText(cause));
+    }
+  }
+
   function openSettings(tab: SettingsTab = "appearance"): void {
     settingsDialog.setTheme(currentTheme);
     settingsDialog.open(tab);
     settingsDialog.showLoading();
     void refreshAuthProviders();
     void ensureAgentPresets(true);
+    if (tab === "terminal") {
+      settingsDialog.showTerminalSettings(studioSettings.terminal, { preserveDirty: true });
+    }
     if (tab === "sync") void refreshPiSyncInfo();
   }
 

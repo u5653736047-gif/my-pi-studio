@@ -553,6 +553,83 @@
   outline: none;
 }
 
+.settings-dialog-terminal {
+  overflow-y: auto;
+}
+
+.settings-dialog-terminal-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.settings-dialog-terminal-body.hidden,
+.settings-dialog-terminal-footer.hidden {
+  display: none;
+}
+
+.settings-dialog-terminal-fields {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.settings-dialog-terminal-field {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-dialog-terminal-field-info {
+  margin-bottom: 8px;
+}
+
+.settings-dialog-terminal-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-dialog-terminal-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  outline: 0;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  transition: border-color 120ms ease;
+}
+
+.settings-dialog-terminal-input:focus {
+  border-color: var(--accent);
+}
+
+.settings-dialog-terminal-input::placeholder {
+  color: var(--muted);
+}
+
+.settings-dialog-terminal-input:disabled {
+  opacity: 0.6;
+}
+
+.settings-dialog-terminal-input-row .button {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.settings-dialog-terminal-footer {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  padding-top: 16px;
+}
+
 .settings-dialog-sync {
   gap: 12px;
   overflow-y: auto;

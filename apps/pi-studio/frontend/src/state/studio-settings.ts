@@ -4,6 +4,7 @@ import {
   type StudioSettings,
   type StudioToolDisplaySettings,
 } from "../models/studio-settings";
+import { defaultTerminalSettings } from "./terminal";
 import { parseThemeMode } from "./theme";
 import {
   defaultToolDisplaySettings,
@@ -30,6 +31,7 @@ export function emptyStudioSettings(): StudioSettings {
       successExpansion: null,
       failureExpansion: null,
     },
+    terminal: { ...defaultTerminalSettings },
   };
 }
 

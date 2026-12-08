@@ -5,6 +5,8 @@ import { trapFocus } from "../../lib/focus-trap";
 import type { FocusTrapRelease } from "../../lib/focus-trap";
 import type { AuthPrompt, AuthProvider } from "../../models/auth";
 import type { PiSyncInfo, PiSyncOperation, PiSyncSummary } from "../../models/pi-sync";
+import type { TerminalSettings } from "../../models/terminal";
+import { terminalDefaultToolOptions, validateTerminalSettingsInput } from "../../state/terminal";
 import { themeOptions, type ThemeMode } from "../../state/theme";
 import {
   defaultToolDisplaySettings,
@@ -13,7 +15,7 @@ import {
 } from "../../state/tool-display-settings";
 import { agentPresetIconName, createIcon, type IconName } from "../icon/icon";
 
-export type SettingsTab = "appearance" | "models" | "presets" | "sync";
+export type SettingsTab = "appearance" | "models" | "terminal" | "presets" | "sync";
 
 export type SettingsSyncState = {
   info: PiSyncInfo | null;
@@ -26,6 +28,8 @@ export type SettingsSyncState = {
   } | null;
 };
 
+export type TerminalPathField = "bash" | "powershell";
+
 export type SettingsDialogCallbacks = {
   onThemeChange(theme: ThemeMode): void;
   onToolDisplayChange?(settings: ToolDisplaySettings): void;
@@ -35,6 +39,8 @@ export type SettingsDialogCallbacks = {
   onRemove(providerId: string): void;
   onImportFromPi?(): void;
   onExportToPi?(includeSessions: boolean): void;
+  onTerminalSave?(settings: TerminalSettings): void;
+  onTerminalBrowse?(field: TerminalPathField): void;
   onTabChange?(tab: SettingsTab): void;
   onClose?(): void;
 };
@@ -58,6 +64,11 @@ export type SettingsDialogView = {
   showPrompt(prompt: AuthPrompt): void;
   showLoginError(text: string): void;
   exitLogin(): void;
+  showTerminalLoading(): void;
+  showTerminalSettings(settings: TerminalSettings, options?: { preserveDirty?: boolean }): void;
+  showTerminalError(text: string): void;
+  setTerminalSaving(saving: boolean): void;
+  setTerminalPath(field: TerminalPathField, path: string): void;
 };
 
 type LoginState = "waiting" | "prompt" | "error";
@@ -84,6 +95,13 @@ const settingsTabs: readonly SettingsTabMeta[] = [
     icon: "cpu",
     title: "模型配置",
     description: "管理模型服务的 API key。",
+  },
+  {
+    id: "terminal",
+    label: "终端",
+    icon: "terminal",
+    title: "终端",
+    description: "配置新会话的默认终端和 Bash、PowerShell 程序路径。",
   },
   {
     id: "presets",
@@ -195,6 +213,53 @@ export function createSettingsDialog(
             </div>
           </div>
 
+          <div class="settings-dialog-panel settings-dialog-terminal hidden" role="tabpanel" data-settings-terminal-view>
+            <div class="settings-dialog-terminal-body" data-settings-terminal-body>
+              <div class="settings-dialog-rows">
+                <div class="settings-dialog-row">
+                  <div class="settings-dialog-row-info">
+                    <div class="settings-dialog-row-label">新会话默认终端</div>
+                    <div class="settings-dialog-row-desc">只影响使用内置默认工具的新会话，不改变自定义 Agent 预设。</div>
+                  </div>
+                  <div class="settings-dialog-row-control">
+                    <select class="settings-dialog-select" aria-label="新会话默认终端" data-settings-terminal-tool></select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-dialog-terminal-fields">
+                <div class="settings-dialog-terminal-field">
+                  <div class="settings-dialog-terminal-field-info">
+                    <div class="settings-dialog-row-label">PowerShell 路径</div>
+                    <div class="settings-dialog-row-desc">自定义 PowerShell 程序的绝对路径。留空时自动检测。</div>
+                  </div>
+                  <div class="settings-dialog-terminal-input-row">
+                    <input class="settings-dialog-terminal-input" type="text" placeholder="自动检测" autocomplete="off" spellcheck="false" aria-label="PowerShell 路径" data-settings-terminal-powershell />
+                    <button class="button subtle" type="button" aria-label="浏览 PowerShell 路径" data-settings-terminal-powershell-browse>浏览</button>
+                    <button class="button subtle" type="button" aria-label="清除 PowerShell 路径" data-settings-terminal-powershell-clear>清除</button>
+                  </div>
+                </div>
+                <div class="settings-dialog-terminal-field">
+                  <div class="settings-dialog-terminal-field-info">
+                    <div class="settings-dialog-row-label">Bash 路径</div>
+                    <div class="settings-dialog-row-desc">自定义 Bash 程序的绝对路径。留空时自动检测。</div>
+                  </div>
+                  <div class="settings-dialog-terminal-input-row">
+                    <input class="settings-dialog-terminal-input" type="text" placeholder="自动检测" autocomplete="off" spellcheck="false" aria-label="Bash 路径" data-settings-terminal-bash />
+                    <button class="button subtle" type="button" aria-label="浏览 Bash 路径" data-settings-terminal-bash-browse>浏览</button>
+                    <button class="button subtle" type="button" aria-label="清除 Bash 路径" data-settings-terminal-bash-clear>清除</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-dialog-error hidden" data-settings-terminal-error role="alert"></div>
+            </div>
+            <div class="settings-dialog-message hidden" data-settings-terminal-loading>正在加载终端设置…</div>
+            <div class="settings-dialog-terminal-footer" data-settings-terminal-footer>
+              <button class="button primary" type="button" data-settings-terminal-save>保存</button>
+            </div>
+          </div>
+
           <div class="settings-dialog-panel settings-dialog-presets hidden" role="tabpanel" data-settings-presets-view></div>
 
           <div class="settings-dialog-panel settings-dialog-sync hidden" role="tabpanel" data-settings-sync-view>
@@ -299,6 +364,19 @@ export function createSettingsDialog(
   const loginError = requiredElement<HTMLDivElement>(element, "[data-settings-login-error]");
   const loginCancel = requiredElement<HTMLButtonElement>(element, "[data-settings-login-cancel]");
   const loginSubmit = requiredElement<HTMLButtonElement>(element, "[data-settings-login-submit]");
+  const terminalView = requiredElement<HTMLDivElement>(element, "[data-settings-terminal-view]");
+  const terminalBody = requiredElement<HTMLDivElement>(element, "[data-settings-terminal-body]");
+  const terminalToolSelect = requiredElement<HTMLSelectElement>(element, "[data-settings-terminal-tool]");
+  const terminalPowerShellInput = requiredElement<HTMLInputElement>(element, "[data-settings-terminal-powershell]");
+  const terminalPowerShellBrowse = requiredElement<HTMLButtonElement>(element, "[data-settings-terminal-powershell-browse]");
+  const terminalPowerShellClear = requiredElement<HTMLButtonElement>(element, "[data-settings-terminal-powershell-clear]");
+  const terminalBashInput = requiredElement<HTMLInputElement>(element, "[data-settings-terminal-bash]");
+  const terminalBashBrowse = requiredElement<HTMLButtonElement>(element, "[data-settings-terminal-bash-browse]");
+  const terminalBashClear = requiredElement<HTMLButtonElement>(element, "[data-settings-terminal-bash-clear]");
+  const terminalLoading = requiredElement<HTMLDivElement>(element, "[data-settings-terminal-loading]");
+  const terminalError = requiredElement<HTMLDivElement>(element, "[data-settings-terminal-error]");
+  const terminalFooter = requiredElement<HTMLDivElement>(element, "[data-settings-terminal-footer]");
+  const terminalSave = requiredElement<HTMLButtonElement>(element, "[data-settings-terminal-save]");
 
   const tabButtons = new Map<SettingsTab, HTMLButtonElement>();
   for (const tab of settingsTabs) {
@@ -356,6 +434,13 @@ export function createSettingsDialog(
     });
   }
 
+  for (const option of terminalDefaultToolOptions) {
+    const item = document.createElement("option");
+    item.value = option.value;
+    item.textContent = option.label;
+    terminalToolSelect.append(item);
+  }
+
   let open = false;
   let activeTab: SettingsTab = "appearance";
   let currentTheme: ThemeMode = "dark";
@@ -365,6 +450,85 @@ export function createSettingsDialog(
   let inLoginView = false;
   let loginState: LoginState = "waiting";
   let currentPrompt: AuthPrompt | null = null;
+  let terminalState: "loading" | "ready" | "saving" = "loading";
+  let terminalDirty = false;
+
+  function terminalFormInput(): TerminalSettings {
+    const tool = terminalToolSelect.value;
+    return {
+      defaultTool: tool === "bash" || tool === "powershell" ? tool : "none",
+      bashPath: terminalBashInput.value.trim(),
+      powerShellPath: terminalPowerShellInput.value.trim(),
+    };
+  }
+
+  function showTerminalErrorText(text: string): void {
+    terminalError.textContent = text;
+    terminalError.classList.toggle("hidden", text.length === 0);
+  }
+
+  function syncTerminalControls(): void {
+    const loading = terminalState === "loading";
+    const disabled = terminalState !== "ready";
+    terminalLoading.classList.toggle("hidden", !loading);
+    terminalBody.classList.toggle("hidden", loading);
+    terminalFooter.classList.toggle("hidden", loading);
+    terminalToolSelect.disabled = disabled;
+    terminalPowerShellInput.disabled = disabled;
+    terminalPowerShellBrowse.disabled = disabled;
+    terminalPowerShellClear.disabled = disabled;
+    terminalBashInput.disabled = disabled;
+    terminalBashBrowse.disabled = disabled;
+    terminalBashClear.disabled = disabled;
+    terminalSave.disabled = disabled;
+    terminalSave.textContent = terminalState === "saving" ? "保存中…" : "保存";
+  }
+
+  function submitTerminalSettings(): void {
+    if (terminalState !== "ready") return;
+    const input = terminalFormInput();
+    const validationError = validateTerminalSettingsInput(input);
+    if (validationError) {
+      showTerminalErrorText(validationError);
+      return;
+    }
+    showTerminalErrorText("");
+    callbacks.onTerminalSave?.(input);
+  }
+
+  terminalSave.addEventListener("click", submitTerminalSettings);
+  for (const input of [terminalPowerShellInput, terminalBashInput]) {
+    input.addEventListener("input", () => {
+      terminalDirty = true;
+      showTerminalErrorText("");
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        submitTerminalSettings();
+      }
+    });
+  }
+  terminalToolSelect.addEventListener("change", () => {
+    terminalDirty = true;
+    showTerminalErrorText("");
+  });
+  terminalPowerShellBrowse.addEventListener("click", () => callbacks.onTerminalBrowse?.("powershell"));
+  terminalBashBrowse.addEventListener("click", () => callbacks.onTerminalBrowse?.("bash"));
+  terminalPowerShellClear.addEventListener("click", () => {
+    if (terminalState !== "ready") return;
+    terminalPowerShellInput.value = "";
+    terminalDirty = true;
+    showTerminalErrorText("");
+    terminalPowerShellInput.focus();
+  });
+  terminalBashClear.addEventListener("click", () => {
+    if (terminalState !== "ready") return;
+    terminalBashInput.value = "";
+    terminalDirty = true;
+    showTerminalErrorText("");
+    terminalBashInput.focus();
+  });
 
   closeButton.addEventListener("click", close);
   backdrop.addEventListener("click", close);
@@ -383,6 +547,7 @@ export function createSettingsDialog(
 
   renderTabs();
   renderThemeOptions();
+  syncTerminalControls();
 
   function handleTabKeydown(event: KeyboardEvent, current: SettingsTab): void {
     const index = settingsTabs.findIndex((item) => item.id === current);
@@ -461,6 +626,7 @@ export function createSettingsDialog(
     }
     appearanceView.classList.toggle("hidden", activeTab !== "appearance");
     modelsView.classList.toggle("hidden", activeTab !== "models");
+    terminalView.classList.toggle("hidden", activeTab !== "terminal");
     presetsView.classList.toggle("hidden", activeTab !== "presets");
     syncView.classList.toggle("hidden", activeTab !== "sync");
   }
@@ -672,6 +838,8 @@ export function createSettingsDialog(
           filterInput.focus();
         } else if (activeTab === "appearance") {
           themeButtons.get(currentTheme)?.focus();
+        } else if (activeTab === "terminal") {
+          terminalToolSelect.focus();
         } else if (activeTab === "sync") {
           (syncImportButton.disabled ? syncExportButton : syncImportButton).focus();
         } else {
@@ -746,6 +914,40 @@ export function createSettingsDialog(
       showLoginErrorText(text);
     },
     exitLogin,
+    showTerminalLoading() {
+      terminalState = "loading";
+      showTerminalErrorText("");
+      syncTerminalControls();
+    },
+    showTerminalSettings(settings: TerminalSettings, options: { preserveDirty?: boolean } = {}) {
+      const preserveDirty = options.preserveDirty === true && terminalDirty;
+      if (!preserveDirty) {
+        terminalToolSelect.value = settings.defaultTool;
+        terminalPowerShellInput.value = settings.powerShellPath;
+        terminalBashInput.value = settings.bashPath;
+        terminalDirty = false;
+        showTerminalErrorText("");
+      }
+      terminalState = "ready";
+      syncTerminalControls();
+    },
+    showTerminalError(text: string) {
+      if (terminalState === "loading") terminalState = "ready";
+      syncTerminalControls();
+      showTerminalErrorText(text);
+    },
+    setTerminalSaving(saving: boolean) {
+      terminalState = saving ? "saving" : "ready";
+      syncTerminalControls();
+    },
+    setTerminalPath(field: TerminalPathField, path: string) {
+      if (terminalState !== "ready") return;
+      const input = field === "powershell" ? terminalPowerShellInput : terminalBashInput;
+      input.value = path;
+      terminalDirty = true;
+      showTerminalErrorText("");
+      input.focus();
+    },
   };
 }
 

@@ -1,4 +1,5 @@
 import type { ModelSelection } from "./model";
+import type { TerminalSettings } from "./terminal";
 
 export const studioSettingsVersion = 1;
 
@@ -18,4 +19,5 @@ export interface StudioSettings {
   selectedAgentPresetId: string | null;
   testModelAccepted: boolean;
   toolDisplay: StudioToolDisplaySettings;
+  terminal: TerminalSettings;
 }

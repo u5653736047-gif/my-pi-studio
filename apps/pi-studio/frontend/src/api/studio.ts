@@ -24,6 +24,7 @@ import {
   type StudioTheme,
   type StudioToolExpansion,
 } from "../models/studio-settings";
+import { normalizeTerminalSettings } from "../state/terminal";
 
 export const studioApi = {
   async answerAuthPrompt(promptID: string, value: string): Promise<void> {
@@ -78,6 +79,7 @@ export const studioApi = {
   pickProject: () => Studio.pickProject(),
   pickPromptFiles: () => Studio.pickPromptFiles(),
   pickPromptFolders: () => Studio.pickPromptFolders(),
+  pickTerminalExecutable: () => Studio.pickTerminalExecutable(),
   async projectSessions(projectPath: string): Promise<Session[]> {
     const sessions = await Studio.projectSessions(projectPath);
     return sessions.map(toSession);
@@ -169,6 +171,7 @@ function toStudioSettings(info: GeneratedStudioSettings): StudioSettings {
       successExpansion: parseStudioToolExpansion(info.toolDisplay.successExpansion),
       failureExpansion: parseStudioToolExpansion(info.toolDisplay.failureExpansion),
     },
+    terminal: normalizeTerminalSettings(info.terminal),
   };
 }
 
@@ -185,6 +188,7 @@ function toGeneratedStudioSettings(settings: StudioSettings): GeneratedStudioSet
       successExpansion: settings.toolDisplay.successExpansion ?? "",
       failureExpansion: settings.toolDisplay.failureExpansion ?? "",
     },
+    terminal: normalizeTerminalSettings(settings.terminal),
   };
 }
 
