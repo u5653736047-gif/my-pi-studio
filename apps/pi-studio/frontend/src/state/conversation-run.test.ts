@@ -8,7 +8,7 @@ import type {
   ToolConversationBlock,
   UserConversationEntry,
 } from "./conversation";
-import { groupConversationRuns, splitConversationRun } from "./conversation-run";
+import { forkTargetForRun, groupConversationRuns, splitConversationRun } from "./conversation-run";
 
 function assertEqual<T>(actual: T, expected: T, message: string): void {
   if (!Object.is(actual, expected)) {
@@ -286,5 +286,43 @@ for (const status of ["active", "completed"] as const) {
     `${status} round keeps error notices in the process`,
   );
 }
+
+const forkRound: ConversationRound = { id: "round-fork", status: "completed" };
+const forkAssistant = assistant("assistant-fork", forkRound, [textBlock("fork-text", 0, "可以分叉。")]);
+forkAssistant.piEntryId = "pi-entry-fork";
+forkAssistant.piMessageTimestamp = 1765000000123;
+const forkRows = groupConversationRuns([forkAssistant]);
+const forkRow = forkRows[0];
+if (!forkRow || forkRow.kind !== "run") throw new Error("missing fork run");
+const forkTarget = forkTargetForRun(forkRow.run);
+assertEqual(forkTarget?.piEntryId, "pi-entry-fork", "fork target keeps the Pi entry id");
+assertEqual(forkTarget?.piMessageTimestamp, 1765000000123, "fork target keeps the Pi message timestamp");
+
+for (const status of ["active", "stopped", "error"] as const) {
+  const inactiveRound: ConversationRound = { id: `round-no-fork-${status}`, status };
+  const inactiveRows = groupConversationRuns([
+    assistant(`assistant-no-fork-${status}`, inactiveRound, [textBlock(`text-no-fork-${status}`, 0, "不能分叉。")]),
+  ]);
+  const inactiveRow = inactiveRows[0];
+  if (!inactiveRow || inactiveRow.kind !== "run") throw new Error(`missing ${status} fork run`);
+  inactiveRow.run.entries[0]!.piEntryId = "pi-entry-inactive";
+  assertEqual(forkTargetForRun(inactiveRow.run), undefined, `${status} round cannot fork`);
+}
+
+const emptyForkRound: ConversationRound = { id: "round-empty-fork", status: "completed" };
+const emptyForkRows = groupConversationRuns([
+  assistant("assistant-empty-fork", emptyForkRound, [textBlock("empty-fork-text", 0, "   ")]),
+]);
+const emptyForkRow = emptyForkRows[0];
+if (!emptyForkRow || emptyForkRow.kind !== "run") throw new Error("missing empty fork run");
+emptyForkRow.run.entries[0]!.piEntryId = "pi-entry-empty";
+assertEqual(forkTargetForRun(emptyForkRow.run), undefined, "empty final text cannot fork");
+
+const missingTargetRows = groupConversationRuns([
+  assistant("assistant-missing-target", forkRound, [textBlock("missing-target-text", 0, "没有目标。")]),
+]);
+const missingTargetRow = missingTargetRows[0];
+if (!missingTargetRow || missingTargetRow.kind !== "run") throw new Error("missing targetless fork run");
+assertEqual(forkTargetForRun(missingTargetRow.run), undefined, "a run without a Pi target cannot fork");
 
 console.log("conversation run tests passed");

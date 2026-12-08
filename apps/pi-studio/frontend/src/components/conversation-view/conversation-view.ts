@@ -3,7 +3,7 @@ import "./conversation-view.css";
 import { requiredElement } from "../../lib/dom";
 import { createIcon, createToolIcon } from "../icon/icon";
 import { createPiLogo } from "../pi-logo/pi-logo";
-import type { Session } from "../../models/session";
+import type { ForkSessionTarget, Session } from "../../models/session";
 import type {
   ConversationBlock,
   ConversationEntry,
@@ -16,6 +16,7 @@ import type {
 } from "../../state/conversation";
 import {
   conversationRunRevision,
+  forkTargetForRun,
   groupConversationRuns,
   splitConversationRun,
   type ConversationRun,
@@ -63,6 +64,7 @@ export type ConversationViewState = {
 
 export type ConversationViewCallbacks = {
   onRetry?(sessionId: string): void;
+  onFork?(sessionId: string, target: ForkSessionTarget): void;
 };
 
 export type ConversationView = {
@@ -106,6 +108,7 @@ type RunNode = {
   process: TraceDrawerView;
   finalBlocks: HTMLDivElement;
   feedback: HTMLDivElement;
+  footer: HTMLDivElement;
   run: ConversationRun;
 };
 
@@ -674,14 +677,17 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       }),
       finalBlocks: document.createElement("div"),
       feedback: document.createElement("div"),
+      footer: document.createElement("div"),
       run: initialRun,
     };
     record.process.toggle.label.textContent = "工作过程";
     record.process.section.hidden = true;
     record.finalBlocks.className = "conversation-view-final-blocks";
     record.feedback.className = "conversation-view-run-feedback";
+    record.footer.className = "conversation-view-run-footer";
+    record.footer.hidden = true;
 
-    body.append(waiting, record.process.section, record.finalBlocks, record.feedback);
+    body.append(waiting, record.process.section, record.finalBlocks, record.feedback, record.footer);
     article.append(marker, body);
     return record;
   }
@@ -752,6 +758,35 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     record.feedback.replaceChildren();
     appendRunFeedback(run, split, record.feedback, errorMessages);
     record.feedback.hidden = record.feedback.childElementCount === 0;
+
+    record.footer.replaceChildren();
+    const session = currentState.session;
+    const forkTarget = session && callbacks.onFork ? forkTargetForRun(run) : undefined;
+    const finalEntry = run.entries.at(-1);
+    if (session && forkTarget && finalEntry) {
+      const forkButton = document.createElement("button");
+      forkButton.type = "button";
+      forkButton.className = "conversation-view-fork-button";
+      forkButton.setAttribute("aria-label", "从这条回复分叉会话");
+      forkButton.title = "从这条回复分叉会话";
+      const forkIcon = document.createElement("span");
+      forkIcon.className = "conversation-view-fork-button-icon";
+      forkIcon.setAttribute("aria-hidden", "true");
+      forkIcon.append(createIcon("git-fork"));
+      const forkLabel = document.createElement("span");
+      forkLabel.textContent = "分叉";
+      forkButton.append(forkIcon, forkLabel);
+      forkButton.addEventListener("click", () => callbacks.onFork?.(session.id, forkTarget));
+
+      const time = document.createElement("time");
+      time.className = "conversation-view-run-footer-time";
+      const rawTime = finalEntry.endedAt ?? finalEntry.time;
+      if (rawTime) time.dateTime = rawTime;
+      time.textContent = formatTime(rawTime);
+      time.title = formatFullTime(rawTime);
+      record.footer.append(forkButton, time);
+    }
+    record.footer.hidden = !session || !forkTarget || !finalEntry;
   }
 
   function appendRunFeedback(run: ConversationRun, split: ConversationRunSplit, body: HTMLElement, errorMessages: string[]): void {

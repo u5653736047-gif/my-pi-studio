@@ -43,6 +43,11 @@ export class SessionStore {
     this.notify();
   }
 
+  remove(sessionId: string): void {
+    if (!this.sessions.delete(sessionId)) return;
+    this.notify();
+  }
+
   select(sessionId: string | null): void {
     if (this.selectedSessionId === sessionId) return;
     this.selectedSessionId = sessionId;

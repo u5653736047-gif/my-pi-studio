@@ -2,7 +2,7 @@ import "./session-list.css";
 
 import type { Session } from "../../models/session";
 import { requiredElement } from "../../lib/dom";
-import { createIcon } from "../icon/icon";
+import { createIcon, type IconName } from "../icon/icon";
 import {
   formatRelativeTime,
   groupSessionsByWorkspace,
@@ -32,6 +32,9 @@ export type SessionListCallbacks = {
   onCreateInWorkspace(projectPath: string): void;
   onPickWorkspace(): void;
   onSelect(sessionId: string): void;
+  onRename(sessionId: string, name: string): void;
+  onFork(sessionId: string): void;
+  onDelete(sessionId: string): void;
   onCollapseChange?(collapsed: boolean): void;
 };
 
@@ -103,6 +106,30 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   requiredElement(element, ".search-icon").append(createIcon("search"));
   pickWorkspaceButton.append(createIcon("plus"));
 
+  type SessionMenuState = {
+    sessionId: string;
+    mode: "actions" | "rename";
+    x: number;
+    y: number;
+  };
+
+  const menu = document.createElement("div");
+  menu.className = "session-list-menu";
+  menu.setAttribute("data-dropdown-menu", "");
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-hidden", "true");
+  menu.toggleAttribute("inert", true);
+  menu.innerHTML = `
+    <div class="session-list-menu-clip" data-dropdown-clip>
+      <div class="session-list-menu-inner" data-dropdown-inner>
+        <div class="session-list-menu-panel" data-session-menu-panel></div>
+      </div>
+    </div>
+  `;
+  document.body.append(menu);
+  const menuPanel = requiredElement<HTMLDivElement>(menu, "[data-session-menu-panel]");
+  let menuState: SessionMenuState | null = null;
+
   let currentSessions: Session[] = [];
   let currentSelectedSessionId: string | null = null;
   let currentAttention: ((session: Session) => SessionAttention) | undefined;
@@ -121,7 +148,18 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   search.addEventListener("input", draw);
   resizeHandle.addEventListener("pointerdown", handleResizePointerDown);
   resizeHandle.addEventListener("dblclick", resetWidth);
+  list.addEventListener("scroll", () => closeMenu());
+  document.addEventListener("pointerdown", (event) => {
+    if (!menuState) return;
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    if (menu.contains(target)) return;
+    if (target instanceof Element && target.closest(".session-list-item-menu-trigger")) return;
+    closeMenu();
+  });
+  document.addEventListener("keydown", handleMenuKeydown);
   window.addEventListener("resize", () => {
+    closeMenu();
     if (!resizing) applyWidth();
   });
 
@@ -289,6 +327,215 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     draw();
   }
 
+  function openMenu(sessionId: string, x: number, y: number, mode: "actions" | "rename" = "actions"): void {
+    menuState = { sessionId, mode, x, y };
+    syncMenuRows();
+    drawMenu();
+    menu.setAttribute("data-dropdown-open", "true");
+    menu.setAttribute("aria-hidden", "false");
+    menu.toggleAttribute("inert", false);
+    const width = 208;
+    const height = mode === "rename" ? 150 : 170;
+    const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+    const top = Math.max(8, Math.min(y, window.innerHeight - height - 8));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    queueMicrotask(() => {
+      if (!menuState) return;
+      if (mode === "rename") {
+        const input = menu.querySelector<HTMLInputElement>("[data-session-rename-input]");
+        input?.focus();
+        input?.select();
+        return;
+      }
+      menu.querySelector<HTMLButtonElement>("[data-menu-item]:not(:disabled)")?.focus();
+    });
+  }
+
+  function closeMenu(restoreFocus = false): void {
+    if (!menuState) return;
+    const sessionId = menuState.sessionId;
+    menuState = null;
+    syncMenuRows();
+    menu.removeAttribute("data-dropdown-open");
+    menu.setAttribute("aria-hidden", "true");
+    menu.toggleAttribute("inert", true);
+    if (restoreFocus) {
+      menuTriggerFor(sessionId)?.focus();
+    }
+  }
+
+  function syncMenuRows(): void {
+    for (const row of element.querySelectorAll<HTMLElement>("[data-session-menu-row]")) {
+      const open = menuState?.sessionId === row.dataset.sessionMenuRow;
+      row.classList.toggle("menu-open", open);
+      row.querySelector<HTMLButtonElement>(".session-list-item-menu-trigger")?.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+  }
+
+  function menuTriggerFor(sessionId: string): HTMLButtonElement | null {
+    const row = element.querySelector(`[data-session-menu-row="${CSS.escape(sessionId)}"]`);
+    return row?.querySelector<HTMLButtonElement>(".session-list-item-menu-trigger") ?? null;
+  }
+
+  function drawMenu(): void {
+    if (!menuState) return;
+    const info = currentSessions.find((session) => session.id === menuState?.sessionId);
+    if (!info) {
+      closeMenu();
+      return;
+    }
+    menuPanel.replaceChildren();
+    if (menuState.mode === "rename") {
+      menu.setAttribute("role", "dialog");
+      menu.setAttribute("aria-label", "重命名会话");
+      drawRenameMenu(info);
+      return;
+    }
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "会话操作");
+    drawActionMenu(info);
+  }
+
+  function menuItem(
+    iconName: IconName,
+    label: string,
+    action: () => void,
+    options: { danger?: boolean; disabled?: boolean; title?: string } = {},
+  ): HTMLButtonElement {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = `session-list-menu-item${options.danger ? " danger" : ""}`;
+    item.setAttribute("role", "menuitem");
+    item.dataset.menuItem = "true";
+    item.disabled = options.disabled === true;
+    if (options.title) item.title = options.title;
+    const icon = document.createElement("span");
+    icon.className = "session-list-menu-item-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.append(createIcon(iconName));
+    const text = document.createElement("span");
+    text.textContent = label;
+    item.append(icon, text);
+    item.addEventListener("click", action);
+    return item;
+  }
+
+  function drawActionMenu(info: Session): void {
+    if (!menuState) return;
+    const sessionId = info.id;
+    const busy = info.state === "starting" || info.state === "busy" || info.state === "stopping";
+    menuPanel.append(
+      menuItem("pencil", "重命名", () => {
+        if (!menuState) return;
+        menuState = { ...menuState, mode: "rename" };
+        drawMenu();
+        queueMicrotask(() => {
+          const input = menu.querySelector<HTMLInputElement>("[data-session-rename-input]");
+          input?.focus();
+          input?.select();
+        });
+      }),
+      menuItem("git-fork", "分叉", () => {
+        closeMenu();
+        callbacks.onFork(sessionId);
+      }, {
+        disabled: !info.hasUserMessages || busy,
+        title: busy ? "请等待会话完成" : info.hasUserMessages ? "分叉会话" : "会话还没有可分叉的内容",
+      }),
+      menuItem("trash", "删除", () => {
+        closeMenu();
+        callbacks.onDelete(sessionId);
+      }, {
+        danger: true,
+        disabled: busy,
+        title: busy ? "请先停止会话" : "删除会话",
+      }),
+    );
+  }
+
+  function drawRenameMenu(info: Session): void {
+    if (!menuState) return;
+    const sessionId = info.id;
+    const editor = document.createElement("div");
+    editor.className = "session-list-rename-editor";
+
+    const input = document.createElement("input");
+    input.className = "session-list-rename-input";
+    input.dataset.sessionRenameInput = "true";
+    input.type = "text";
+    input.value = info.name || "未命名会话";
+    input.setAttribute("aria-label", "会话名称");
+    input.autocomplete = "off";
+
+    const error = document.createElement("div");
+    error.className = "session-list-rename-error";
+    error.textContent = "名称不能为空";
+    error.hidden = true;
+
+    const actions = document.createElement("div");
+    actions.className = "session-list-rename-actions";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "button subtle session-list-rename-cancel";
+    cancel.textContent = "取消";
+    const confirm = document.createElement("button");
+    confirm.type = "button";
+    confirm.className = "button primary session-list-rename-confirm";
+    confirm.textContent = "确认";
+    actions.append(cancel, confirm);
+
+    const submit = () => {
+      const value = input.value.trim();
+      if (!value) {
+        error.hidden = false;
+        input.setAttribute("aria-invalid", "true");
+        input.focus();
+        return;
+      }
+      closeMenu();
+      callbacks.onRename(sessionId, value);
+    };
+    confirm.addEventListener("click", submit);
+    cancel.addEventListener("click", () => closeMenu(true));
+    input.addEventListener("input", () => {
+      error.hidden = true;
+      input.removeAttribute("aria-invalid");
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        submit();
+      }
+    });
+
+    editor.append(input, error, actions);
+    menuPanel.append(editor);
+  }
+
+  function handleMenuKeydown(event: KeyboardEvent): void {
+    if (!menuState) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu(true);
+      return;
+    }
+    if (menuState.mode !== "actions") return;
+    if (!menu.contains(document.activeElement)) return;
+    const items = [...menu.querySelectorAll<HTMLButtonElement>("[data-menu-item]")].filter((item) => !item.disabled);
+    if (items.length === 0) return;
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    let next = current;
+    if (event.key === "ArrowDown") next = current < 0 ? 0 : (current + 1) % items.length;
+    else if (event.key === "ArrowUp") next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = items.length - 1;
+    else return;
+    event.preventDefault();
+    items[next]?.focus();
+  }
+
   function render(
     sessions: Session[],
     selectedSessionId: string | null,
@@ -313,6 +560,9 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     const visibleSessions = searching
       ? currentSessions.filter((info) => sessionMatches(info, query))
       : currentSessions;
+    if (menuState && !currentSessions.some((info) => info.id === menuState?.sessionId)) {
+      closeMenu();
+    }
 
     count.textContent = String(currentSessions.length);
     if (visibleSessions.length === 0) {
@@ -480,9 +730,13 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     view.itemsInner.replaceChildren(...renderedItems);
   }
 
-  function drawSessionItem(info: Session): HTMLButtonElement {
+  function drawSessionItem(info: Session): HTMLElement {
     const title = info.name || "未命名会话";
     const attention = attentionFor(info);
+    const row = document.createElement("div");
+    row.className = `session-list-row${menuState?.sessionId === info.id ? " menu-open" : ""}`;
+    row.dataset.sessionMenuRow = info.id;
+
     const button = document.createElement("button");
     button.type = "button";
     button.className = `session-item${info.id === currentSelectedSessionId ? " active" : ""}`;
@@ -520,7 +774,31 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
       marker.setAttribute("aria-hidden", "true");
       button.append(marker);
     }
-    return button;
+
+    const menuTrigger = document.createElement("button");
+    menuTrigger.type = "button";
+    menuTrigger.className = "session-list-item-menu-trigger";
+    menuTrigger.setAttribute("aria-label", `${title} 的会话操作`);
+    menuTrigger.setAttribute("aria-haspopup", "menu");
+    menuTrigger.setAttribute("aria-expanded", menuState?.sessionId === info.id ? "true" : "false");
+    menuTrigger.title = "会话操作";
+    menuTrigger.append(createIcon("more-horizontal"));
+    menuTrigger.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (menuState?.sessionId === info.id) {
+        closeMenu(true);
+        return;
+      }
+      const rect = menuTrigger.getBoundingClientRect();
+      openMenu(info.id, rect.right - 196, rect.bottom + 4);
+    });
+    row.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      openMenu(info.id, event.clientX, event.clientY);
+    });
+
+    row.append(button, menuTrigger);
+    return row;
   }
 
   return {

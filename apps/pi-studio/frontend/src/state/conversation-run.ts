@@ -1,3 +1,4 @@
+import type { ForkSessionTarget } from "../models/session";
 import type {
   AssistantConversationEntry,
   ConversationBlock,
@@ -99,6 +100,24 @@ export function splitConversationRun(run: ConversationRun): ConversationRunSplit
   };
 }
 
+export function forkTargetForRun(run: ConversationRun): ForkSessionTarget | undefined {
+  if (run.round?.status !== "completed") return undefined;
+  const finalEntry = run.entries.at(-1);
+  if (!finalEntry || finalEntry.status !== "completed") return undefined;
+  if (finalEntry.stopReason === "error" || finalEntry.errorMessage) return undefined;
+  const split = splitConversationRun(run);
+  const hasVisibleFinalText = split.finalBlocks.some((block) => block.kind === "text" && block.text.trim().length > 0);
+  if (!hasVisibleFinalText) return undefined;
+  const hasTimestamp = typeof finalEntry.piMessageTimestamp === "number"
+    && Number.isFinite(finalEntry.piMessageTimestamp)
+    && finalEntry.piMessageTimestamp > 0;
+  if (!finalEntry.piEntryId && !hasTimestamp) return undefined;
+  return {
+    ...(finalEntry.piEntryId ? { piEntryId: finalEntry.piEntryId } : {}),
+    ...(hasTimestamp ? { piMessageTimestamp: finalEntry.piMessageTimestamp } : {}),
+  };
+}
+
 function terminalRunErrorNotice(
   run: ConversationRun,
   terminalErrorMessage: string | undefined,
@@ -116,7 +135,7 @@ export function conversationRunRevision(run: ConversationRun): string {
   const entries = run.entries
     .map((entry) => {
       const blocks = entry.blocks.map((block) => `${block.id}:${block.kind}:${block.order}`).join(",");
-      return `${entry.id}:${entry.status}:${entry.errorMessage}:${blocks}`;
+      return `${entry.id}:${entry.status}:${entry.errorMessage}:${entry.piEntryId ?? ""}:${entry.piMessageTimestamp ?? ""}:${blocks}`;
     })
     .join("|");
   const notices = run.notices.map((entry) => `${entry.id}:${entry.revision}`).join("|");

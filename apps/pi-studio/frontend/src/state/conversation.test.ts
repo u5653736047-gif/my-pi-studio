@@ -407,4 +407,52 @@ replayedMetrics.replaceEvents("s-test", [
 ]);
 assertEqual(replayedMetrics.metrics("s-test")?.tokens.output, 26, "replaceEvents rebuilds metrics from event history");
 
+const persistedStore = new ConversationStore();
+persistedStore.ingest(event(1, "user", "prompt", { text: "记录回复" }));
+persistedStore.ingest(event(2, "pi", "message_start", { message: { role: "assistant" } }));
+persistedStore.ingest(event(3, "pi", "message_end", {
+  message: {
+    role: "assistant",
+    content: [{ type: "text", text: "完成" }],
+    stopReason: "stop",
+    timestamp: 1765000000123,
+  },
+}, "2026-12-04T10:08:00.000Z"));
+persistedStore.ingest(event(4, "host", "message_persisted", {
+  entryId: "pi-entry-final",
+  role: "assistant",
+  timestamp: 1765000000123,
+}, "2026-12-04T10:08:00.100Z"));
+const persistedAssistant = requireAssistant(persistedStore);
+assertEqual(persistedAssistant.piEntryId, "pi-entry-final", "message_persisted stores the Pi entry id");
+assertEqual(persistedAssistant.piMessageTimestamp, 1765000000123, "message_end stores the Pi message timestamp");
+assertEqual(persistedAssistant.endedAt, "2026-12-04T10:08:00.000Z", "message_end stores the assistant end time");
+
+persistedStore.ingest(event(5, "host", "message_persisted", {
+  entryId: "ignored-user-entry",
+  role: "user",
+  timestamp: 1765000000123,
+}));
+assertEqual(requireAssistant(persistedStore).piEntryId, "pi-entry-final", "user message_persisted events are ignored");
+
+const replayedPersisted = new ConversationStore();
+replayedPersisted.replaceEvents("s-test", [
+  event(1, "user", "prompt", { text: "记录回复" }),
+  event(2, "pi", "message_start", { message: { role: "assistant" } }),
+  event(3, "pi", "message_end", {
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: "完成" }],
+      stopReason: "stop",
+      timestamp: 1765000000123,
+    },
+  }, "2026-12-04T10:08:00.000Z"),
+  event(4, "host", "message_persisted", {
+    entryId: "pi-entry-final",
+    role: "assistant",
+    timestamp: 1765000000123,
+  }, "2026-12-04T10:08:00.100Z"),
+]);
+assertEqual(requireAssistant(replayedPersisted).piEntryId, "pi-entry-final", "replaceEvents rebuilds the Pi entry id");
+
 console.log("conversation state tests passed");

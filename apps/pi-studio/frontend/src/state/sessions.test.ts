@@ -1,5 +1,6 @@
 import type { Session } from "../models/session";
 import {
+  SessionStore,
   formatRelativeTime,
   groupSessionsByWorkspace,
   listWorkspaceOptions,
@@ -113,5 +114,15 @@ assertEqual(
   "D:/CODE/created-only",
   "new session uses creation time when update time is empty",
 );
+
+const removalStore = new SessionStore();
+removalStore.replaceAll([
+  makeSession("remove-one", "D:/CODE/remove", "2026-12-03T10:00:00.000Z"),
+  makeSession("remove-two", "D:/CODE/remove", "2026-12-03T11:00:00.000Z"),
+]);
+removalStore.remove("remove-one");
+assertEqual(removalStore.list().map((session) => session.id).join(","), "remove-two", "SessionStore removes a session");
+removalStore.remove("missing");
+assertEqual(removalStore.list().length, 1, "SessionStore ignores a missing removal");
 
 console.log("sessions state tests passed");

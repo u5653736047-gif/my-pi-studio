@@ -533,3 +533,169 @@
     --sidebar-width: 262px;
   }
 }
+
+.session-list-row {
+  position: relative;
+}
+
+.session-list-row .session-item {
+  padding-right: 34px;
+}
+
+.session-list-item-time {
+  transition: opacity 140ms ease;
+}
+
+.session-list-item-menu-trigger {
+  position: absolute;
+  right: 7px;
+  bottom: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(4px);
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease,
+    background 140ms ease,
+    color 140ms ease;
+}
+
+.session-list-item-menu-trigger svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
+.session-list-row:hover .session-list-item-time,
+.session-list-row:focus-within .session-list-item-time,
+.session-list-row.menu-open .session-list-item-time {
+  opacity: 0;
+}
+
+.session-list-row:hover .session-list-item-menu-trigger,
+.session-list-row:focus-within .session-list-item-menu-trigger,
+.session-list-row.menu-open .session-list-item-menu-trigger {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+}
+
+.session-list-item-menu-trigger:hover,
+.session-list-item-menu-trigger:focus-visible {
+  background: color-mix(in srgb, var(--surface-raised) 86%, transparent);
+  color: var(--text);
+}
+
+.session-list-menu {
+  position: fixed;
+  z-index: 80;
+  width: 208px;
+}
+
+.session-list-menu-panel {
+  overflow: hidden;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-large);
+}
+
+.session-list-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.session-list-menu-item:hover:not(:disabled),
+.session-list-menu-item:focus-visible {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.session-list-menu-item:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.55;
+}
+
+.session-list-menu-item.danger {
+  color: var(--danger);
+}
+
+.session-list-menu-item-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: currentColor;
+}
+
+.session-list-menu-item-icon svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
+.session-list-rename-editor {
+  display: grid;
+  gap: 8px;
+  padding: 4px;
+}
+
+.session-list-rename-input {
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.session-list-rename-input:focus {
+  border-color: var(--accent);
+}
+
+.session-list-rename-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.session-list-rename-error {
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.session-list-rename-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.session-list-rename-actions .button {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}

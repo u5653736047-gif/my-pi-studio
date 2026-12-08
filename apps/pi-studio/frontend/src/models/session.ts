@@ -9,6 +9,11 @@ export interface CreateSessionInput {
   tools?: string[];
 }
 
+export interface ForkSessionTarget {
+  piEntryId?: string;
+  piMessageTimestamp?: number;
+}
+
 export interface Session {
   id: string;
   name: string;

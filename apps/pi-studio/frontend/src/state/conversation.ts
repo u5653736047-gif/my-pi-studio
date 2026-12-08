@@ -76,6 +76,9 @@ export type AssistantConversationEntry = {
   errorMessage: string;
   blocks: ConversationBlock[];
   round?: ConversationRound;
+  endedAt?: string;
+  piEntryId?: string;
+  piMessageTimestamp?: number;
 };
 
 export type NoticeConversationEntry = {
@@ -228,6 +231,10 @@ function applyUserEvent(projection: ConversationProjection, event: SessionEvent)
 }
 
 function applyHostEvent(projection: ConversationProjection, event: SessionEvent): void {
+  if (event.name === "message_persisted") {
+    applyMessagePersisted(projection, event);
+    return;
+  }
   if (event.name === "session_stats") {
     const metrics = parseSessionMetrics(event.data);
     if (metrics) projection.metrics = metrics;
@@ -245,6 +252,35 @@ function applyHostEvent(projection: ConversationProjection, event: SessionEvent)
     return;
   }
   markRunError(projection, event, stringField(data, "error") || "本轮运行失败");
+}
+
+function applyMessagePersisted(projection: ConversationProjection, event: SessionEvent): void {
+  const data = asObject(event.data);
+  if (!data || stringField(data, "role") !== "assistant") return;
+  const entryId = stringField(data, "entryId");
+  const timestamp = finiteField(data, "timestamp");
+  let target: AssistantConversationEntry | undefined;
+  if (timestamp !== undefined) {
+    for (let index = projection.entries.length - 1; index >= 0; index -= 1) {
+      const candidate = projection.entries[index];
+      if (candidate?.kind === "assistant" && candidate.piMessageTimestamp === timestamp) {
+        target = candidate;
+        break;
+      }
+    }
+  }
+  target ??= projection.lastAssistant;
+  if (!target || (!entryId && timestamp === undefined)) return;
+  let changed = false;
+  if (entryId && target.piEntryId !== entryId) {
+    target.piEntryId = entryId;
+    changed = true;
+  }
+  if (timestamp !== undefined && target.piMessageTimestamp !== timestamp) {
+    target.piMessageTimestamp = timestamp;
+    changed = true;
+  }
+  if (changed) target.revision += 1;
 }
 
 function applyErrorEvent(projection: ConversationProjection, event: SessionEvent): void {
@@ -433,6 +469,9 @@ function applyMessageEnd(projection: ConversationProjection, event: SessionEvent
   applyReasoningUsage(entry, asObject(message.usage));
   entry.stopReason = stringField(message, "stopReason");
   entry.errorMessage = stringField(message, "errorMessage");
+  entry.endedAt = event.time;
+  const timestamp = finiteField(message, "timestamp");
+  if (timestamp !== undefined) entry.piMessageTimestamp = timestamp;
   if (entry.errorMessage || entry.stopReason === "error") entry.status = "error";
   entry.revision += 1;
   projection.activeAssistant = undefined;

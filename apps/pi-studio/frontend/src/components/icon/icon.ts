@@ -13,10 +13,13 @@ import fileText from "kubai-icons/line/icons/file-text";
 import folder from "kubai-icons/line/icons/folder";
 import folderOpen from "kubai-icons/line/icons/folder-open";
 import folderSearch from "kubai-icons/line/icons/folder-search";
+import gitFork from "kubai-icons/line/icons/git-fork";
 import listTree from "kubai-icons/line/icons/list-tree";
 import messageSquareText from "kubai-icons/line/icons/message-square-text";
 import moon from "kubai-icons/line/icons/moon";
+import moreHorizontal from "kubai-icons/line/icons/more-horizontal";
 import palette from "kubai-icons/line/icons/palette";
+import pencil from "kubai-icons/line/icons/pencil";
 import panelLeftClose from "kubai-icons/line/icons/panel-left-close";
 import panelLeftOpen from "kubai-icons/line/icons/panel-left-open";
 import plus from "kubai-icons/line/icons/plus";
@@ -28,6 +31,7 @@ import sun from "kubai-icons/line/icons/sun";
 import sync from "kubai-icons/line/icons/sync";
 import terminal from "kubai-icons/line/icons/terminal";
 import textSearch from "kubai-icons/line/icons/text-search";
+import trash from "kubai-icons/line/icons/trash";
 import x from "kubai-icons/line/icons/x";
 
 // Kubai's own wrench has a nearly closed head. The part below uses the
@@ -76,10 +80,13 @@ const icons = {
   folder,
   "folder-open": folderOpen,
   "folder-search": folderSearch,
+  "git-fork": gitFork,
   "list-tree": listTree,
   "message-square-text": messageSquareText,
   moon,
+  "more-horizontal": moreHorizontal,
   palette,
+  pencil,
   "panel-left-close": panelLeftClose,
   "panel-left-open": panelLeftOpen,
   plus,
@@ -91,6 +98,7 @@ const icons = {
   sync,
   terminal,
   "text-search": textSearch,
+  trash,
   wrench,
   x,
 } as const;

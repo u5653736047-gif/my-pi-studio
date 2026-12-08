@@ -28,6 +28,7 @@ import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
 import type { AgentPreset, AgentPresetInput } from "./models/preset";
 import type { PromptAttachment, PromptAttachmentKind } from "./models/prompt-attachment";
+import type { ForkSessionTarget } from "./models/session";
 import type { StudioSettings } from "./models/studio-settings";
 import type { TerminalSettings } from "./models/terminal";
 import { AttentionStore } from "./state/attention";
@@ -235,6 +236,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onRetry(sessionId) {
       void hydrateConversation(sessionId);
     },
+    onFork(sessionId, target) {
+      void forkSession(sessionId, target);
+    },
   });
   const confirmDialog = createConfirmDialog();
   const setupBanner = createSetupBanner({
@@ -255,6 +259,15 @@ export async function startApp(root: HTMLElement): Promise<void> {
       void pickWorkspace();
     },
     onSelect: selectSession,
+    onRename(sessionId, name) {
+      void renameSession(sessionId, name);
+    },
+    onFork(sessionId) {
+      void forkSession(sessionId);
+    },
+    onDelete(sessionId) {
+      void deleteSession(sessionId);
+    },
     onCollapseChange(collapsed) {
       topNavigation.setSessionsExpanded(!collapsed);
       navigationRail.setSessionsExpanded(!collapsed);
@@ -552,6 +565,47 @@ export async function startApp(root: HTMLElement): Promise<void> {
     const sessionId = store.selectedId;
     if (!sessionId) return;
     await studioApi.compactSession(sessionId);
+  }
+
+  async function renameSession(sessionId: string, name: string): Promise<void> {
+    try {
+      await studioApi.renameSession(sessionId, name);
+    } catch (cause) {
+      composer.showError(errorText(cause));
+    }
+  }
+
+  async function forkSession(sessionId: string, target: ForkSessionTarget = {}): Promise<void> {
+    try {
+      const fork = await studioApi.forkSession(sessionId, target);
+      draft = null;
+      store.upsert(fork);
+      selectSession(fork.id);
+    } catch (cause) {
+      composer.showError(errorText(cause));
+    }
+  }
+
+  async function deleteSession(sessionId: string): Promise<void> {
+    const session = store.list().find((item) => item.id === sessionId);
+    if (!session) return;
+    const confirmed = await confirmDialog.confirm({
+      title: `删除会话 ${session.name || "未命名会话"}`,
+      body: "删除后会永久移除本机保存的会话记录、运行过程和 Pi 会话文件。此操作不会影响工作区文件，且无法撤销。",
+      confirmText: "删除",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await studioApi.deleteSession(sessionId);
+      const wasSelected = store.selectedId === sessionId;
+      store.remove(sessionId);
+      hydratedConversations.delete(sessionId);
+      conversationErrors.delete(sessionId);
+      if (wasSelected) selectSession(store.list()[0]?.id ?? null);
+    } catch (cause) {
+      composer.showError(errorText(cause));
+    }
   }
 
   function selectedSessionModel(): ModelSelection | null {

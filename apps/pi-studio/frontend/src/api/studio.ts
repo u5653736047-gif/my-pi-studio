@@ -17,7 +17,7 @@ import type { AuthLoginResult, AuthPrompt, AuthProvider } from "../models/auth";
 import type { ModelProvider, ModelSelection } from "../models/model";
 import type { PiSyncInfo, PiSyncOptions, PiSyncSummary } from "../models/pi-sync";
 import type { AgentPreset, AgentPresetInput } from "../models/preset";
-import type { CreateSessionInput, Session, SessionEvent } from "../models/session";
+import type { CreateSessionInput, ForkSessionTarget, Session, SessionEvent } from "../models/session";
 import {
   studioSettingsVersion,
   type StudioSettings,
@@ -45,8 +45,18 @@ export const studioApi = {
   async deleteAgentPreset(id: string): Promise<void> {
     await Studio.deleteAgentPreset(id);
   },
+  async deleteSession(sessionID: string): Promise<void> {
+    await Studio.deleteSession(sessionID);
+  },
   async exportToPi(options: PiSyncOptions): Promise<PiSyncSummary> {
     return toPiSyncSummary(await Studio.exportToPi(toGeneratedPiSyncOptions(options)));
+  },
+  async forkSession(sessionID: string, target: ForkSessionTarget = {}): Promise<Session> {
+    return toSession(await Studio.forkSession({
+      sessionId: sessionID,
+      ...(target.piEntryId ? { entryId: target.piEntryId } : {}),
+      ...(target.piMessageTimestamp ? { messageTimestamp: target.piMessageTimestamp } : {}),
+    }));
   },
   async getPiSyncInfo(): Promise<PiSyncInfo> {
     return toPiSyncInfo(await Studio.getPiSyncInfo());
@@ -86,6 +96,9 @@ export const studioApi = {
   },
   async removeAuthCredential(providerID: string): Promise<void> {
     await Studio.removeAuthCredential(providerID);
+  },
+  async renameSession(sessionID: string, name: string): Promise<void> {
+    await Studio.renameSession(sessionID, name);
   },
   async saveStudioSettings(settings: StudioSettings): Promise<void> {
     await Studio.saveStudioSettings(toGeneratedStudioSettings(settings));
