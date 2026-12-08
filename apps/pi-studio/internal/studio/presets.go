@@ -69,11 +69,21 @@ func normalizeAgentTools(tools []string) ([]string, error) {
 	return result, nil
 }
 
-func normalizeSessionTools(tools []string) ([]string, error) {
+func normalizeSessionTools(tools []string, defaultTool string) ([]string, error) {
 	if len(tools) == 0 {
-		return defaultSessionTools(), nil
+		return defaultSessionToolsFor(defaultTool), nil
 	}
 	return normalizeAgentTools(tools)
+}
+
+func defaultSessionToolsFor(defaultTool string) []string {
+	result := make([]string, 0, 2)
+	for _, name := range supportedAgentTools {
+		if name == "ls" || name == defaultTool {
+			result = append(result, name)
+		}
+	}
+	return result
 }
 
 func normalizePresetName(raw string) (string, error) {

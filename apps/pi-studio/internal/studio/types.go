@@ -61,6 +61,12 @@ type StudioToolDisplaySettings struct {
 	FailureExpansion string `json:"failureExpansion"`
 }
 
+type TerminalSettings struct {
+	DefaultTool    string `json:"defaultTool"`
+	BashPath       string `json:"bashPath"`
+	PowerShellPath string `json:"powerShellPath"`
+}
+
 type StudioSettings struct {
 	Version               int                       `json:"version"`
 	Theme                 string                    `json:"theme"`
@@ -68,6 +74,7 @@ type StudioSettings struct {
 	SelectedAgentPresetID string                    `json:"selectedAgentPresetId"`
 	TestModelAccepted     bool                      `json:"testModelAccepted"`
 	ToolDisplay           StudioToolDisplaySettings `json:"toolDisplay"`
+	Terminal              TerminalSettings          `json:"terminal"`
 }
 
 type PiSyncInfo struct {

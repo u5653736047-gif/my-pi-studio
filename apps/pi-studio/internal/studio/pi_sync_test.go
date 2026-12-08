@@ -72,6 +72,7 @@ func TestStudioSettingsRoundtripAndValidation(t *testing.T) {
 			SuccessExpansion: "collapsed",
 			FailureExpansion: "expanded",
 		},
+		Terminal: defaultTerminalSettings(),
 	}
 	if err := service.SaveStudioSettings(settings); err != nil {
 		t.Fatal(err)
@@ -92,12 +93,12 @@ func TestStudioSettingsRoundtripAndValidation(t *testing.T) {
 	}
 
 	invalid := []StudioSettings{
-		{Version: 2},
-		{Version: 1, Theme: "blue"},
-		{Version: 1, DefaultModel: ModelSelection{ProviderID: "anthropic"}},
-		{Version: 1, DefaultModel: ModelSelection{ModelID: "claude"}},
-		{Version: 1, ToolDisplay: StudioToolDisplaySettings{SuccessExpansion: "always"}},
-		{Version: 1, ToolDisplay: StudioToolDisplaySettings{FailureExpansion: "always"}},
+		{Version: 2, Terminal: defaultTerminalSettings()},
+		{Version: 1, Theme: "blue", Terminal: defaultTerminalSettings()},
+		{Version: 1, DefaultModel: ModelSelection{ProviderID: "anthropic"}, Terminal: defaultTerminalSettings()},
+		{Version: 1, DefaultModel: ModelSelection{ModelID: "claude"}, Terminal: defaultTerminalSettings()},
+		{Version: 1, ToolDisplay: StudioToolDisplaySettings{SuccessExpansion: "always"}, Terminal: defaultTerminalSettings()},
+		{Version: 1, ToolDisplay: StudioToolDisplaySettings{FailureExpansion: "always"}, Terminal: defaultTerminalSettings()},
 	}
 	for index, item := range invalid {
 		if err := service.SaveStudioSettings(item); err == nil {
@@ -277,6 +278,7 @@ func TestExportToPiWritesDefaultModel(t *testing.T) {
 			ModelID:       "claude",
 			ThinkingLevel: "high",
 		},
+		Terminal: defaultTerminalSettings(),
 	}
 	if err := service.SaveStudioSettings(settings); err != nil {
 		t.Fatal(err)

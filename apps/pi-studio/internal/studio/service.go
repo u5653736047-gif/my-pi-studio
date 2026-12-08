@@ -198,7 +198,7 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	if len([]rune(presetName)) > maxPresetNameRunes {
 		return SessionInfo{}, fmt.Errorf("预设名称不能超过 %d 个字符", maxPresetNameRunes)
 	}
-	tools, err := normalizeSessionTools(input.Tools)
+	tools, err := normalizeSessionTools(input.Tools, s.currentTerminalSettings().DefaultTool)
 	if err != nil {
 		return SessionInfo{}, err
 	}
@@ -517,6 +517,7 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 		command["name"] = state.pendingName
 	}
 	s.mu.Unlock()
+	command["terminal"] = s.currentTerminalSettings()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	response, err := host.call(ctx, command)

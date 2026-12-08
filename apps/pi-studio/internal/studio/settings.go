@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,10 +19,11 @@ func defaultStudioSettings() StudioSettings {
 			SuccessExpansion: "collapsed",
 			FailureExpansion: "collapsed",
 		},
+		Terminal: defaultTerminalSettings(),
 	}
 }
 
-func normalizeStudioSettings(input StudioSettings) StudioSettings {
+func trimStudioSettings(input StudioSettings) StudioSettings {
 	input.Theme = strings.TrimSpace(input.Theme)
 	input.DefaultModel.ProviderID = strings.TrimSpace(input.DefaultModel.ProviderID)
 	input.DefaultModel.ModelID = strings.TrimSpace(input.DefaultModel.ModelID)
@@ -29,12 +31,21 @@ func normalizeStudioSettings(input StudioSettings) StudioSettings {
 	input.SelectedAgentPresetID = strings.TrimSpace(input.SelectedAgentPresetID)
 	input.ToolDisplay.SuccessExpansion = strings.TrimSpace(input.ToolDisplay.SuccessExpansion)
 	input.ToolDisplay.FailureExpansion = strings.TrimSpace(input.ToolDisplay.FailureExpansion)
+	input.Terminal.DefaultTool = strings.TrimSpace(input.Terminal.DefaultTool)
+	input.Terminal.BashPath = strings.TrimSpace(input.Terminal.BashPath)
+	input.Terminal.PowerShellPath = strings.TrimSpace(input.Terminal.PowerShellPath)
+	return input
+}
+
+func normalizeStudioSettings(input StudioSettings) StudioSettings {
+	input = trimStudioSettings(input)
 	if input.ToolDisplay.SuccessExpansion == "" {
 		input.ToolDisplay.SuccessExpansion = "collapsed"
 	}
 	if input.ToolDisplay.FailureExpansion == "" {
 		input.ToolDisplay.FailureExpansion = "collapsed"
 	}
+	input.Terminal = normalizeTerminalSettings(input.Terminal)
 	return input
 }
 
@@ -54,7 +65,29 @@ func validateStudioSettings(settings StudioSettings) error {
 	if settings.ToolDisplay.FailureExpansion != "collapsed" && settings.ToolDisplay.FailureExpansion != "expanded" {
 		return fmt.Errorf("未知失败工具展开方式 %q", settings.ToolDisplay.FailureExpansion)
 	}
+	if _, err := validateTerminalSettingsShape(settings.Terminal); err != nil {
+		return err
+	}
 	return nil
+}
+
+func cleanStudioSettingsForSave(input StudioSettings) (StudioSettings, error) {
+	settings := trimStudioSettings(input)
+	terminal, err := validateTerminalSettingsShape(settings.Terminal)
+	if err != nil {
+		return StudioSettings{}, err
+	}
+	settings.Terminal = terminal
+	if settings.ToolDisplay.SuccessExpansion == "" {
+		settings.ToolDisplay.SuccessExpansion = "collapsed"
+	}
+	if settings.ToolDisplay.FailureExpansion == "" {
+		settings.ToolDisplay.FailureExpansion = "collapsed"
+	}
+	if err := validateStudioSettings(settings); err != nil {
+		return StudioSettings{}, err
+	}
+	return settings, nil
 }
 
 func (s *Service) studioSettingsPath() (string, error) {
@@ -111,18 +144,39 @@ func (s *Service) GetStudioSettings() (StudioSettings, error) {
 	return readStudioSettingsFile(path)
 }
 
-func (s *Service) SaveStudioSettings(settings StudioSettings) error {
-	settings = normalizeStudioSettings(settings)
-	if err := validateStudioSettings(settings); err != nil {
+func (s *Service) SaveStudioSettings(input StudioSettings) error {
+	settings, err := cleanStudioSettingsForSave(input)
+	if err != nil {
 		return err
 	}
-	s.studioSettingsMu.Lock()
-	defer s.studioSettingsMu.Unlock()
 	path, err := s.studioSettingsPath()
 	if err != nil {
 		return err
 	}
-	return writeStudioSettingsFile(path, settings)
+	s.studioSettingsMu.Lock()
+	previous, readErr := readStudioSettingsFile(path)
+	terminalChanged := readErr != nil || previous.Terminal != settings.Terminal
+	if terminalChanged {
+		terminal, terminalErr := validateTerminalSettings(settings.Terminal)
+		if terminalErr != nil {
+			s.studioSettingsMu.Unlock()
+			return terminalErr
+		}
+		settings.Terminal = terminal
+	}
+	err = writeStudioSettingsFile(path, settings)
+	s.studioSettingsMu.Unlock()
+	if err != nil {
+		return err
+	}
+	if terminalChanged {
+		if host := s.runtimeIfAlive(); host != nil {
+			if err := sendTerminalSettings(host, settings.Terminal); err != nil {
+				log.Printf("sync terminal settings to sdk host: %v", err)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) updateStudioDefaultModel(selection ModelSelection) error {

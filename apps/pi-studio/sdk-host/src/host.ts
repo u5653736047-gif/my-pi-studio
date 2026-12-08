@@ -1,12 +1,19 @@
+import { accessSync, constants } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import quickjsWasmPath from "quickjs-wasi/quickjs.wasm";
 import {
   createAgentSession,
+  createBashToolDefinition,
   createCodemodeExtension,
+  createLocalPowerShellOperations,
+  createPowerShellToolDefinition,
   createToolSearchExtension,
+  getShellConfig,
+  type BashOperations,
   type ExtensionAPI,
+  type PowerShellOperations,
   DefaultResourceLoader,
   ModelRuntime,
   SessionManager,
@@ -14,6 +21,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { setEmbeddedQuickJSWasmPath } from "../../node_modules/@earendil-works/pi-coding-agent/dist/config.js";
 import { clearConfigValueCache } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/resolve-config-value.js";
+import { createLocalShellOperations } from "../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/bash.js";
+import { POWERSHELL_ARGS } from "../../node_modules/@earendil-works/pi-coding-agent/dist/utils/shell.js";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -44,6 +53,14 @@ type Command = {
   loginId?: string;
   promptId?: string;
   value?: string;
+  settings?: unknown;
+  terminal?: unknown;
+};
+
+type TerminalSettings = {
+  defaultTool: "none" | "bash" | "powershell";
+  bashPath: string;
+  powerShellPath: string;
 };
 
 type HostedSession = {
@@ -266,6 +283,100 @@ function resolveSessionTools(raw: unknown): string[] {
   return resolved;
 }
 
+let terminalSettings: TerminalSettings = { defaultTool: "none", bashPath: "", powerShellPath: "" };
+
+function parseTerminalPathSetting(value: unknown, field: string): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string") throw new Error(`${field} must be a string`);
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (!win32.isAbsolute(trimmed)) throw new Error(`${field} must be an absolute path`);
+  return trimmed;
+}
+
+function parseTerminalSettings(raw: unknown): TerminalSettings {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error("terminal_config requires a settings object");
+  }
+  const record = raw as Record<string, unknown>;
+  const defaultTool = record.defaultTool;
+  if (defaultTool !== "none" && defaultTool !== "bash" && defaultTool !== "powershell") {
+    throw new Error(`Unsupported default terminal tool: ${String(defaultTool)}`);
+  }
+  return {
+    defaultTool,
+    bashPath: parseTerminalPathSetting(record.bashPath, "bashPath"),
+    powerShellPath: parseTerminalPathSetting(record.powerShellPath, "powerShellPath"),
+  };
+}
+
+function applyTerminalSettings(raw: unknown) {
+  terminalSettings = parseTerminalSettings(raw);
+  return { applied: true };
+}
+
+function applyTerminalConfig(command: Command) {
+  return applyTerminalSettings(command.settings);
+}
+
+// 下面两个常量复制自 pi-coding-agent 的 dist/core/tools/powershell.js。
+// SDK 不支持自定义 PowerShell 路径。自定义路径必须重复这层 shell 包装。
+const POWERSHELL_UTF8_OUTPUT_PREFIX = "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\n";
+const WINDOWS_POWERSHELL_EXIT_SUFFIX = '\n;\nif ($?) { exit 0 }\nif (($LASTEXITCODE -eq 0) -and ("$($Error[0].FullyQualifiedErrorId)" -like "NativeCommandError*")) { exit 0 }\nexit 1';
+
+const localPowerShellOperations = createLocalPowerShellOperations();
+
+function shellPathExists(path: string): boolean {
+  try {
+    accessSync(path, constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+type PiShellSettings = {
+  getShellPath(): string | undefined;
+  getShellCommandPrefix(): string | undefined;
+};
+
+function createStudioBashOperations(readSettings: () => TerminalSettings, shellSettings: PiShellSettings): BashOperations {
+  const operations = createLocalShellOperations(
+    "bash",
+    () => getShellConfig(readSettings().bashPath || shellSettings.getShellPath() || undefined),
+  );
+  return {
+    exec: async (command, cwd, options) => {
+      const prefix = shellSettings.getShellCommandPrefix();
+      return operations.exec(prefix ? `${prefix}
+${command}` : command, cwd, options);
+    },
+  };
+}
+
+function createStudioPowerShellOperations(readSettings: () => TerminalSettings): PowerShellOperations {
+  return {
+    exec: async (command, cwd, options) => {
+      const customPath = readSettings().powerShellPath;
+      if (!customPath) {
+        return localPowerShellOperations.exec(command, cwd, options);
+      }
+      if (!shellPathExists(customPath)) {
+        throw new Error(`Custom PowerShell path not found: ${customPath}`);
+      }
+      const shellConfig = { shell: customPath, args: [...POWERSHELL_ARGS] };
+      const suffix = win32.basename(customPath).toLowerCase() === "powershell.exe" && !command.endsWith("`")
+        ? WINDOWS_POWERSHELL_EXIT_SUFFIX
+        : "";
+      return createLocalShellOperations("PowerShell", () => shellConfig).exec(
+        `${POWERSHELL_UTF8_OUTPUT_PREFIX}${command}${suffix}`,
+        cwd,
+        options,
+      );
+    },
+  };
+}
+
 function contextToolNames(context: any): Set<string> {
   const names = new Set<string>();
   const messages = Array.isArray(context?.messages) ? context.messages : [];
@@ -291,6 +402,12 @@ function selectFauxToolCall(activeTools: ReadonlySet<string>) {
       ? 'const entries = await tools.ls({ path: "." }); return entries || "codemode ok";'
       : 'return "codemode ok";';
     return fauxToolCall("codemode", { code });
+  }
+  if (activeTools.has("bash")) {
+    return fauxToolCall("bash", { command: "echo pi-studio" });
+  }
+  if (activeTools.has("powershell")) {
+    return fauxToolCall("powershell", { command: "echo pi-studio" });
   }
   if (activeTools.has("ls")) {
     return fauxToolCall("ls", { path: "." });
@@ -345,16 +462,26 @@ async function findAvailableModel(runtime: any, providerId: string, modelId: str
   return model;
 }
 
+function usesFauxModelSelection(command: Command): boolean {
+  if (!command.providerId && !command.modelId) return true;
+  if (!faux) return false;
+  const model = faux.getModel();
+  return command.providerId === model.provider && command.modelId === model.id;
+}
+
 async function targetModel(command: Command) {
   const runtime = await getRuntime(command);
+  if (!faux) throw new Error("faux provider is not registered");
+  if (usesFauxModelSelection(command)) {
+    return { model: faux.getModel(), usesFaux: true };
+  }
   if (command.providerId || command.modelId) {
     if (!command.providerId || !command.modelId) {
       throw new Error("model selection requires providerId and modelId together");
     }
     return { model: await findAvailableModel(runtime, command.providerId, command.modelId), usesFaux: false };
   }
-  if (!faux) throw new Error("faux provider is not registered");
-  return { model: faux.getModel(), usesFaux: true };
+  throw new Error("model selection requires providerId and modelId together");
 }
 
 function messageText(content: unknown): string {
@@ -486,7 +613,7 @@ function describeSession(sessionId: string, hosted: HostedSession, command: Comm
 
 async function reconcileModel(sessionId: string, hosted: HostedSession, command: Command): Promise<void> {
   const thinkingLevel = normalizeThinkingLevel(command.thinkingLevel);
-  const wantsFaux = !command.providerId && !command.modelId;
+  const wantsFaux = usesFauxModelSelection(command);
   const current = hosted.session.model;
   if (!wantsFaux) {
     if (current?.provider === command.providerId && current?.id === command.modelId && hosted.session.thinkingLevel === thinkingLevel) {
@@ -504,6 +631,9 @@ async function reconcileModel(sessionId: string, hosted: HostedSession, command:
 }
 
 async function ensureSession(command: Command) {
+  if (command.terminal !== undefined) {
+    applyTerminalSettings(command.terminal);
+  }
   const sessionId = requireSessionId(command);
   const existing = sessions.get(sessionId);
   if (existing) {
@@ -563,6 +693,12 @@ async function ensureSession(command: Command) {
     resourceLoader,
     tools,
     thinkingLevel,
+    customTools: [
+      createBashToolDefinition(command.cwd, {
+        operations: createStudioBashOperations(() => terminalSettings, settingsManager),
+      }),
+      createPowerShellToolDefinition(command.cwd, { operations: createStudioPowerShellOperations(() => terminalSettings) }),
+    ],
   });
 
   const hosted: HostedSession = {
@@ -917,6 +1053,9 @@ async function handleCommand(command: Command) {
       return;
     case "set_model":
       respond(command.id, true, await setSessionModel(command));
+      return;
+    case "terminal_config":
+      respond(command.id, true, applyTerminalConfig(command));
       return;
     case "abort": {
       const hosted = requireHostedSession(command);

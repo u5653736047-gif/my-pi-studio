@@ -143,11 +143,18 @@ export interface StudioSettings {
   selectedAgentPresetId: string;
   testModelAccepted: boolean;
   toolDisplay: StudioToolDisplaySettings;
+  terminal: TerminalSettings;
 }
 
 export interface StudioToolDisplaySettings {
   successExpansion: string;
   failureExpansion: string;
+}
+
+export interface TerminalSettings {
+  defaultTool: string;
+  bashPath: string;
+  powerShellPath: string;
 }
 
 // ---- Services ----
@@ -171,9 +178,10 @@ export const Studio = {
   pickProject: bind<[], string>("Studio.PickProject", () => []),
   pickPromptFiles: bind<[], string[]>("Studio.PickPromptFiles", () => []),
   pickPromptFolders: bind<[], string[]>("Studio.PickPromptFolders", () => []),
+  pickTerminalExecutable: bind<[], string>("Studio.PickTerminalExecutable", () => []),
   projectSessions: bind<[string], SessionInfo[]>("Studio.ProjectSessions", (projectPath: string) => [projectPath]),
   removeAuthCredential: bind<[string], void>("Studio.RemoveAuthCredential", (providerID: string) => [providerID]),
-  saveStudioSettings: bind<[StudioSettings], void>("Studio.SaveStudioSettings", (settings: StudioSettings) => [settings]),
+  saveStudioSettings: bind<[StudioSettings], void>("Studio.SaveStudioSettings", (input: StudioSettings) => [input]),
   sendPrompt: bind<[string, string], void>("Studio.SendPrompt", (sessionID: string, message: string) => [sessionID, message]),
   sessionEvents: bind<[string], SessionEvent[]>("Studio.SessionEvents", (sessionID: string) => [sessionID]),
   setSessionModel: bind<[string, ModelSelection], void>("Studio.SetSessionModel", (sessionID: string, selection: ModelSelection) => [sessionID, selection]),
