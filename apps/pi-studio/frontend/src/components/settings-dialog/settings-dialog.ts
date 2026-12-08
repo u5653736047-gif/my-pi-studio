@@ -6,6 +6,7 @@ import type { FocusTrapRelease } from "../../lib/focus-trap";
 import type { AuthPrompt, AuthProvider } from "../../models/auth";
 import type { PiSyncInfo, PiSyncOperation, PiSyncSummary } from "../../models/pi-sync";
 import type { TerminalSettings } from "../../models/terminal";
+import type { UpdateSettings, UpdateStatus } from "../../models/update";
 import { terminalDefaultToolOptions, validateTerminalSettingsInput } from "../../state/terminal";
 import { themeOptions, type ThemeMode } from "../../state/theme";
 import {
@@ -15,7 +16,7 @@ import {
 } from "../../state/tool-display-settings";
 import { agentPresetIconName, createIcon, type IconName } from "../icon/icon";
 
-export type SettingsTab = "appearance" | "models" | "terminal" | "presets" | "sync";
+export type SettingsTab = "appearance" | "models" | "terminal" | "presets" | "sync" | "updates";
 
 export type SettingsSyncState = {
   info: PiSyncInfo | null;
@@ -41,6 +42,8 @@ export type SettingsDialogCallbacks = {
   onExportToPi?(includeSessions: boolean): void;
   onTerminalSave?(settings: TerminalSettings): void;
   onTerminalBrowse?(field: TerminalPathField): void;
+  onCheckForUpdates?(): void;
+  onUpdateSettingsChange?(settings: UpdateSettings): void;
   onTabChange?(tab: SettingsTab): void;
   onClose?(): void;
 };
@@ -69,6 +72,9 @@ export type SettingsDialogView = {
   showTerminalError(text: string): void;
   setTerminalSaving(saving: boolean): void;
   setTerminalPath(field: TerminalPathField, path: string): void;
+  renderUpdate(state: UpdateStatus): void;
+  showUpdateError(text: string): void;
+  setUpdateBusy(busy: boolean): void;
 };
 
 type LoginState = "waiting" | "prompt" | "error";
@@ -116,6 +122,13 @@ const settingsTabs: readonly SettingsTabMeta[] = [
     icon: "sync",
     title: "同步",
     description: "在本机 Pi 与 Pi Studio 配置之间复制和合并。",
+  },
+  {
+    id: "updates",
+    label: "更新",
+    icon: "sparkles",
+    title: "更新",
+    description: "检查新版本并配置自动更新。",
   },
 ];
 
@@ -314,6 +327,50 @@ export function createSettingsDialog(
             </section>
             <div class="settings-dialog-error settings-dialog-sync-error" data-settings-sync-error role="alert" hidden></div>
           </div>
+
+          <div class="settings-dialog-panel settings-dialog-updates hidden" role="tabpanel" data-settings-updates-view>
+            <section class="settings-dialog-update-hero" aria-label="更新状态">
+              <div class="settings-dialog-update-hero-copy">
+                <div class="settings-dialog-update-version">Pi Studio <span data-settings-update-current>…</span></div>
+                <p class="settings-dialog-update-status" data-settings-update-status aria-live="polite">正在读取更新状态…</p>
+                <p class="settings-dialog-update-last" data-settings-update-last></p>
+              </div>
+              <button class="button primary settings-dialog-update-check" type="button" data-settings-update-check>检查更新</button>
+            </section>
+
+            <div class="settings-dialog-rows settings-dialog-update-options">
+              <label class="settings-dialog-row settings-dialog-update-toggle">
+                <span class="settings-dialog-row-info">
+                  <span class="settings-dialog-row-label">自动检查更新</span>
+                  <span class="settings-dialog-row-desc">启动后检查一次，之后每天在后台检查新版本。</span>
+                </span>
+                <span class="settings-dialog-row-control">
+                  <input type="checkbox" aria-label="自动检查更新" data-settings-update-auto-check />
+                </span>
+              </label>
+              <label class="settings-dialog-row settings-dialog-update-toggle">
+                <span class="settings-dialog-row-info">
+                  <span class="settings-dialog-row-label">自动下载并安装</span>
+                  <span class="settings-dialog-row-desc">后台发现新版本时直接下载，安装会在下次启动应用时生效。</span>
+                </span>
+                <span class="settings-dialog-row-control">
+                  <input type="checkbox" aria-label="自动下载并安装" data-settings-update-auto-download />
+                </span>
+              </label>
+              <label class="settings-dialog-row settings-dialog-update-toggle">
+                <span class="settings-dialog-row-info">
+                  <span class="settings-dialog-row-label">接收测试版</span>
+                  <span class="settings-dialog-row-desc">接收带 beta 等后缀的预发布版本。关闭后不会降级。</span>
+                </span>
+                <span class="settings-dialog-row-control">
+                  <input type="checkbox" aria-label="接收测试版" data-settings-update-prereleases />
+                </span>
+              </label>
+            </div>
+
+            <div class="settings-dialog-error hidden" data-settings-update-error role="alert"></div>
+            <p class="settings-dialog-update-note" data-settings-update-note>更新由 MyGo 签名校验。下载完成后，重启应用即可使用新版本。</p>
+          </div>
         </div>
       </div>
     </section>
@@ -345,6 +402,16 @@ export function createSettingsDialog(
   const syncBackup = requiredElement<HTMLDivElement>(element, "[data-settings-sync-backup]");
   const syncBackupPath = requiredElement<HTMLElement>(element, "[data-settings-sync-backup-path]");
   const syncError = requiredElement<HTMLDivElement>(element, "[data-settings-sync-error]");
+  const updatesView = requiredElement<HTMLDivElement>(element, "[data-settings-updates-view]");
+  const updateCurrent = requiredElement<HTMLElement>(element, "[data-settings-update-current]");
+  const updateStatus = requiredElement<HTMLParagraphElement>(element, "[data-settings-update-status]");
+  const updateLast = requiredElement<HTMLParagraphElement>(element, "[data-settings-update-last]");
+  const updateCheck = requiredElement<HTMLButtonElement>(element, "[data-settings-update-check]");
+  const updateAutoCheck = requiredElement<HTMLInputElement>(element, "[data-settings-update-auto-check]");
+  const updateAutoDownload = requiredElement<HTMLInputElement>(element, "[data-settings-update-auto-download]");
+  const updatePrereleases = requiredElement<HTMLInputElement>(element, "[data-settings-update-prereleases]");
+  const updateError = requiredElement<HTMLDivElement>(element, "[data-settings-update-error]");
+  const updateNote = requiredElement<HTMLParagraphElement>(element, "[data-settings-update-note]");
   const themeGroup = requiredElement<HTMLDivElement>(element, "[data-settings-theme-group]");
   const toolSuccessSelect = requiredElement<HTMLSelectElement>(element, "[data-settings-tool-success]");
   const toolFailureSelect = requiredElement<HTMLSelectElement>(element, "[data-settings-tool-failure]");
@@ -452,6 +519,8 @@ export function createSettingsDialog(
   let currentPrompt: AuthPrompt | null = null;
   let terminalState: "loading" | "ready" | "saving" = "loading";
   let terminalDirty = false;
+  let updateState: UpdateStatus | null = null;
+  let updateBusy = false;
 
   function terminalFormInput(): TerminalSettings {
     const tool = terminalToolSelect.value;
@@ -537,6 +606,16 @@ export function createSettingsDialog(
   loginSubmit.addEventListener("click", submitPrompt);
   syncImportButton.addEventListener("click", () => callbacks.onImportFromPi?.());
   syncExportButton.addEventListener("click", () => callbacks.onExportToPi?.(syncIncludeSessions.checked));
+  updateCheck.addEventListener("click", () => callbacks.onCheckForUpdates?.());
+  for (const input of [updateAutoCheck, updateAutoDownload, updatePrereleases]) {
+    input.addEventListener("change", () => {
+      callbacks.onUpdateSettingsChange?.({
+        automaticChecks: updateAutoCheck.checked,
+        automaticDownloads: updateAutoDownload.checked,
+        prereleases: updatePrereleases.checked,
+      });
+    });
+  }
   promptInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -629,6 +708,7 @@ export function createSettingsDialog(
     terminalView.classList.toggle("hidden", activeTab !== "terminal");
     presetsView.classList.toggle("hidden", activeTab !== "presets");
     syncView.classList.toggle("hidden", activeTab !== "sync");
+    updatesView.classList.toggle("hidden", activeTab !== "updates");
   }
 
   function cancelOrBack(): void {
@@ -742,6 +822,47 @@ export function createSettingsDialog(
     listError.classList.toggle("hidden", text.length === 0);
   }
 
+  function formatUpdateDate(raw: string): string {
+    const date = new Date(raw);
+    if (Number.isNaN(date.getTime())) return raw;
+    return date.toLocaleString();
+  }
+
+  function drawUpdate(): void {
+    updateCheck.disabled = updateBusy;
+    updateCheck.textContent = updateBusy ? "检查中…" : "检查更新";
+    const state = updateState;
+    if (!state) {
+      updateAutoCheck.disabled = true;
+      updateAutoDownload.disabled = true;
+      updatePrereleases.disabled = true;
+      return;
+    }
+
+    updateCurrent.textContent = state.currentVersion ? `v${state.currentVersion}` : "";
+    updateAutoCheck.checked = state.automaticChecks;
+    updateAutoDownload.checked = state.automaticDownloads;
+    updatePrereleases.checked = state.prereleases;
+    updateAutoCheck.disabled = !state.enabled || updateBusy;
+    updateAutoDownload.disabled = !state.enabled || updateBusy;
+    updatePrereleases.disabled = !state.enabled || updateBusy;
+
+    if (!state.enabled) {
+      updateStatus.textContent = "当前构建不支持自动更新。";
+      updateNote.textContent = "开发构建、便携版本或由包管理器安装的版本不能替换自身。请使用安装版，并确认安装目录可写。";
+    } else if (state.availableVersion) {
+      updateStatus.textContent = `发现新版本 v${state.availableVersion}。`;
+      updateNote.textContent = "打开更新窗口可以查看发布说明并安装。下载完成后，重启应用即可使用新版本。";
+    } else if (state.lastCheck) {
+      updateStatus.textContent = "暂时没有可用的新版本。";
+      updateNote.textContent = "更新由 MyGo 签名校验。下载完成后，重启应用即可使用新版本。";
+    } else {
+      updateStatus.textContent = "尚未检查更新。";
+      updateNote.textContent = "更新由 MyGo 签名校验。下载完成后，重启应用即可使用新版本。";
+    }
+    updateLast.textContent = state.lastCheck ? `上次检查：${formatUpdateDate(state.lastCheck)}` : "";
+  }
+
   function renderSync(state: SettingsSyncState): void {
     const busy = state.busy !== null;
     syncPiDir.textContent = state.info?.piAgentDir ?? (state.loading ? "正在读取…" : "");
@@ -842,6 +963,8 @@ export function createSettingsDialog(
           terminalToolSelect.focus();
         } else if (activeTab === "sync") {
           (syncImportButton.disabled ? syncExportButton : syncImportButton).focus();
+        } else if (activeTab === "updates") {
+          updateCheck.focus();
         } else {
           presetsView.querySelector<HTMLElement>("button, input")?.focus();
         }
@@ -853,6 +976,20 @@ export function createSettingsDialog(
     },
     setTheme,
     renderSync,
+    renderUpdate(state: UpdateStatus) {
+      updateState = state;
+      updateError.classList.add("hidden");
+      updateError.textContent = "";
+      drawUpdate();
+    },
+    showUpdateError(text: string) {
+      updateError.textContent = text;
+      updateError.classList.toggle("hidden", text.length === 0);
+    },
+    setUpdateBusy(busy: boolean) {
+      updateBusy = busy;
+      drawUpdate();
+    },
     setToolDisplay(settings: ToolDisplaySettings) {
       currentToolDisplay = settings;
       toolSuccessSelect.value = settings.successExpansion;

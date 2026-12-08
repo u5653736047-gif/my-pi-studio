@@ -20,6 +20,7 @@ func defaultStudioSettings() StudioSettings {
 			FailureExpansion: "collapsed",
 		},
 		Terminal: defaultTerminalSettings(),
+		Updates:  StudioUpdateSettings{},
 	}
 }
 

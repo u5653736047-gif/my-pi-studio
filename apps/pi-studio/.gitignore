@@ -4,3 +4,6 @@ node_modules/
 /build/
 /.mygo/
 mygo_windows_*.syso
+# Never commit the key that signs updates; it is the trust anchor of every
+# installed app.
+mygo-update.key

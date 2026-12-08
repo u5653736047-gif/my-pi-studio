@@ -14,5 +14,6 @@ models/
 ├── prompt-attachment.ts  # 输入区附件类型
 ├── session.ts  # 会话和会话事件类型
 ├── studio-settings.ts  # Pi Studio 设置类型
-└── terminal.ts  # 终端设置类型
+├── terminal.ts  # 终端设置类型
+└── update.ts  # 更新状态和更新偏好类型
 ```

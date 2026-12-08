@@ -22,5 +22,6 @@ studio/
 ├── settings.go  # Studio 设置的读取、校验、保存和终端配置同步
 ├── terminal.go  # 终端设置的校验、程序选择和宿主进程同步
 ├── terminal_test.go  # 终端设置测试
-└── types.go  # 会话、会话事件、设置和凭证类型
+├── types.go  # 会话、会话事件、设置和凭证类型
+└── updates.go  # 更新状态、更新偏好和手动检查
 ```

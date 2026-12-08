@@ -12,12 +12,15 @@ import {
   type SessionEvent as GeneratedSessionEvent,
   type SessionInfo as GeneratedSessionInfo,
   type StudioSettings as GeneratedStudioSettings,
+  type UpdateSettings as GeneratedUpdateSettings,
+  type UpdateStatus as GeneratedUpdateStatus,
 } from "../generated/mygo";
 import type { AuthLoginResult, AuthPrompt, AuthProvider } from "../models/auth";
 import type { ModelProvider, ModelSelection } from "../models/model";
 import type { PiSyncInfo, PiSyncOptions, PiSyncSummary } from "../models/pi-sync";
 import type { AgentPreset, AgentPresetInput } from "../models/preset";
 import type { CreateSessionInput, ForkSessionTarget, Session, SessionEvent } from "../models/session";
+import type { UpdateSettings, UpdateStatus } from "../models/update";
 import {
   studioSettingsVersion,
   type StudioSettings,
@@ -64,6 +67,9 @@ export const studioApi = {
   async getStudioSettings(): Promise<StudioSettings> {
     return toStudioSettings(await Studio.getStudioSettings());
   },
+  async getUpdateStatus(): Promise<UpdateStatus> {
+    return toUpdateStatus(await Studio.getUpdateStatus());
+  },
   async hasStudioSettings(): Promise<boolean> {
     return Studio.hasStudioSettings();
   },
@@ -103,6 +109,9 @@ export const studioApi = {
   async saveStudioSettings(settings: StudioSettings): Promise<void> {
     await Studio.saveStudioSettings(toGeneratedStudioSettings(settings));
   },
+  async saveUpdateSettings(settings: UpdateSettings): Promise<void> {
+    await Studio.saveUpdateSettings(toGeneratedUpdateSettings(settings));
+  },
   async sendPrompt(sessionID: string, message: string): Promise<void> {
     await Studio.sendPrompt(sessionID, message);
   },
@@ -125,6 +134,9 @@ export const studioApi = {
   async stopSession(sessionID: string): Promise<void> {
     await Studio.stopSession(sessionID);
   },
+  async checkForUpdates(): Promise<void> {
+    await Studio.checkForUpdates();
+  },
   async updateAgentPreset(id: string, input: AgentPresetInput): Promise<AgentPreset> {
     return toAgentPreset(await Studio.updateAgentPreset(id, toGeneratedAgentPresetInput(input)));
   },
@@ -144,6 +156,10 @@ export function onAuthPrompt(listener: (prompt: AuthPrompt) => void): () => void
 
 export function onAuthLoginResult(listener: (result: AuthLoginResult) => void): () => void {
   return events.authLoginResult.on((result) => listener(toAuthLoginResult(result)));
+}
+
+export function onUpdateChanged(listener: (status: UpdateStatus) => void): () => void {
+  return events.updateChanged.on((status) => listener(toUpdateStatus(status)));
 }
 
 function toAuthProvider(info: { id?: string; name?: string; credentialType?: string }): AuthProvider {
@@ -185,6 +201,7 @@ function toStudioSettings(info: GeneratedStudioSettings): StudioSettings {
       failureExpansion: parseStudioToolExpansion(info.toolDisplay.failureExpansion),
     },
     terminal: normalizeTerminalSettings(info.terminal),
+    updates: { prereleases: info.updates?.prereleases ?? false },
   };
 }
 
@@ -202,6 +219,7 @@ function toGeneratedStudioSettings(settings: StudioSettings): GeneratedStudioSet
       failureExpansion: settings.toolDisplay.failureExpansion ?? "",
     },
     terminal: normalizeTerminalSettings(settings.terminal),
+    updates: { prereleases: settings.updates?.prereleases ?? false },
   };
 }
 
@@ -217,6 +235,26 @@ function parseStudioToolExpansion(raw: string): StudioToolExpansion | null {
   if (normalized === "collapsed") return "collapsed";
   if (normalized === "expanded") return "expanded";
   return null;
+}
+
+function toGeneratedUpdateSettings(settings: UpdateSettings): GeneratedUpdateSettings {
+  return {
+    automaticChecks: settings.automaticChecks,
+    automaticDownloads: settings.automaticDownloads,
+    prereleases: settings.prereleases,
+  };
+}
+
+function toUpdateStatus(status: GeneratedUpdateStatus): UpdateStatus {
+  return {
+    enabled: status.enabled ?? false,
+    currentVersion: status.currentVersion ?? "",
+    availableVersion: status.availableVersion || null,
+    automaticChecks: status.automaticChecks ?? true,
+    automaticDownloads: status.automaticDownloads ?? false,
+    prereleases: status.prereleases ?? false,
+    lastCheck: status.lastCheck || null,
+  };
 }
 
 function toGeneratedPiSyncOptions(options: PiSyncOptions): GeneratedPiSyncOptions {

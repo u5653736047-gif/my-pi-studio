@@ -32,6 +32,7 @@ export function emptyStudioSettings(): StudioSettings {
       failureExpansion: null,
     },
     terminal: { ...defaultTerminalSettings },
+    updates: { prereleases: false },
   };
 }
 

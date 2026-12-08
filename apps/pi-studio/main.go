@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 
 	"pi-studio/internal/studio"
 )
@@ -14,6 +15,7 @@ var SessionChanged = mygo.NewEvent[studio.SessionInfo]("session:changed")
 var SessionOutput = mygo.NewEvent[studio.SessionEvent]("session:event")
 var AuthPrompt = mygo.NewEvent[studio.AuthPromptRequest]("auth:prompt")
 var AuthLoginResult = mygo.NewEvent[studio.AuthLoginResult]("auth:loginResult")
+var UpdateChanged = mygo.NewEvent[studio.UpdateStatus]("update:changed")
 
 func main() {
 	userData, err := studio.DefaultUserDataDir()
@@ -22,6 +24,7 @@ func main() {
 	}
 	mygo.App.SetPath(mygo.PathUserData, userData)
 	mygo.App.SetPath(mygo.PathLogs, filepath.Join(userData, "logs"))
+	mygo.Use(updater.Plugin)
 	if os.Getenv("MYGO_GENERATE") == "" {
 		_ = os.MkdirAll(userData, 0o700)
 	}
@@ -33,6 +36,9 @@ func main() {
 		)
 	}
 	service := studio.NewServiceWithLegacyUserDataRoots(legacyRoots)
+	if settings, err := service.GetStudioSettings(); err == nil {
+		mygo.Updater.SetPrereleases(settings.Updates.Prereleases)
+	}
 	service.WarmRuntime()
 	service.OnSessionInfo = func(info studio.SessionInfo) {
 		if err := SessionChanged.Broadcast(info); err != nil {
@@ -54,6 +60,13 @@ func main() {
 			log.Printf("send auth login result: %v", err)
 		}
 	}
+	notifyUpdateChanged := func(status studio.UpdateStatus) {
+		if err := UpdateChanged.Broadcast(status); err != nil {
+			log.Printf("send update state: %v", err)
+		}
+	}
+	service.OnUpdateChanged = notifyUpdateChanged
+	updater.OnChange(func() { notifyUpdateChanged(service.GetUpdateStatus()) })
 
 	mygo.BindAs("Studio", service)
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {

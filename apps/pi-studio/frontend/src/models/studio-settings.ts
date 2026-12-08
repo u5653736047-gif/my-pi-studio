@@ -12,6 +12,10 @@ export interface StudioToolDisplaySettings {
   failureExpansion: StudioToolExpansion | null;
 }
 
+export interface StudioUpdateSettings {
+  prereleases: boolean;
+}
+
 export interface StudioSettings {
   version: number;
   theme: StudioTheme | null;
@@ -20,4 +24,5 @@ export interface StudioSettings {
   testModelAccepted: boolean;
   toolDisplay: StudioToolDisplaySettings;
   terminal: TerminalSettings;
+  updates: StudioUpdateSettings;
 }

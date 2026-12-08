@@ -73,6 +73,10 @@ type TerminalSettings struct {
 	PowerShellPath string `json:"powerShellPath"`
 }
 
+type StudioUpdateSettings struct {
+	Prereleases bool `json:"prereleases"`
+}
+
 type StudioSettings struct {
 	Version               int                       `json:"version"`
 	Theme                 string                    `json:"theme"`
@@ -81,6 +85,7 @@ type StudioSettings struct {
 	TestModelAccepted     bool                      `json:"testModelAccepted"`
 	ToolDisplay           StudioToolDisplaySettings `json:"toolDisplay"`
 	Terminal              TerminalSettings          `json:"terminal"`
+	Updates               StudioUpdateSettings      `json:"updates"`
 }
 
 type PiSyncInfo struct {

@@ -9,6 +9,8 @@ pi-studio/
 ├── README.md  # 当前目录说明
 ├── .agents/  # 项目专用的 AI 助手技能
 ├── .gitignore  # 应用级 Git 忽略规则
+├── CHANGELOG.md  # 版本发布说明，更新窗口会显示对应版本
+├── RELEASING.md  # 发布、签名和自动更新流程
 ├── bun.lock  # Bun 依赖锁定文件
 ├── frontend/  # Web 前端代码
 ├── go.mod  # Go 模块定义
@@ -28,3 +30,7 @@ pi-studio/
 - [`internal/`](internal/README.md)：Go 后端内部代码。
 - [`resources/`](resources/README.md)：应用资源。
 - [`sdk-host/`](sdk-host/README.md)：Pi SDK 辅助进程代码。
+
+## 发布与更新
+
+更新由 MyGo 的签名更新机制提供，通过 GitHub Releases 分发。发布前请阅读 [`RELEASING.md`](RELEASING.md)，并在 [`CHANGELOG.md`](CHANGELOG.md) 中为每个版本写好发布说明。

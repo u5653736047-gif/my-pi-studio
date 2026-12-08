@@ -4,7 +4,15 @@ export default defineConfig({
   name: "Pi Studio",
   slug: "pi-studio",
   identifier: "com.github.u5653736047gif.pistudio",
-  version: "0.1.0",
+  version: "0.0.1",
+  // Signed updates from GitHub Releases. The repository must be public:
+  // installed apps read its releases without a token. The private signing
+  // key stays outside the repository, in MYGO_UPDATER_PRIVATE_KEY of CI.
+  updates: {
+    publicKey: "FsJTYchh72fyCPNicPGvv/u3vTFeFackPnbQlP+Y4I8=",
+    github: "u5653736047-gif/my-pi-studio",
+    tagPrefix: "v",
+  },
   // `mygo dev` runs devCommand and loads devUrl; `mygo build` runs
   // buildCommand and embeds frontendDist into the app.
   devUrl: "http://localhost:5173",

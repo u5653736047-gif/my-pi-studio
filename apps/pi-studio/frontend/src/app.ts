@@ -1,4 +1,4 @@
-import { onAuthLoginResult, onAuthPrompt, onSessionChanged, onSessionEvent, studioApi } from "./api/studio";
+import { onAuthLoginResult, onAuthPrompt, onSessionChanged, onSessionEvent, onUpdateChanged, studioApi } from "./api/studio";
 import { createAgentPresetSettings } from "./components/agent-preset-settings/agent-preset-settings";
 import { createConfirmDialog } from "./components/confirm-dialog/confirm-dialog";
 import { createConversationView } from "./components/conversation-view/conversation-view";
@@ -31,6 +31,7 @@ import type { PromptAttachment, PromptAttachmentKind } from "./models/prompt-att
 import type { ForkSessionTarget } from "./models/session";
 import type { StudioSettings } from "./models/studio-settings";
 import type { TerminalSettings } from "./models/terminal";
+import type { UpdateSettings, UpdateStatus } from "./models/update";
 import { AttentionStore } from "./state/attention";
 import { ConversationStore } from "./state/conversation";
 import {
@@ -62,6 +63,15 @@ type WorkspaceMode = "no-session" | "draft" | "conversation";
 export async function startApp(root: HTMLElement): Promise<void> {
   const legacyStudioSettings = readLegacyStudioSettings();
   let studioSettings = studioSettingsFromLegacy(legacyStudioSettings);
+  let updateStatus: UpdateStatus = {
+    enabled: false,
+    currentVersion: "",
+    availableVersion: null,
+    automaticChecks: true,
+    automaticDownloads: false,
+    prereleases: studioSettings.updates.prereleases,
+    lastCheck: null,
+  };
   let studioSettingsBackendAvailable = false;
   let studioSettingsSaveQueue: Promise<void> = Promise.resolve();
   try {
@@ -170,6 +180,12 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onTerminalBrowse(field) {
       void browseTerminalExecutable(field);
     },
+    onCheckForUpdates() {
+      void checkForUpdates();
+    },
+    onUpdateSettingsChange(settings) {
+      void saveUpdateSettings(settings);
+    },
     onTabChange(tab) {
       if (tab === "presets") {
         void ensureAgentPresets(true);
@@ -180,6 +196,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
         settingsDialog.showTerminalSettings(studioSettings.terminal, { preserveDirty: true });
       }
       if (tab === "sync") void refreshPiSyncInfo();
+      if (tab === "updates") void refreshUpdateStatus();
     },
     onClose() {
       agentPresetSettings.resetView();
@@ -192,6 +209,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
   settingsDialog.setToolDisplay(toolDisplaySettings);
   settingsDialog.showTerminalSettings(studioSettings.terminal);
   settingsDialog.renderSync(syncViewState);
+  settingsDialog.renderUpdate(updateStatus);
+  onUpdateChanged((status) => {
+    applyUpdateStatus(status);
+  });
+  void refreshUpdateStatus();
   const presetSelector = createPresetSelector({
     onOpen() {
       void ensureAgentPresets();
@@ -883,6 +905,52 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
   }
 
+  async function refreshUpdateStatus(): Promise<void> {
+    try {
+      applyUpdateStatus(await studioApi.getUpdateStatus());
+    } catch (cause) {
+      settingsDialog.showUpdateError(errorText(cause));
+    }
+  }
+
+  function applyUpdateStatus(status: UpdateStatus): void {
+    updateStatus = status;
+    studioSettings = { ...studioSettings, updates: { prereleases: status.prereleases } };
+    settingsDialog.renderUpdate(updateStatus);
+  }
+
+  async function checkForUpdates(): Promise<void> {
+    settingsDialog.setUpdateBusy(true);
+    settingsDialog.showUpdateError("");
+    try {
+      await studioApi.checkForUpdates();
+    } catch (cause) {
+      settingsDialog.showUpdateError(errorText(cause));
+    } finally {
+      settingsDialog.setUpdateBusy(false);
+    }
+  }
+
+  async function saveUpdateSettings(settings: UpdateSettings): Promise<void> {
+    const previous = updateStatus;
+    const previousSettings = studioSettings;
+    updateStatus = { ...updateStatus, ...settings };
+    studioSettings = { ...studioSettings, updates: { prereleases: settings.prereleases } };
+    settingsDialog.setUpdateBusy(true);
+    settingsDialog.renderUpdate(updateStatus);
+    try {
+      await studioApi.saveUpdateSettings(settings);
+      await refreshUpdateStatus();
+    } catch (cause) {
+      updateStatus = previous;
+      studioSettings = previousSettings;
+      settingsDialog.renderUpdate(updateStatus);
+      settingsDialog.showUpdateError(errorText(cause));
+    } finally {
+      settingsDialog.setUpdateBusy(false);
+    }
+  }
+
   function openSettings(tab: SettingsTab = "appearance"): void {
     settingsDialog.setTheme(currentTheme);
     settingsDialog.open(tab);
@@ -893,6 +961,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       settingsDialog.showTerminalSettings(studioSettings.terminal, { preserveDirty: true });
     }
     if (tab === "sync") void refreshPiSyncInfo();
+    if (tab === "updates") void refreshUpdateStatus();
   }
 
   async function refreshAuthProviders(): Promise<void> {

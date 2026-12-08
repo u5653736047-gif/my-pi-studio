@@ -150,11 +150,16 @@ export interface StudioSettings {
   testModelAccepted: boolean;
   toolDisplay: StudioToolDisplaySettings;
   terminal: TerminalSettings;
+  updates: StudioUpdateSettings;
 }
 
 export interface StudioToolDisplaySettings {
   successExpansion: string;
   failureExpansion: string;
+}
+
+export interface StudioUpdateSettings {
+  prereleases: boolean;
 }
 
 export interface TerminalSettings {
@@ -163,11 +168,35 @@ export interface TerminalSettings {
   powerShellPath: string;
 }
 
+/**
+ * UpdateSettings are the update choices of the settings dialog. The updater
+ * plugin keeps automatic checks and downloads in updater.json; the beta
+ * channel belongs to Pi Studio's settings file.
+ */
+export interface UpdateSettings {
+  automaticChecks: boolean;
+  automaticDownloads: boolean;
+  prereleases: boolean;
+}
+
+/** UpdateStatus is what the settings dialog shows about updates. */
+export interface UpdateStatus {
+  enabled: boolean;
+  currentVersion: string;
+  availableVersion?: string;
+  automaticChecks: boolean;
+  automaticDownloads: boolean;
+  prereleases: boolean;
+  lastCheck?: string;
+}
+
 // ---- Services ----
 
 export const Studio = {
   answerAuthPrompt: bind<[string, string], void>("Studio.AnswerAuthPrompt", (promptID: string, value: string) => [promptID, value]),
   cancelAuthLogin: bind<[string], void>("Studio.CancelAuthLogin", (loginID: string) => [loginID]),
+  /** CheckForUpdates opens the updater window and checks for a new version. */
+  checkForUpdates: bind<[], void>("Studio.CheckForUpdates", () => []),
   compactSession: bind<[string], void>("Studio.CompactSession", (sessionID: string) => [sessionID]),
   createAgentPreset: bind<[AgentPresetInput], AgentPreset>("Studio.CreateAgentPreset", (input: AgentPresetInput) => [input]),
   createSession: bind<[CreateSessionInput], SessionInfo>("Studio.CreateSession", (input: CreateSessionInput) => [input]),
@@ -177,6 +206,8 @@ export const Studio = {
   forkSession: bind<[ForkSessionInput], SessionInfo>("Studio.ForkSession", (input: ForkSessionInput) => [input]),
   getPiSyncInfo: bind<[], PiSyncInfo>("Studio.GetPiSyncInfo", () => []),
   getStudioSettings: bind<[], StudioSettings>("Studio.GetStudioSettings", () => []),
+  /** GetUpdateStatus returns the running version and the update preferences. */
+  getUpdateStatus: bind<[], UpdateStatus>("Studio.GetUpdateStatus", () => []),
   hasStudioSettings: bind<[], boolean>("Studio.HasStudioSettings", () => []),
   importFromPi: bind<[], PiSyncSummary>("Studio.ImportFromPi", () => []),
   listAgentPresets: bind<[], AgentPreset[]>("Studio.ListAgentPresets", () => []),
@@ -191,6 +222,11 @@ export const Studio = {
   removeAuthCredential: bind<[string], void>("Studio.RemoveAuthCredential", (providerID: string) => [providerID]),
   renameSession: bind<[string, string], void>("Studio.RenameSession", (sessionID: string, name: string) => [sessionID, name]),
   saveStudioSettings: bind<[StudioSettings], void>("Studio.SaveStudioSettings", (input: StudioSettings) => [input]),
+  /**
+   * SaveUpdateSettings stores the beta choice and applies every preference to
+   * the running updater.
+   */
+  saveUpdateSettings: bind<[UpdateSettings], void>("Studio.SaveUpdateSettings", (input: UpdateSettings) => [input]),
   sendPrompt: bind<[string, string], void>("Studio.SendPrompt", (sessionID: string, message: string) => [sessionID, message]),
   sessionEvents: bind<[string], SessionEvent[]>("Studio.SessionEvents", (sessionID: string) => [sessionID]),
   setSessionModel: bind<[string, ModelSelection], void>("Studio.SetSessionModel", (sessionID: string, selection: ModelSelection) => [sessionID, selection]),
@@ -211,4 +247,5 @@ export const events = {
   sessionEvent: event<SessionEvent>("session:event"),
   authPrompt: event<AuthPromptRequest>("auth:prompt"),
   authLoginResult: event<AuthLoginResult>("auth:loginResult"),
+  updateChanged: event<UpdateStatus>("update:changed"),
 } as const;

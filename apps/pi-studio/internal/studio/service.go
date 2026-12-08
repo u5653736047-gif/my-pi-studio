@@ -40,6 +40,7 @@ type Service struct {
 	OnSessionEvent    func(SessionEvent)
 	OnAuthPrompt      func(AuthPromptRequest)
 	OnAuthLoginResult func(AuthLoginResult)
+	OnUpdateChanged   func(UpdateStatus)
 }
 
 type sessionState struct {
