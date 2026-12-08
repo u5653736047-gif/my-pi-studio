@@ -930,8 +930,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
   function isToolAutoExpanded(block: ToolConversationBlock): boolean {
     if (block.parentToolCallId) return false;
-    if (block.status === "preparing" || block.status === "pending" || block.status === "running") return true;
-    if (block.status === "stopped") return true;
+    if (block.status !== "completed" && block.status !== "failed") return false;
     const settings = currentState.toolDisplay ?? defaultToolDisplaySettings;
     const failed = block.status === "failed" || block.isError;
     return failed ? settings.failureExpansion === "expanded" : settings.successExpansion === "expanded";
