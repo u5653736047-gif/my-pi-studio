@@ -55,6 +55,10 @@ type Command = {
   value?: string;
   settings?: unknown;
   terminal?: unknown;
+  targetAgentDir?: string;
+  targetCwd?: string;
+  entryId?: string;
+  messageTimestamp?: number;
 };
 
 type TerminalSettings = {
@@ -516,6 +520,73 @@ function publishSessionDisplayName(sessionId: string, hosted: HostedSession, fal
   hostEvent("session_display_name", { name }, sessionId);
 }
 
+function syncSessionDisplayName(hosted: HostedSession, command: Command): void {
+  const requestedName = command.name?.trim();
+  if (!requestedName) return;
+  if (currentSessionDisplayName(hosted) === requestedName) return;
+  hosted.session.setSessionName(requestedName);
+}
+
+async function renameSession(command: Command) {
+  const sessionId = requireSessionId(command);
+  const name = command.name?.replace(/[\r\n]+/g, " ").trim();
+  if (!name) throw new Error("rename_session requires a non-empty name");
+  const hosted = sessions.get(sessionId);
+  if (hosted) {
+    if (currentSessionDisplayName(hosted) !== name) hosted.session.setSessionName(name);
+    return { renamed: true, deferred: false };
+  }
+  const sessionFile = command.sessionFile?.trim();
+  if (!sessionFile) return { renamed: false, deferred: true };
+  const sourceStat = await stat(sessionFile).catch(() => undefined);
+  if (!sourceStat?.isFile()) return { renamed: false, deferred: true };
+  if (!command.agentDir || !command.cwd) throw new Error("rename_session requires agentDir and cwd");
+  const manager = SessionManager.open(sessionFile, join(command.agentDir, "sessions"), command.cwd);
+  if (manager.getSessionName() !== name) manager.appendSessionInfo(name);
+  return { renamed: true, deferred: false };
+}
+
+function publishAssistantMessagePersisted(sessionId: string, hosted: HostedSession, message: any): void {
+  if (message?.role !== "assistant") return;
+  const timestamp = typeof message.timestamp === "number" && Number.isFinite(message.timestamp)
+    ? message.timestamp
+    : undefined;
+  queueMicrotask(() => {
+    try {
+      const entries = hosted.sessionManager?.getEntries?.() ?? [];
+      let persisted: any;
+      for (let index = entries.length - 1; index >= 0; index -= 1) {
+        const entry = entries[index];
+        if (entry?.type === "message" && entry.message === message) {
+          persisted = entry;
+          break;
+        }
+      }
+      if (!persisted && timestamp !== undefined) {
+        for (let index = entries.length - 1; index >= 0; index -= 1) {
+          const entry = entries[index];
+          if (
+            entry?.type === "message"
+            && entry.message?.role === "assistant"
+            && entry.message.timestamp === timestamp
+          ) {
+            persisted = entry;
+            break;
+          }
+        }
+      }
+      if (!persisted?.id) return;
+      hostEvent("message_persisted", {
+        entryId: persisted.id,
+        role: "assistant",
+        ...(timestamp !== undefined ? { timestamp } : {}),
+      }, sessionId);
+    } catch (error) {
+      console.error(error);
+    }
+  });
+}
+
 function finiteNumber(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
@@ -638,6 +709,7 @@ async function ensureSession(command: Command) {
   const existing = sessions.get(sessionId);
   if (existing) {
     await reconcileModel(sessionId, existing, command);
+    syncSessionDisplayName(existing, command);
     return describeSession(sessionId, existing, command);
   }
 
@@ -722,14 +794,16 @@ async function ensureSession(command: Command) {
     if (event?.type === "message_end" && event.message?.role === "user") {
       publishSessionDisplayName(sessionId, hosted, messageText(event.message.content));
     }
+    if (event?.type === "message_end" && event.message?.role === "assistant") {
+      publishAssistantMessagePersisted(sessionId, hosted, event.message);
+    }
     if (event?.type === "message_end" || event?.type === "compaction_end") {
       publishSessionStats(sessionId, hosted, true);
     }
   });
   sessions.set(sessionId, hosted);
 
-  const requestedName = command.name?.trim();
-  if (requestedName) result.session.setSessionName(requestedName);
+  syncSessionDisplayName(hosted, command);
   publishSessionDisplayName(sessionId, hosted);
   publishSessionStats(sessionId, hosted);
 
@@ -826,6 +900,66 @@ async function setSessionModel(command: Command) {
   await reconcileModel(sessionId, hosted, command);
   publishSessionStats(sessionId, hosted);
   return describeSession(sessionId, hosted, command);
+}
+
+function resolveForkLeafId(manager: any, command: Command): string {
+  const entryId = command.entryId?.trim();
+  const hasTimestamp = typeof command.messageTimestamp === "number" && Number.isFinite(command.messageTimestamp) && command.messageTimestamp !== 0;
+  if (entryId) {
+    const entry = manager.getEntry(entryId);
+    if (entry) {
+      if (entry.type !== "message" || entry.message?.role !== "assistant") {
+        throw new Error(`Entry is not an assistant message: ${entryId}`);
+      }
+      return entryId;
+    }
+    if (!hasTimestamp) throw new Error(`Assistant message entry not found: ${entryId}`);
+  }
+  if (hasTimestamp) {
+    const entries = manager.getEntries();
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+      const entry = entries[index];
+      if (
+        entry?.type === "message"
+        && entry.message?.role === "assistant"
+        && entry.message.timestamp === command.messageTimestamp
+      ) {
+        if (!entry.id) break;
+        return entry.id;
+      }
+    }
+    throw new Error(`Assistant message timestamp not found: ${command.messageTimestamp}`);
+  }
+  const leafId = manager.getLeafId();
+  if (!leafId) throw new Error("Session has no entries to fork");
+  return leafId;
+}
+
+async function forkSession(command: Command) {
+  const sourceFile = command.sessionFile?.trim();
+  if (!sourceFile) throw new Error("fork_session requires sessionFile");
+  const targetAgentDir = command.targetAgentDir?.trim();
+  if (!targetAgentDir) throw new Error("fork_session requires targetAgentDir");
+  const targetCwd = command.targetCwd?.trim();
+  if (!targetCwd) throw new Error("fork_session requires targetCwd");
+
+  const sourceStat = await stat(sourceFile).catch(() => undefined);
+  if (!sourceStat?.isFile()) throw new Error(`source session file does not exist: ${sourceFile}`);
+  const cwdStat = await stat(targetCwd).catch(() => undefined);
+  if (!cwdStat?.isDirectory()) throw new Error(`target cwd is not a directory: ${targetCwd}`);
+  await mkdir(targetAgentDir, { recursive: true });
+
+  const manager = SessionManager.open(sourceFile, join(targetAgentDir, "sessions"), targetCwd);
+  const leafId = resolveForkLeafId(manager, command);
+  const sessionFile = manager.createBranchedSession(leafId);
+  if (!sessionFile) throw new Error("fork did not create a session file");
+  const name = command.name?.trim();
+  if (name) manager.appendSessionInfo(name);
+  return {
+    sessionId: manager.getSessionId(),
+    sessionFile,
+    leafId,
+  };
 }
 
 async function disposeOne(sessionId: string, hosted: HostedSession) {
@@ -1057,6 +1191,22 @@ async function handleCommand(command: Command) {
     case "terminal_config":
       respond(command.id, true, applyTerminalConfig(command));
       return;
+    case "rename_session":
+      respond(command.id, true, await renameSession(command));
+      return;
+    case "fork_session":
+      respond(command.id, true, await forkSession(command));
+      return;
+    case "dispose_session": {
+      const sessionId = requireSessionId(command);
+      const hosted = sessions.get(sessionId);
+      if (hosted?.activePrompt || hosted?.activeCompaction) {
+        throw new Error("session is still active");
+      }
+      if (hosted) await disposeOne(sessionId, hosted);
+      respond(command.id, true, { disposed: hosted !== undefined });
+      return;
+    }
     case "abort": {
       const hosted = requireHostedSession(command);
       await hosted.session.abort();

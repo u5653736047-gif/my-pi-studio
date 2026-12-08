@@ -63,6 +63,12 @@ export interface CreateSessionInput {
   tools?: string[];
 }
 
+export interface ForkSessionInput {
+  sessionId: string;
+  entryId?: string;
+  messageTimestamp?: number;
+}
+
 export interface ModelInfo {
   id: string;
   name: string;
@@ -166,7 +172,9 @@ export const Studio = {
   createAgentPreset: bind<[AgentPresetInput], AgentPreset>("Studio.CreateAgentPreset", (input: AgentPresetInput) => [input]),
   createSession: bind<[CreateSessionInput], SessionInfo>("Studio.CreateSession", (input: CreateSessionInput) => [input]),
   deleteAgentPreset: bind<[string], void>("Studio.DeleteAgentPreset", (id: string) => [id]),
+  deleteSession: bind<[string], void>("Studio.DeleteSession", (sessionID: string) => [sessionID]),
   exportToPi: bind<[PiSyncOptions], PiSyncSummary>("Studio.ExportToPi", (options: PiSyncOptions) => [options]),
+  forkSession: bind<[ForkSessionInput], SessionInfo>("Studio.ForkSession", (input: ForkSessionInput) => [input]),
   getPiSyncInfo: bind<[], PiSyncInfo>("Studio.GetPiSyncInfo", () => []),
   getStudioSettings: bind<[], StudioSettings>("Studio.GetStudioSettings", () => []),
   hasStudioSettings: bind<[], boolean>("Studio.HasStudioSettings", () => []),
@@ -181,6 +189,7 @@ export const Studio = {
   pickTerminalExecutable: bind<[], string>("Studio.PickTerminalExecutable", () => []),
   projectSessions: bind<[string], SessionInfo[]>("Studio.ProjectSessions", (projectPath: string) => [projectPath]),
   removeAuthCredential: bind<[string], void>("Studio.RemoveAuthCredential", (providerID: string) => [providerID]),
+  renameSession: bind<[string, string], void>("Studio.RenameSession", (sessionID: string, name: string) => [sessionID, name]),
   saveStudioSettings: bind<[StudioSettings], void>("Studio.SaveStudioSettings", (input: StudioSettings) => [input]),
   sendPrompt: bind<[string, string], void>("Studio.SendPrompt", (sessionID: string, message: string) => [sessionID, message]),
   sessionEvents: bind<[string], SessionEvent[]>("Studio.SessionEvents", (sessionID: string) => [sessionID]),

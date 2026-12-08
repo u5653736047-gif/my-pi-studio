@@ -19,6 +19,12 @@ type CreateSessionInput struct {
 	Tools          []string `json:"tools,omitempty"`
 }
 
+type ForkSessionInput struct {
+	SessionID        string `json:"sessionId"`
+	EntryID          string `json:"entryId,omitempty"`
+	MessageTimestamp int64  `json:"messageTimestamp,omitempty"`
+}
+
 type SessionInfo struct {
 	ID              string   `json:"id"`
 	Name            string   `json:"name"`

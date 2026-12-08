@@ -219,6 +219,21 @@ func TestLegacyUserDataFallback(t *testing.T) {
 	if strings.Contains(string(legacyRaw), created.ID) {
 		t.Fatal("legacy agent-presets.json should not be modified")
 	}
+
+	if err := service.DeleteSession(legacySessionID); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewServiceWithLegacyUserData(legacyDir)
+	defer restarted.ShutdownAll()
+	if len(restarted.ListSessions()) != 0 {
+		t.Fatal("restart restored a deleted session")
+	}
+	if _, err := os.Stat(filepath.Join(primaryDir, "sessions", legacySessionID)); !os.IsNotExist(err) {
+		t.Fatalf("migration recreated the deleted session directory: %v", err)
+	}
+	if !fileExists(filepath.Join(legacySessionDir, "session.json")) {
+		t.Fatal("delete removed the legacy session backup")
+	}
 }
 
 func TestSessionToolsSnapshotAndNonLsFaux(t *testing.T) {

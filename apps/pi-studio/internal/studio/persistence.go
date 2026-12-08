@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -393,4 +394,171 @@ func validSessionID(sessionID string) bool {
 		return false
 	}
 	return true
+}
+
+func copyForkEvents(events []SessionEvent, targetSessionID string, input ForkSessionInput) ([]SessionEvent, error) {
+	end := len(events)
+	if input.EntryID != "" || input.MessageTimestamp != 0 {
+		pivot := findForkPivot(events, input)
+		if pivot < 0 {
+			return nil, errors.New("找不到要分叉的回复")
+		}
+		message := piAssistantMessage(events[pivot])
+		if message == nil {
+			return nil, errors.New("分叉目标不是 Assistant 回复")
+		}
+		if stopReason, _ := message["stopReason"].(string); stopReason == "toolUse" || stopReason == "error" {
+			return nil, errors.New("只能从成功完成的最终回复分叉")
+		}
+		if errorMessage, _ := message["errorMessage"].(string); errorMessage != "" {
+			return nil, errors.New("只能从成功完成的最终回复分叉")
+		}
+		end = -1
+		for index := pivot + 1; index < len(events); index++ {
+			if events[index].Kind == "user" && events[index].Name == "prompt" {
+				break
+			}
+			if successfulPromptDone(events[index]) {
+				end = index + 1
+				break
+			}
+		}
+		if end < 0 {
+			return nil, errors.New("找不到这条回复完成时的运行边界")
+		}
+	}
+	copied := make([]SessionEvent, end)
+	for index, event := range events[:end] {
+		event.SessionID = targetSessionID
+		copied[index] = event
+	}
+	return copied, nil
+}
+
+func findForkPivot(events []SessionEvent, input ForkSessionInput) int {
+	if input.EntryID != "" {
+		for index, event := range events {
+			if event.Kind != "host" || event.Name != "message_persisted" {
+				continue
+			}
+			data, ok := event.Data.(map[string]any)
+			if !ok {
+				continue
+			}
+			if entryID, _ := data["entryId"].(string); entryID != input.EntryID {
+				continue
+			}
+			timestamp := input.MessageTimestamp
+			if timestamp == 0 {
+				if value, ok := integerJSONValue(data["timestamp"]); ok {
+					timestamp = value
+				}
+			}
+			for messageIndex := index - 1; messageIndex >= 0; messageIndex-- {
+				if timestamp != 0 {
+					if piAssistantMessageTimestamp(events[messageIndex]) == timestamp {
+						return messageIndex
+					}
+					continue
+				}
+				if piAssistantMessage(events[messageIndex]) != nil {
+					return messageIndex
+				}
+			}
+			return -1
+		}
+	}
+	if input.MessageTimestamp != 0 {
+		for index, event := range events {
+			if piAssistantMessageTimestamp(event) == input.MessageTimestamp {
+				return index
+			}
+		}
+	}
+	return -1
+}
+
+func piAssistantMessage(event SessionEvent) map[string]any {
+	if event.Kind != "pi" || event.Name != "message_end" {
+		return nil
+	}
+	data, ok := event.Data.(map[string]any)
+	if !ok {
+		return nil
+	}
+	message, ok := data["message"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	if role, _ := message["role"].(string); role != "assistant" {
+		return nil
+	}
+	return message
+}
+
+func piAssistantMessageTimestamp(event SessionEvent) int64 {
+	message := piAssistantMessage(event)
+	if message == nil {
+		return 0
+	}
+	value, ok := integerJSONValue(message["timestamp"])
+	if !ok {
+		return 0
+	}
+	return value
+}
+
+func integerJSONValue(value any) (int64, bool) {
+	switch typed := value.(type) {
+	case float64:
+		if math.Trunc(typed) != typed || typed > math.MaxInt64 || typed < math.MinInt64 {
+			return 0, false
+		}
+		return int64(typed), true
+	case int64:
+		return typed, true
+	case int:
+		return int64(typed), true
+	case json.Number:
+		parsed, err := typed.Int64()
+		return parsed, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func successfulPromptDone(event SessionEvent) bool {
+	if event.Kind != "host" || event.Name != "prompt_done" {
+		return false
+	}
+	data, ok := event.Data.(map[string]any)
+	if !ok {
+		return false
+	}
+	success, _ := data["success"].(bool)
+	return success
+}
+
+func writeForkEventLog(path string, events []SessionEvent) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	var data bytes.Buffer
+	for _, event := range events {
+		line, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		data.Write(line)
+		data.WriteByte('\n')
+	}
+	temporary := path + ".tmp"
+	if err := os.WriteFile(temporary, data.Bytes(), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		_ = os.Remove(temporary)
+		return err
+	}
+	return nil
 }

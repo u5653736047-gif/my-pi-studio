@@ -53,6 +53,10 @@ func studioSettingsPath(userData string) string {
 	return filepath.Join(userData, "studio-settings.json")
 }
 
+func deletedSessionPath(userData, sessionID string) string {
+	return filepath.Join(userData, "deleted-sessions", sessionID)
+}
+
 func piAgentDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -94,7 +98,7 @@ func MigrateUserData(userData string, legacyRoots []string) error {
 				errs = append(errs, fmt.Errorf("%s: %w", name, err))
 			}
 		}
-		if err := copyTreeIfMissing(filepath.Join(root, "sessions"), filepath.Join(userData, "sessions")); err != nil {
+		if err := migrateSessionFiles(filepath.Join(root, "sessions"), userData); err != nil {
 			errs = append(errs, fmt.Errorf("sessions: %w", err))
 		}
 		for _, name := range []string{authFileName, modelsFileName, modelsStoreFileName, settingsFileName} {
@@ -172,7 +176,8 @@ func copyFileAtomic(source, target string, perm os.FileMode) error {
 	return nil
 }
 
-func copyTreeIfMissing(sourceRoot, targetRoot string) error {
+func migrateSessionFiles(sourceRoot, userData string) error {
+	targetRoot := filepath.Join(userData, "sessions")
 	info, err := os.Stat(sourceRoot)
 	if err != nil || !info.IsDir() {
 		return nil
@@ -189,6 +194,15 @@ func copyTreeIfMissing(sourceRoot, targetRoot string) error {
 		}
 		target := filepath.Join(targetRoot, relative)
 		if entry.IsDir() {
+			if filepath.Dir(relative) == "." {
+				_, err := os.Stat(deletedSessionPath(userData, relative))
+				if err == nil {
+					return filepath.SkipDir
+				}
+				if !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+			}
 			if err := os.MkdirAll(target, 0o700); err != nil {
 				errs = append(errs, err)
 			}

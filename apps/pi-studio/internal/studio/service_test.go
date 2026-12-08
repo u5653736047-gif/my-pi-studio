@@ -999,3 +999,328 @@ func waitFor(t *testing.T, timeout time.Duration, done func() bool) {
 	}
 	t.Fatal("condition was not met before timeout")
 }
+
+func TestRenameSessionPersistsNormalizedName(t *testing.T) {
+	service, tempDir := newValidationService(t)
+	projectPath := makeProject(t, tempDir, "project")
+	info := createTestSession(t, service, projectPath)
+
+	if err := service.RenameSession(info.ID, "  第一行\n第二行  "); err != nil {
+		t.Fatal(err)
+	}
+	if got := currentSessionName(service, info.ID); got != "第一行 第二行" {
+		t.Fatalf("renamed session name: %q", got)
+	}
+	stored, err := readStoredSession(filepath.Join(tempDir, "user-data", "sessions", info.ID, "session.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Name != "第一行 第二行" {
+		t.Fatalf("persisted session name: %q", stored.Name)
+	}
+	if !hasEvent(service.SessionEvents(info.ID), "system", "session_renamed") {
+		t.Fatal("rename did not record session_renamed")
+	}
+	if err := service.RenameSession(info.ID, " \n\t "); err == nil {
+		t.Fatal("empty rename did not fail")
+	}
+}
+
+func TestDeleteSessionRemovesOnlySessionStorage(t *testing.T) {
+	service, tempDir := newValidationService(t)
+	projectPath := makeProject(t, tempDir, "project")
+	markerPath := filepath.Join(projectPath, "keep.txt")
+	if err := os.WriteFile(markerPath, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info := createTestSession(t, service, projectPath)
+	sessionDir := filepath.Join(tempDir, "user-data", "sessions", info.ID)
+
+	if err := service.DeleteSession(info.ID); err != nil {
+		t.Fatal(err)
+	}
+	if currentSessionState(service, info.ID) != "" {
+		t.Fatal("deleted session remains in memory")
+	}
+	if _, err := os.Stat(sessionDir); !os.IsNotExist(err) {
+		t.Fatalf("session directory still exists: %v", err)
+	}
+	if _, err := os.Stat(markerPath); err != nil {
+		t.Fatalf("delete removed project content: %v", err)
+	}
+	if len(service.SessionEvents(info.ID)) != 0 {
+		t.Fatal("deleted session events remain in memory")
+	}
+
+	restored := NewService()
+	t.Cleanup(restored.ShutdownAll)
+	if len(restored.ListSessions()) != 0 {
+		t.Fatal("deleted session was restored")
+	}
+}
+
+func TestDeleteSessionRejectsBusySession(t *testing.T) {
+	service, tempDir := newValidationService(t)
+	projectPath := makeProject(t, tempDir, "project")
+	info := createTestSession(t, service, projectPath)
+	service.mutateSession(info.ID, func(state *sessionState) {
+		state.info.State = SessionBusy
+	})
+	if err := service.DeleteSession(info.ID); err == nil {
+		t.Fatal("busy session delete did not fail")
+	}
+	if currentSessionState(service, info.ID) != SessionBusy {
+		t.Fatal("failed delete changed the busy session state")
+	}
+	if _, err := os.Stat(filepath.Join(tempDir, "user-data", "sessions", info.ID)); err != nil {
+		t.Fatalf("failed delete removed session storage: %v", err)
+	}
+}
+
+func TestActiveForkRejectsConflictingOperations(t *testing.T) {
+	service, tempDir := newValidationService(t)
+	projectPath := makeProject(t, tempDir, "project")
+	info := createTestSession(t, service, projectPath)
+	service.mutateSession(info.ID, func(state *sessionState) {
+		state.forking = true
+	})
+	if err := service.SendPrompt(info.ID, "分叉期间发送"); err == nil {
+		t.Fatal("prompt during fork did not fail")
+	}
+	if err := service.DeleteSession(info.ID); err == nil {
+		t.Fatal("delete during fork did not fail")
+	}
+	if err := service.RenameSession(info.ID, "分叉期间重命名"); err == nil {
+		t.Fatal("rename during fork did not fail")
+	}
+	if err := service.CompactSession(info.ID); err == nil {
+		t.Fatal("compact during fork did not fail")
+	}
+	if err := service.SetSessionModel(info.ID, ModelSelection{ProviderID: "faux", ModelID: "faux"}); err == nil {
+		t.Fatal("model change during fork did not fail")
+	}
+	service.mutateSession(info.ID, func(state *sessionState) {
+		state.forking = false
+	})
+	if err := service.RenameSession(info.ID, "分叉结束"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCopyForkEventsCutoff(t *testing.T) {
+	events := []SessionEvent{
+		{Sequence: 1, SessionID: "source", Kind: "system", Name: "create_start"},
+		{Sequence: 2, SessionID: "source", Kind: "user", Name: "prompt"},
+		{Sequence: 3, SessionID: "source", Kind: "pi", Name: "message_end", Data: map[string]any{"message": map[string]any{"role": "assistant", "timestamp": float64(1234)}}},
+		{Sequence: 4, SessionID: "source", Kind: "host", Name: "message_persisted", Data: map[string]any{"entryId": "entry-final", "role": "assistant", "timestamp": float64(1234)}},
+		{Sequence: 5, SessionID: "source", Kind: "host", Name: "prompt_done", Data: map[string]any{"success": true}},
+		{Sequence: 6, SessionID: "source", Kind: "user", Name: "prompt"},
+		{Sequence: 7, SessionID: "source", Kind: "host", Name: "prompt_done", Data: map[string]any{"success": true}},
+	}
+	copied, err := copyForkEvents(events, "fork", ForkSessionInput{EntryID: "entry-final", MessageTimestamp: 1234})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(copied) != 5 {
+		t.Fatalf("copied event count: %d", len(copied))
+	}
+	for _, event := range copied {
+		if event.SessionID != "fork" {
+			t.Fatalf("copied event session id: %q", event.SessionID)
+		}
+	}
+	if copied[len(copied)-1].Name != "prompt_done" {
+		t.Fatalf("last copied event: %s", copied[len(copied)-1].Name)
+	}
+
+	copied, err = copyForkEvents(events, "fork", ForkSessionInput{MessageTimestamp: 1234})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(copied) != 5 {
+		t.Fatalf("timestamp fallback copied event count: %d", len(copied))
+	}
+	if _, err := copyForkEvents(events, "fork", ForkSessionInput{EntryID: "missing"}); err == nil {
+		t.Fatal("missing fork target did not fail")
+	}
+	if _, err := copyForkEvents(events[:4], "fork", ForkSessionInput{EntryID: "entry-final"}); err == nil {
+		t.Fatal("missing completion boundary did not fail")
+	}
+	toolUseEvents := append([]SessionEvent(nil), events...)
+	toolUseEvents[2].Data = map[string]any{"message": map[string]any{"role": "assistant", "timestamp": float64(1234), "stopReason": "toolUse"}}
+	if _, err := copyForkEvents(toolUseEvents, "fork", ForkSessionInput{MessageTimestamp: 1234}); err == nil {
+		t.Fatal("tool-use fork target did not fail")
+	}
+	full, err := copyForkEvents(events, "fork", ForkSessionInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(full) != len(events) {
+		t.Fatalf("full fork copied event count: %d", len(full))
+	}
+}
+
+func TestRenameHostedSessionWritesPiSessionName(t *testing.T) {
+	service, tempDir := newTestService(t)
+	projectPath := makeProject(t, tempDir, "project")
+	info := createTestSession(t, service, projectPath)
+	if err := service.SendPrompt(info.ID, "重命名测试"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, func() bool {
+		return promptDoneCount(service, info.ID) == 1 && currentSessionState(service, info.ID) == SessionRunning
+	})
+	if err := service.RenameSession(info.ID, "新的会话名称"); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(currentSessionFile(service, info.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "新的会话名称") {
+		t.Fatal("rename did not update the Pi session file")
+	}
+}
+
+func TestForkSessionFromCompletedReply(t *testing.T) {
+	service, tempDir := newTestService(t)
+	projectPath := makeProject(t, tempDir, "project")
+	source := createTestSession(t, service, projectPath)
+
+	firstPrompt := "第一轮分叉测试"
+	secondPrompt := "第二轮不应复制"
+	if err := service.SendPrompt(source.ID, firstPrompt); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, func() bool {
+		return promptDoneCount(service, source.ID) == 1 && currentSessionState(service, source.ID) == SessionRunning
+	})
+	if err := service.SendPrompt(source.ID, secondPrompt); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, func() bool {
+		return promptDoneCount(service, source.ID) == 2 && currentSessionState(service, source.ID) == SessionRunning
+	})
+
+	events := service.SessionEvents(source.ID)
+	firstDone := -1
+	for index, event := range events {
+		if successfulPromptDone(event) {
+			firstDone = index
+			break
+		}
+	}
+	if firstDone < 0 {
+		t.Fatal("missing first prompt_done")
+	}
+	targetMessage := -1
+	var targetTimestamp int64
+	for index := firstDone - 1; index >= 0; index-- {
+		if timestamp := piAssistantMessageTimestamp(events[index]); timestamp != 0 {
+			targetMessage = index
+			targetTimestamp = timestamp
+			break
+		}
+	}
+	if targetMessage < 0 {
+		t.Fatal("missing target assistant message")
+	}
+	targetEntryID := ""
+	for index := targetMessage + 1; index < firstDone; index++ {
+		event := events[index]
+		if event.Kind != "host" || event.Name != "message_persisted" {
+			continue
+		}
+		data, ok := event.Data.(map[string]any)
+		if !ok {
+			continue
+		}
+		if entryID, _ := data["entryId"].(string); entryID != "" {
+			targetEntryID = entryID
+		}
+	}
+	if targetEntryID == "" {
+		t.Fatal("missing message_persisted entry id")
+	}
+
+	forked, err := service.ForkSession(ForkSessionInput{
+		SessionID:        source.ID,
+		EntryID:          targetEntryID,
+		MessageTimestamp: targetTimestamp,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forked.ID == source.ID {
+		t.Fatal("fork reused the source session id")
+	}
+	if forked.State != SessionRunning || !forked.HasUserMessages {
+		t.Fatalf("unexpected fork state: %s userMessages=%v", forked.State, forked.HasUserMessages)
+	}
+	if forked.ProjectPath != source.ProjectPath {
+		t.Fatal("fork did not preserve project path")
+	}
+	if forked.Name != currentSessionName(service, source.ID)+"（分叉）" {
+		t.Fatalf("fork name: %q", forked.Name)
+	}
+
+	forkFile := currentSessionFile(service, forked.ID)
+	expectedSessionRoot := filepath.Join(tempDir, "user-data", "sessions", forked.ID, "agent", "sessions")
+	if !samePath(filepath.Dir(forkFile), expectedSessionRoot) {
+		t.Fatalf("fork file is outside target session directory: %s", forkFile)
+	}
+	content, err := os.ReadFile(forkFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(content)
+	if !strings.Contains(text, firstPrompt) {
+		t.Fatal("fork file misses the first prompt")
+	}
+	if strings.Contains(text, secondPrompt) {
+		t.Fatal("fork file contains content after the fork point")
+	}
+
+	forkEvents := service.SessionEvents(forked.ID)
+	forkMarker := -1
+	for index, event := range forkEvents {
+		if event.Kind == "system" && event.Name == "session_forked" {
+			forkMarker = index
+			break
+		}
+	}
+	if forkMarker <= 0 {
+		t.Fatal("missing session_forked event")
+	}
+	copied := forkEvents[:forkMarker]
+	if len(copied) == 0 || !successfulPromptDone(copied[len(copied)-1]) {
+		t.Fatal("copied events do not end at the completing prompt_done")
+	}
+	userPrompts := 0
+	for _, event := range copied {
+		if event.SessionID != forked.ID {
+			t.Fatalf("copied event session id: %q", event.SessionID)
+		}
+		if event.Kind == "user" && event.Name == "prompt" {
+			userPrompts++
+		}
+	}
+	if userPrompts != 1 {
+		t.Fatalf("copied user prompt count: %d", userPrompts)
+	}
+
+	followup := "分叉后继续"
+	if err := service.SendPrompt(forked.ID, followup); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 15*time.Second, func() bool {
+		return promptDoneCount(service, forked.ID) == 2 && currentSessionState(service, forked.ID) == SessionRunning
+	})
+	content, err = os.ReadFile(forkFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), followup) {
+		t.Fatal("fork cannot continue after the fork point")
+	}
+}

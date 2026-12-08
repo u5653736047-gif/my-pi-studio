@@ -49,7 +49,8 @@ type sessionState struct {
 	agentDir    string
 	authPath    string
 	sessionFile string
-	pendingName string
+	deleting    bool
+	forking     bool
 	opMu        sync.Mutex
 }
 
@@ -237,10 +238,9 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 			CreatedAt:       now,
 			UpdatedAt:       now,
 		},
-		sessionDir:  sessionDir,
-		agentDir:    filepath.Join(sessionDir, "agent"),
-		authPath:    authPath,
-		pendingName: name,
+		sessionDir: sessionDir,
+		agentDir:   filepath.Join(sessionDir, "agent"),
+		authPath:   authPath,
 	}
 
 	s.mu.Lock()
@@ -262,6 +262,310 @@ func (s *Service) CreateSession(input CreateSessionInput) (SessionInfo, error) {
 	return info, nil
 }
 
+func (s *Service) RenameSession(sessionID, name string) error {
+	normalized := normalizeSessionName(name)
+	if normalized == "" {
+		return errors.New("会话名称不能为空")
+	}
+
+	s.mu.Lock()
+	state, ok := s.sessions[sessionID]
+	if !ok {
+		s.mu.Unlock()
+		return errors.New("会话不存在")
+	}
+	if state.deleting {
+		s.mu.Unlock()
+		return errors.New("会话正在删除")
+	}
+	if state.forking {
+		s.mu.Unlock()
+		return errors.New("会话正在分叉，请稍后重试")
+	}
+	unchanged := state.info.Name == normalized
+	sessionFile := state.sessionFile
+	agentDir := state.agentDir
+	projectPath := state.info.ProjectPath
+	s.mu.Unlock()
+	if unchanged {
+		return nil
+	}
+
+	if host := s.runtimeIfAlive(); host != nil && sessionFile != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		response, err := host.call(ctx, map[string]any{
+			"id":          sessionID + "-rename-" + fmt.Sprint(time.Now().UnixNano()),
+			"type":        "rename_session",
+			"sessionId":   sessionID,
+			"sessionFile": sessionFile,
+			"agentDir":    agentDir,
+			"cwd":         projectPath,
+			"name":        normalized,
+		})
+		cancel()
+		if err != nil {
+			return fmt.Errorf("重命名 Pi 会话失败: %w", err)
+		}
+		if response.Success == nil || !*response.Success {
+			return fmt.Errorf("重命名 Pi 会话失败: %s", response.Error)
+		}
+	}
+
+	updated, ok := s.mutateSession(sessionID, func(state *sessionState) {
+		state.info.Name = normalized
+	})
+	if !ok {
+		return errors.New("会话不存在")
+	}
+	s.recordEvent(sessionID, "system", "session_renamed", map[string]any{"name": updated.Name})
+	return nil
+}
+
+func (s *Service) DeleteSession(sessionID string) error {
+	s.mu.Lock()
+	state, ok := s.sessions[sessionID]
+	if !ok {
+		s.mu.Unlock()
+		return errors.New("会话不存在")
+	}
+	if state.deleting {
+		s.mu.Unlock()
+		return errors.New("会话正在删除")
+	}
+	if state.forking {
+		s.mu.Unlock()
+		return errors.New("会话正在分叉，请稍后重试")
+	}
+	switch state.info.State {
+	case SessionStarting, SessionBusy, SessionStopping:
+		s.mu.Unlock()
+		return errors.New("会话正在运行，请先停止会话")
+	}
+	userData, err := s.userDataDir()
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	if !validSessionID(sessionID) || !samePath(state.sessionDir, filepath.Join(userData, "sessions", sessionID)) {
+		s.mu.Unlock()
+		return errors.New("会话目录不在用户数据目录中")
+	}
+	state.deleting = true
+	s.mu.Unlock()
+
+	fail := func(err error) error {
+		s.mu.Lock()
+		if current := s.sessions[sessionID]; current == state {
+			current.deleting = false
+		}
+		s.mu.Unlock()
+		return err
+	}
+
+	if host := s.runtimeIfAlive(); host != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		response, err := host.call(ctx, map[string]any{
+			"id":        sessionID + "-dispose-" + fmt.Sprint(time.Now().UnixNano()),
+			"type":      "dispose_session",
+			"sessionId": sessionID,
+		})
+		cancel()
+		if err != nil {
+			return fail(err)
+		}
+		if response.Success == nil || !*response.Success {
+			return fail(errors.New(response.Error))
+		}
+	}
+
+	s.closeEventLog(sessionID)
+	if err := writeFileAtomic(deletedSessionPath(userData, sessionID), nil, 0o600); err != nil {
+		return fail(err)
+	}
+	if err := os.RemoveAll(state.sessionDir); err != nil {
+		return fail(err)
+	}
+
+	s.mu.Lock()
+	if current := s.sessions[sessionID]; current == state {
+		delete(s.sessions, sessionID)
+		delete(s.events, sessionID)
+		delete(s.eventsLoaded, sessionID)
+		for index, id := range s.order {
+			if id == sessionID {
+				s.order = append(s.order[:index], s.order[index+1:]...)
+				break
+			}
+		}
+	}
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Service) ForkSession(input ForkSessionInput) (SessionInfo, error) {
+	input.SessionID = strings.TrimSpace(input.SessionID)
+	input.EntryID = strings.TrimSpace(input.EntryID)
+	if input.SessionID == "" {
+		return SessionInfo{}, errors.New("会话不能为空")
+	}
+
+	s.mu.Lock()
+	source, ok := s.sessions[input.SessionID]
+	if !ok {
+		s.mu.Unlock()
+		return SessionInfo{}, errors.New("会话不存在")
+	}
+	if source.deleting {
+		s.mu.Unlock()
+		return SessionInfo{}, errors.New("会话正在删除")
+	}
+	if source.forking {
+		s.mu.Unlock()
+		return SessionInfo{}, errors.New("会话正在分叉，请稍后重试")
+	}
+	if source.sessionFile == "" || !source.info.HasUserMessages {
+		s.mu.Unlock()
+		return SessionInfo{}, errors.New("会话还没有可分叉的内容")
+	}
+	replyFork := input.EntryID != "" || input.MessageTimestamp != 0
+	if !replyFork && source.info.State != SessionRunning && source.info.State != SessionError {
+		s.mu.Unlock()
+		return SessionInfo{}, errors.New("会话正在运行，请等待完成或按回复分叉")
+	}
+	source.forking = true
+	sourceInfo := cloneSessionInfo(source.info)
+	sourceFile := source.sessionFile
+	sourceAuthPath := source.authPath
+	sourceEventPath := s.eventLogPathForState(source)
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if current := s.sessions[input.SessionID]; current == source {
+			current.forking = false
+		}
+		s.mu.Unlock()
+	}()
+
+	sourceEvents := readEventLog(sourceEventPath, input.SessionID)
+	userData, err := s.userDataDir()
+	if err != nil {
+		return SessionInfo{}, err
+	}
+	forkID := s.newSessionID()
+	copiedEvents, err := copyForkEvents(sourceEvents, forkID, input)
+	if err != nil {
+		return SessionInfo{}, err
+	}
+
+	host, err := s.ensureRuntime()
+	if err != nil {
+		return SessionInfo{}, err
+	}
+
+	now := time.Now().Format(time.RFC3339)
+	forkInfo := sourceInfo
+	forkInfo.ID = forkID
+	forkInfo.Name = forkSessionName(sourceInfo.Name)
+	forkInfo.State = SessionRunning
+	forkInfo.HasUserMessages = true
+	forkInfo.CreatedAt = now
+	forkInfo.UpdatedAt = now
+	forkInfo.LastError = ""
+
+	sessionDir := filepath.Join(userData, "sessions", forkID)
+	agentDir := filepath.Join(sessionDir, "agent")
+	forkState := &sessionState{
+		info:       forkInfo,
+		sessionDir: sessionDir,
+		agentDir:   agentDir,
+		authPath:   sourceAuthPath,
+	}
+	completed := false
+	defer func() {
+		if !completed {
+			_ = os.RemoveAll(sessionDir)
+		}
+	}()
+	if err := os.MkdirAll(filepath.Join(agentDir, "sessions"), 0o700); err != nil {
+		return SessionInfo{}, err
+	}
+
+	command := map[string]any{
+		"id":             forkID + "-fork-" + fmt.Sprint(time.Now().UnixNano()),
+		"type":           "fork_session",
+		"sessionFile":    sourceFile,
+		"targetAgentDir": agentDir,
+		"targetCwd":      forkInfo.ProjectPath,
+		"name":           forkInfo.Name,
+	}
+	if input.EntryID != "" {
+		command["entryId"] = input.EntryID
+	}
+	if input.MessageTimestamp != 0 {
+		command["messageTimestamp"] = input.MessageTimestamp
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	response, err := host.call(ctx, command)
+	cancel()
+	if err != nil {
+		return SessionInfo{}, err
+	}
+	if response.Success == nil || !*response.Success {
+		return SessionInfo{}, errors.New(response.Error)
+	}
+	var forked struct {
+		SessionID   string `json:"sessionId"`
+		SessionFile string `json:"sessionFile"`
+	}
+	if err := json.Unmarshal(response.Data, &forked); err != nil {
+		return SessionInfo{}, err
+	}
+	if forked.SessionFile == "" {
+		return SessionInfo{}, errors.New("分叉后的 Pi 会话文件路径为空")
+	}
+	if !samePath(filepath.Dir(forked.SessionFile), filepath.Join(agentDir, "sessions")) {
+		return SessionInfo{}, errors.New("分叉后的 Pi 会话文件不在目标会话目录中")
+	}
+	forkState.sessionFile = forked.SessionFile
+
+	if err := writeForkEventLog(filepath.Join(sessionDir, "events.jsonl"), copiedEvents); err != nil {
+		return SessionInfo{}, err
+	}
+	if err := s.writeSessionInfoLocked(forkState); err != nil {
+		return SessionInfo{}, err
+	}
+
+	s.mu.Lock()
+	s.sessions[forkID] = forkState
+	s.order = append(s.order, forkID)
+	s.events[forkID] = append([]SessionEvent(nil), copiedEvents...)
+	s.eventsLoaded[forkID] = true
+	info := cloneSessionInfo(forkState.info)
+	s.mu.Unlock()
+	completed = true
+	s.emitInfo(info)
+	eventData := map[string]any{
+		"sourceSessionId": input.SessionID,
+		"piSessionId":     forked.SessionID,
+	}
+	if input.EntryID != "" {
+		eventData["entryId"] = input.EntryID
+	}
+	if input.MessageTimestamp != 0 {
+		eventData["messageTimestamp"] = input.MessageTimestamp
+	}
+	s.recordEvent(forkID, "system", "session_forked", eventData)
+	return info, nil
+}
+
+func forkSessionName(sourceName string) string {
+	sourceName = normalizeSessionName(sourceName)
+	if sourceName == "" {
+		sourceName = "未命名会话"
+	}
+	return normalizeSessionName(sourceName + "（分叉）")
+}
+
 func (s *Service) SendPrompt(sessionID, message string) error {
 	message = strings.TrimSpace(message)
 	if message == "" {
@@ -273,6 +577,14 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 	if !ok {
 		s.mu.Unlock()
 		return errors.New("会话不存在")
+	}
+	if state.deleting {
+		s.mu.Unlock()
+		return errors.New("会话正在删除")
+	}
+	if state.forking {
+		s.mu.Unlock()
+		return errors.New("会话正在分叉，请稍后重试")
 	}
 	if state.info.State != SessionRunning && state.info.State != SessionError {
 		s.mu.Unlock()
@@ -356,11 +668,20 @@ func (s *Service) SetSessionModel(sessionID string, selection ModelSelection) er
 		thinkingLevel = "medium"
 	}
 	s.mu.Lock()
-	_, ok := s.sessions[sessionID]
-	s.mu.Unlock()
+	state, ok := s.sessions[sessionID]
 	if !ok {
+		s.mu.Unlock()
 		return errors.New("会话不存在")
 	}
+	if state.deleting {
+		s.mu.Unlock()
+		return errors.New("会话正在删除")
+	}
+	if state.forking {
+		s.mu.Unlock()
+		return errors.New("会话正在分叉，请稍后重试")
+	}
+	s.mu.Unlock()
 
 	host := s.runtimeIfAlive()
 	if host == nil {
@@ -513,8 +834,8 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 	if state.sessionFile != "" {
 		command["sessionFile"] = state.sessionFile
 	}
-	if state.pendingName != "" {
-		command["name"] = state.pendingName
+	if state.info.Name != "" {
+		command["name"] = state.info.Name
 	}
 	s.mu.Unlock()
 	command["terminal"] = s.currentTerminalSettings()
@@ -551,7 +872,6 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 	s.mutateSession(sessionID, func(state *sessionState) {
 		firstCreate = state.sessionFile == ""
 		state.sessionFile = created.SessionFile
-		state.pendingName = ""
 		state.info.Runtime = created.Runtime
 		state.info.Model = created.Model
 		state.info.ModelProviderID = created.ProviderID
@@ -584,6 +904,14 @@ func (s *Service) CompactSession(sessionID string) error {
 	if !ok {
 		s.mu.Unlock()
 		return errors.New("会话不存在")
+	}
+	if state.deleting {
+		s.mu.Unlock()
+		return errors.New("会话正在删除")
+	}
+	if state.forking {
+		s.mu.Unlock()
+		return errors.New("会话正在分叉，请稍后重试")
 	}
 	if !state.info.HasUserMessages {
 		s.mu.Unlock()
@@ -968,7 +1296,7 @@ func (s *Service) runtimeWithConfig() (*hostProcess, string, string, error) {
 func (s *Service) mutateSession(id string, update func(*sessionState)) (SessionInfo, bool) {
 	s.mu.Lock()
 	state, ok := s.sessions[id]
-	if !ok {
+	if !ok || state.deleting {
 		s.mu.Unlock()
 		return SessionInfo{}, false
 	}
@@ -1140,6 +1468,11 @@ func (s *Service) handleRuntimeExit(host *hostProcess, err error) {
 
 func (s *Service) recordEvent(sessionID, kind, name string, data any) {
 	s.mu.Lock()
+	state := s.sessions[sessionID]
+	if state == nil || state.deleting {
+		s.mu.Unlock()
+		return
+	}
 	s.sequence++
 	event := SessionEvent{
 		Sequence:  s.sequence,
