@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "bun run build:host && mygo dev",
     "build": "bun run build:host && mygo build",
-    "build:host": "bun build --compile --target=bun-windows-x64 --root sdk-host --outfile resources/windows-amd64/bin/pi-sdk-host.exe sdk-host/src/host.ts sdk-host/src/extensions/codemode/worker.ts",
+    "build:host": "bun build --compile --target=bun-windows-x64 --root sdk-host --outfile resources/windows-amd64/bin/pi-sdk-host.exe sdk-host/src/host.ts sdk-host/src/extensions/codemode/worker.ts && bun run build:docs",
+    "build:docs": "bun run scripts/copy-pi-docs.ts",
     "generate": "mygo generate",
     "dev:web": "vite frontend",
     "build:web": "tsc -p frontend --noEmit && vite build frontend",

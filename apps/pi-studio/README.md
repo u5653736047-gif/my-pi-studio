@@ -10,6 +10,7 @@ pi-studio/
 ├── .agents/  # 项目专用的 AI 助手技能
 ├── .gitignore  # 应用级 Git 忽略规则
 ├── CHANGELOG.md  # 版本发布说明，更新窗口会显示对应版本
+├── EXTENSIONS.md  # 扩展、技能、MCP 和外部工具接入调研
 ├── RELEASING.md  # 发布、签名和自动更新流程
 ├── bun.lock  # Bun 依赖锁定文件
 ├── frontend/  # Web 前端代码
@@ -20,6 +21,7 @@ pi-studio/
 ├── mygo.config.ts  # MyGo 应用配置
 ├── package.json  # 前端脚本和依赖配置
 ├── resources/  # 应用资源
+├── scripts/  # 构建和发布辅助脚本
 └── sdk-host/  # Pi SDK 辅助进程代码
 ```
 
@@ -29,6 +31,7 @@ pi-studio/
 - [`frontend/`](frontend/README.md)：Web 前端代码。
 - [`internal/`](internal/README.md)：Go 后端内部代码。
 - [`resources/`](resources/README.md)：应用资源。
+- [`scripts/`](scripts/README.md)：构建和发布辅助脚本。
 - [`sdk-host/`](sdk-host/README.md)：Pi SDK 辅助进程代码。
 
 ## 发布与更新

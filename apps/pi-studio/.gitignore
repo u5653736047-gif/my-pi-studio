@@ -3,6 +3,9 @@ node_modules/
 /frontend/dist/
 /build/
 /.mygo/
+/resources/windows-amd64/bin/README.md
+/resources/windows-amd64/bin/docs/
+/resources/windows-amd64/bin/examples/
 mygo_windows_*.syso
 # Never commit the key that signs updates; it is the trust anchor of every
 # installed app.
