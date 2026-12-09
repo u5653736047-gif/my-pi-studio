@@ -159,10 +159,107 @@ func (s *Service) syncPiConfig(sourceDir, targetDir, direction, userData string)
 			summary.FilesUnchanged++
 		}
 	}
+	for _, name := range []string{"skills", "prompts"} {
+		syncResourceTree(
+			filepath.Join(sourceDir, name),
+			filepath.Join(targetDir, name),
+			filepath.Join(backupRoot, name),
+			&backupUsed,
+			&summary,
+		)
+	}
+	for _, name := range []string{"AGENTS.md", "AGENTS.override.md", "CLAUDE.md"} {
+		syncResourceFile(
+			filepath.Join(sourceDir, name),
+			filepath.Join(targetDir, name),
+			filepath.Join(backupRoot, name),
+			&backupUsed,
+			&summary,
+		)
+	}
 	if backupUsed {
 		summary.BackupDir = backupRoot
 	}
 	return summary, nil
+}
+
+func syncResourceTree(sourceRoot, targetRoot, backupRoot string, backupUsed *bool, summary *PiSyncSummary) {
+	info, err := os.Stat(sourceRoot)
+	if err != nil || !info.IsDir() {
+		return
+	}
+	err = filepath.WalkDir(sourceRoot, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			summary.FilesSkipped++
+			summary.Errors = append(summary.Errors, filepath.Base(sourceRoot)+" 同步失败")
+			return nil
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if entry.Type()&os.ModeSymlink != 0 || !entry.Type().IsRegular() {
+			summary.FilesSkipped++
+			return nil
+		}
+		relative, relErr := filepath.Rel(sourceRoot, path)
+		if relErr != nil {
+			summary.FilesSkipped++
+			return nil
+		}
+		syncResourceFile(
+			path,
+			filepath.Join(targetRoot, relative),
+			filepath.Join(backupRoot, relative),
+			backupUsed,
+			summary,
+		)
+		return nil
+	})
+	if err != nil {
+		summary.FilesSkipped++
+		summary.Errors = append(summary.Errors, filepath.Base(sourceRoot)+" 同步失败")
+	}
+}
+
+func syncResourceFile(sourcePath, targetPath, backupPath string, backupUsed *bool, summary *PiSyncSummary) {
+	info, err := os.Stat(sourcePath)
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	source, err := os.ReadFile(sourcePath)
+	if err != nil {
+		summary.FilesSkipped++
+		summary.Errors = append(summary.Errors, filepath.Base(sourcePath)+" 读取失败")
+		return
+	}
+	target, targetErr := os.ReadFile(targetPath)
+	if targetErr == nil && bytes.Equal(source, target) {
+		summary.FilesUnchanged++
+		return
+	}
+	if targetErr == nil {
+		if err := backupFile(targetPath, backupPath); err != nil {
+			summary.FilesSkipped++
+			summary.Errors = append(summary.Errors, filepath.Base(sourcePath)+" 备份失败")
+			return
+		}
+		*backupUsed = true
+	}
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0o700); err != nil {
+		summary.FilesSkipped++
+		summary.Errors = append(summary.Errors, filepath.Base(sourcePath)+" 同步失败")
+		return
+	}
+	if err := os.WriteFile(targetPath, source, info.Mode().Perm()); err != nil {
+		summary.FilesSkipped++
+		summary.Errors = append(summary.Errors, filepath.Base(sourcePath)+" 同步失败")
+		return
+	}
+	if targetErr == nil {
+		summary.FilesUpdated++
+	} else {
+		summary.FilesAdded++
+	}
 }
 
 type jsonObjectFileResult struct {

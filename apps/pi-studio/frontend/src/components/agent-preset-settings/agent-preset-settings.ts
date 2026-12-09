@@ -51,7 +51,7 @@ export function createAgentPresetSettings(
   element.innerHTML = `
     <div class="agent-preset-settings-list-view" data-preset-list-view>
       <div class="agent-preset-settings-toolbar">
-        <p class="agent-preset-settings-desc">为不同任务配置工具集合。预设在创建新会话时生效，创建后工具配置保持不变。</p>
+        <p class="agent-preset-settings-desc">为不同任务配置工具集合。预设在创建新会话时生效，创建后工具配置保持不变。Skills 需要启用“读取文件”或“Bash 命令”，带脚本的 Skill 还需要 Bash 或 PowerShell。</p>
         <button class="button primary agent-preset-settings-create" type="button" data-preset-create>
           <span class="button-icon" aria-hidden="true" data-preset-create-icon></span>
           <span>新建预设</span>

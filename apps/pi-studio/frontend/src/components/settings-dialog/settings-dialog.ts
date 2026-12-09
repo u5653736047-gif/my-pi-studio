@@ -16,7 +16,7 @@ import {
 } from "../../state/tool-display-settings";
 import { agentPresetIconName, createIcon, type IconName } from "../icon/icon";
 
-export type SettingsTab = "appearance" | "models" | "terminal" | "presets" | "sync" | "updates";
+export type SettingsTab = "appearance" | "models" | "terminal" | "presets" | "resources" | "sync" | "updates";
 
 export type SettingsSyncState = {
   info: PiSyncInfo | null;
@@ -50,6 +50,7 @@ export type SettingsDialogCallbacks = {
 
 export type SettingsDialogOptions = {
   agentPresetSettings?: HTMLElement;
+  resourceSettings?: HTMLElement;
 };
 
 export type SettingsDialogView = {
@@ -115,6 +116,13 @@ const settingsTabs: readonly SettingsTabMeta[] = [
     icon: agentPresetIconName,
     title: "Agent 预设",
     description: "管理新建会话可用的工具组合。",
+  },
+  {
+    id: "resources",
+    label: "技能与文档",
+    icon: "file-text",
+    title: "技能与文档",
+    description: "管理 Skills、AGENTS.md 和工作区资源信任。",
   },
   {
     id: "sync",
@@ -275,6 +283,8 @@ export function createSettingsDialog(
 
           <div class="settings-dialog-panel settings-dialog-presets hidden" role="tabpanel" data-settings-presets-view></div>
 
+          <div class="settings-dialog-panel settings-dialog-resources hidden" role="tabpanel" data-settings-resources-view></div>
+
           <div class="settings-dialog-panel settings-dialog-sync hidden" role="tabpanel" data-settings-sync-view>
             <p class="settings-dialog-desc settings-dialog-sync-intro">同步只在本机复制并合并配置。目标目录独有的配置不会删除。凭证不会离开本机。</p>
 
@@ -388,6 +398,8 @@ export function createSettingsDialog(
   const modelsView = requiredElement<HTMLDivElement>(element, "[data-settings-models-view]");
   const presetsView = requiredElement<HTMLDivElement>(element, "[data-settings-presets-view]");
   if (options.agentPresetSettings) presetsView.append(options.agentPresetSettings);
+  const resourcesView = requiredElement<HTMLDivElement>(element, "[data-settings-resources-view]");
+  if (options.resourceSettings) resourcesView.append(options.resourceSettings);
   const syncView = requiredElement<HTMLDivElement>(element, "[data-settings-sync-view]");
   const syncPiDir = requiredElement<HTMLElement>(element, "[data-settings-sync-pi-dir]");
   const syncStudioDir = requiredElement<HTMLElement>(element, "[data-settings-sync-studio-dir]");
@@ -707,6 +719,7 @@ export function createSettingsDialog(
     modelsView.classList.toggle("hidden", activeTab !== "models");
     terminalView.classList.toggle("hidden", activeTab !== "terminal");
     presetsView.classList.toggle("hidden", activeTab !== "presets");
+    resourcesView.classList.toggle("hidden", activeTab !== "resources");
     syncView.classList.toggle("hidden", activeTab !== "sync");
     updatesView.classList.toggle("hidden", activeTab !== "updates");
   }

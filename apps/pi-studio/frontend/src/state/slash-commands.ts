@@ -1,6 +1,7 @@
 export type ComposerSlashCommandId = "file" | "folder";
 export type AppSlashCommandId = "model" | "compact" | "stop" | "new" | "settings";
-export type SlashCommandId = ComposerSlashCommandId | AppSlashCommandId;
+export type SkillSlashCommandId = `skill:${string}`;
+export type SlashCommandId = ComposerSlashCommandId | AppSlashCommandId | SkillSlashCommandId;
 
 export type SlashCommandRequirement = "readySession" | "busySession";
 
@@ -8,11 +9,18 @@ export type SlashCommand = {
   id: SlashCommandId;
   description: string;
   requirement?: SlashCommandRequirement;
+  insertText?: string;
+};
+
+export type SlashCommandSkill = {
+  name: string;
+  description: string;
 };
 
 export type SlashCommandContext = {
   hasReadySession: boolean;
   hasBusySession: boolean;
+  skills?: readonly SlashCommandSkill[];
 };
 
 export type SlashCommandQuery = {
@@ -37,11 +45,17 @@ export const guiSlashCommands: readonly SlashCommand[] = [
 ];
 
 export function availableSlashCommands(context: SlashCommandContext): SlashCommand[] {
-  return guiSlashCommands.filter((command) => {
+  const commands = guiSlashCommands.filter((command) => {
     if (command.requirement === "readySession") return context.hasReadySession;
     if (command.requirement === "busySession") return context.hasBusySession;
     return true;
   });
+  const skills = (context.skills ?? []).map((skill): SlashCommand => ({
+    id: `skill:${skill.name}`,
+    description: skill.description,
+    insertText: `/skill:${skill.name} `,
+  }));
+  return [...commands, ...skills];
 }
 
 export function findSlashCommandQuery(text: string, cursor: number): SlashCommandQuery | null {

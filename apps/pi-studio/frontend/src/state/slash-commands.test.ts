@@ -115,3 +115,12 @@ assertEqual(multilineRemoval.text, "abc\n keep", "preserves text outside the sla
 assertEqual(multilineRemoval.cursor, 4, "tracks cursor on the command line");
 
 console.log("slash command state tests passed");
+
+const skillCommands = availableSlashCommands({
+  hasReadySession: true,
+  hasBusySession: false,
+  skills: [{ name: "demo", description: "Demo skill" }],
+});
+assertEqual(skillCommands.length, 7, "appends workspace skills");
+assertEqual(skillCommands.at(-1)?.id, "skill:demo", "uses the skill name as command id");
+assertEqual(skillCommands.at(-1)?.insertText, "/skill:demo ", "inserts a skill invocation instead of executing it");

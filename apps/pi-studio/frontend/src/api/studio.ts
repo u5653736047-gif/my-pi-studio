@@ -19,6 +19,11 @@ import type { AuthLoginResult, AuthPrompt, AuthProvider } from "../models/auth";
 import type { ModelProvider, ModelSelection } from "../models/model";
 import type { PiSyncInfo, PiSyncOptions, PiSyncSummary } from "../models/pi-sync";
 import type { AgentPreset, AgentPresetInput } from "../models/preset";
+import type {
+  ProjectTrustInfo,
+  ResourceSettings,
+  ResourceSnapshot,
+} from "../models/resources";
 import type { CreateSessionInput, ForkSessionTarget, Session, SessionEvent } from "../models/session";
 import type { UpdateSettings, UpdateStatus } from "../models/update";
 import {
@@ -64,6 +69,12 @@ export const studioApi = {
   async getPiSyncInfo(): Promise<PiSyncInfo> {
     return toPiSyncInfo(await Studio.getPiSyncInfo());
   },
+  async getProjectTrust(projectPath: string): Promise<ProjectTrustInfo> {
+    return Studio.getProjectTrust(projectPath);
+  },
+  async getResourceSettings(): Promise<ResourceSettings> {
+    return Studio.getResourceSettings();
+  },
   async getStudioSettings(): Promise<StudioSettings> {
     return toStudioSettings(await Studio.getStudioSettings());
   },
@@ -79,6 +90,9 @@ export const studioApi = {
   async listAgentPresets(): Promise<AgentPreset[]> {
     const presets = await Studio.listAgentPresets();
     return presets.map(toAgentPreset);
+  },
+  async listResources(sessionID: string, projectPath: string): Promise<ResourceSnapshot> {
+    return Studio.listResources(sessionID, projectPath);
   },
   async listAuthProviders(): Promise<AuthProvider[]> {
     const providers = await Studio.listAuthProviders();
@@ -106,6 +120,12 @@ export const studioApi = {
   async renameSession(sessionID: string, name: string): Promise<void> {
     await Studio.renameSession(sessionID, name);
   },
+  async saveResourceSettings(settings: ResourceSettings): Promise<ResourceSettings> {
+    return Studio.saveResourceSettings(settings);
+  },
+  async reloadResources(sessionID: string): Promise<ResourceSnapshot> {
+    return Studio.reloadResources(sessionID);
+  },
   async saveStudioSettings(settings: StudioSettings): Promise<void> {
     await Studio.saveStudioSettings(toGeneratedStudioSettings(settings));
   },
@@ -114,6 +134,9 @@ export const studioApi = {
   },
   async sendPrompt(sessionID: string, message: string): Promise<void> {
     await Studio.sendPrompt(sessionID, message);
+  },
+  async setProjectTrust(projectPath: string, trusted: boolean): Promise<ProjectTrustInfo> {
+    return Studio.setProjectTrust(projectPath, trusted);
   },
   async setSessionModel(sessionID: string, selection: ModelSelection): Promise<void> {
     await Studio.setSessionModel(sessionID, toGeneratedModelSelection(selection));

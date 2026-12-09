@@ -1,0 +1,155 @@
+.resource-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 8px;
+}
+
+.resource-settings-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.resource-settings-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.resource-settings-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+}
+
+.resource-settings-toggle {
+  cursor: pointer;
+}
+
+.resource-settings-trust {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+
+.resource-settings-trust-desc {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.resource-settings-trust-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.resource-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.resource-settings-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.resource-settings-section-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.resource-settings-count {
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+.resource-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.resource-settings-list-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.resource-settings-list-item.static {
+  padding-left: 14px;
+}
+
+.resource-settings-list-item > input {
+  margin-top: 2px;
+}
+
+.resource-settings-list-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.resource-settings-list-title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.resource-settings-list-desc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.resource-settings-list-meta {
+  overflow: hidden;
+  color: var(--text-soft);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resource-settings-empty {
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.resource-settings-diagnostic {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}

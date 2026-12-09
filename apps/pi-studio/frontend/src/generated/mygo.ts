@@ -52,6 +52,11 @@ export interface AuthProviderInfo {
   credentialType?: string;
 }
 
+export interface ContextFileResource {
+  path: string;
+  bytes: number;
+}
+
 export interface CreateSessionInput {
   name: string;
   projectPath: string;
@@ -115,6 +120,39 @@ export interface PiSyncSummary {
   errors: string[];
 }
 
+export interface ProjectTrustInfo {
+  projectPath: string;
+  required: boolean;
+  decision: string;
+  matchedPath: string;
+}
+
+export interface ResourceDiagnostic {
+  type: string;
+  message: string;
+  path: string;
+}
+
+export interface ResourceSettings {
+  version: number;
+  skillsEnabled: boolean;
+  agentsFilesEnabled: boolean;
+  disabledSkills: string[];
+  skillPaths: string[];
+}
+
+export interface ResourceSnapshot {
+  projectTrusted: boolean;
+  skillsEnabled: boolean;
+  agentsFilesEnabled: boolean;
+  skills: SkillResource[];
+  contextFiles: ContextFileResource[];
+  diagnostics: ResourceDiagnostic[];
+  tools: string[];
+  skillPaths: string[];
+  disabledSkills: string[];
+}
+
 export interface SessionEvent {
   sequence: number;
   sessionId: string;
@@ -140,6 +178,16 @@ export interface SessionInfo {
   createdAt: string;
   updatedAt: string;
   lastError?: string;
+}
+
+export interface SkillResource {
+  name: string;
+  description: string;
+  filePath: string;
+  baseDir: string;
+  source: string;
+  scope: string;
+  disableModelInvocation: boolean;
 }
 
 export interface StudioSettings {
@@ -205,6 +253,8 @@ export const Studio = {
   exportToPi: bind<[PiSyncOptions], PiSyncSummary>("Studio.ExportToPi", (options: PiSyncOptions) => [options]),
   forkSession: bind<[ForkSessionInput], SessionInfo>("Studio.ForkSession", (input: ForkSessionInput) => [input]),
   getPiSyncInfo: bind<[], PiSyncInfo>("Studio.GetPiSyncInfo", () => []),
+  getProjectTrust: bind<[string], ProjectTrustInfo>("Studio.GetProjectTrust", (projectPath: string) => [projectPath]),
+  getResourceSettings: bind<[], ResourceSettings>("Studio.GetResourceSettings", () => []),
   getStudioSettings: bind<[], StudioSettings>("Studio.GetStudioSettings", () => []),
   /** GetUpdateStatus returns the running version and the update preferences. */
   getUpdateStatus: bind<[], UpdateStatus>("Studio.GetUpdateStatus", () => []),
@@ -213,14 +263,17 @@ export const Studio = {
   listAgentPresets: bind<[], AgentPreset[]>("Studio.ListAgentPresets", () => []),
   listAuthProviders: bind<[], AuthProviderInfo[]>("Studio.ListAuthProviders", () => []),
   listConfiguredModelProviders: bind<[], ModelProviderInfo[]>("Studio.ListConfiguredModelProviders", () => []),
+  listResources: bind<[string, string], ResourceSnapshot>("Studio.ListResources", (sessionID: string, projectPath: string) => [sessionID, projectPath]),
   listSessions: bind<[], SessionInfo[]>("Studio.ListSessions", () => []),
   pickProject: bind<[], string>("Studio.PickProject", () => []),
   pickPromptFiles: bind<[], string[]>("Studio.PickPromptFiles", () => []),
   pickPromptFolders: bind<[], string[]>("Studio.PickPromptFolders", () => []),
   pickTerminalExecutable: bind<[], string>("Studio.PickTerminalExecutable", () => []),
   projectSessions: bind<[string], SessionInfo[]>("Studio.ProjectSessions", (projectPath: string) => [projectPath]),
+  reloadResources: bind<[string], ResourceSnapshot>("Studio.ReloadResources", (sessionID: string) => [sessionID]),
   removeAuthCredential: bind<[string], void>("Studio.RemoveAuthCredential", (providerID: string) => [providerID]),
   renameSession: bind<[string, string], void>("Studio.RenameSession", (sessionID: string, name: string) => [sessionID, name]),
+  saveResourceSettings: bind<[ResourceSettings], ResourceSettings>("Studio.SaveResourceSettings", (input: ResourceSettings) => [input]),
   saveStudioSettings: bind<[StudioSettings], void>("Studio.SaveStudioSettings", (input: StudioSettings) => [input]),
   /**
    * SaveUpdateSettings stores the beta choice and applies every preference to
@@ -229,6 +282,7 @@ export const Studio = {
   saveUpdateSettings: bind<[UpdateSettings], void>("Studio.SaveUpdateSettings", (input: UpdateSettings) => [input]),
   sendPrompt: bind<[string, string], void>("Studio.SendPrompt", (sessionID: string, message: string) => [sessionID, message]),
   sessionEvents: bind<[string], SessionEvent[]>("Studio.SessionEvents", (sessionID: string) => [sessionID]),
+  setProjectTrust: bind<[string, boolean], ProjectTrustInfo>("Studio.SetProjectTrust", (projectPath: string, trusted: boolean) => [projectPath, trusted]),
   setSessionModel: bind<[string, ModelSelection], void>("Studio.SetSessionModel", (sessionID: string, selection: ModelSelection) => [sessionID, selection]),
   setWindowButtonsTheme: bind<[string], void>("Studio.SetWindowButtonsTheme", (theme: string) => [theme]),
   shutdownAll: bind<[], void>("Studio.ShutdownAll", () => []),

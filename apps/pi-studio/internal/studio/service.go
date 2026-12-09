@@ -30,6 +30,7 @@ type Service struct {
 
 	presetsMu        sync.Mutex
 	studioSettingsMu sync.Mutex
+	resourcesMu      sync.Mutex
 	piSyncMu         sync.Mutex
 
 	runtimeMu      sync.Mutex
@@ -808,6 +809,7 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 	if len(tools) == 0 {
 		tools = defaultSessionTools()
 	}
+	projectPath := state.info.ProjectPath
 	configDir, configErr := s.agentConfigDir()
 	modelsPath, modelsErr := s.modelsPath()
 	if configErr != nil {
@@ -839,6 +841,13 @@ func (s *Service) ensureHostedSession(sessionID string, host *hostProcess) error
 		command["name"] = state.info.Name
 	}
 	s.mu.Unlock()
+	resourceConfig, resourceErr := s.resourceHostConfig(projectPath)
+	if resourceErr != nil {
+		return resourceErr
+	}
+	for key, value := range resourceConfig {
+		command[key] = value
+	}
 	command["terminal"] = s.currentTerminalSettings()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

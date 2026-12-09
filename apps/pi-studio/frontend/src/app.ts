@@ -9,6 +9,11 @@ import {
 import { createModelSelector } from "./components/model-selector/model-selector";
 import { createPresetSelector } from "./components/preset-selector/preset-selector";
 import { createPromptComposer } from "./components/prompt-composer/prompt-composer";
+import {
+  createResourceSettings,
+  resourceSettingsState,
+  type ResourceSettingsState,
+} from "./components/resource-settings/resource-settings";
 import { createSessionInfoPanel } from "./components/session-info-panel/session-info-panel";
 import { createSessionList } from "./components/session-list/session-list";
 import {
@@ -28,6 +33,7 @@ import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
 import type { AgentPreset, AgentPresetInput } from "./models/preset";
 import type { PromptAttachment, PromptAttachmentKind } from "./models/prompt-attachment";
+import type { ResourceSnapshot, ProjectTrustInfo } from "./models/resources";
 import type { ForkSessionTarget } from "./models/session";
 import type { StudioSettings } from "./models/studio-settings";
 import type { TerminalSettings } from "./models/terminal";
@@ -42,7 +48,7 @@ import {
 } from "./state/presets";
 import { composePromptMessage, createPromptAttachment } from "./state/prompt-attachments";
 import { isActive, listWorkspaceOptions, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
-import { availableSlashCommands, type AppSlashCommandId } from "./state/slash-commands";
+import { availableSlashCommands, type AppSlashCommandId, type SlashCommandSkill } from "./state/slash-commands";
 import {
   effectiveToolDisplaySettings,
   studioSettingsFromLegacy,
@@ -139,6 +145,41 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onUpdate: updateAgentPreset,
     onDelete: deleteAgentPreset,
   });
+  let resourceViewState: ResourceSettingsState = resourceSettingsState({
+    version: 1,
+    skillsEnabled: true,
+    agentsFilesEnabled: true,
+    disabledSkills: [],
+    skillPaths: [],
+  });
+  let resourceSlashSkills: SlashCommandSkill[] = [];
+  let resourceRequest: Promise<void> | null = null;
+  const promptedTrustProjects = new Set<string>();
+  const resourceSettingsView = createResourceSettings({
+    async onRefresh() {
+      await refreshResourceSettings();
+    },
+    async onSaveSettings(settings) {
+      const saved = await studioApi.saveResourceSettings(settings);
+      resourceViewState = { ...resourceViewState, settings: saved, busy: false };
+      resourceSettingsView.render(resourceViewState);
+      await refreshResourceSnapshot();
+    },
+    async onTrustChange(trusted) {
+      const projectPath = currentResourceProjectPath();
+      if (!projectPath) return;
+      resourceViewState = { ...resourceViewState, busy: true, error: "" };
+      resourceSettingsView.render(resourceViewState);
+      try {
+        await studioApi.setProjectTrust(projectPath, trusted);
+      } catch (cause) {
+        resourceViewState = { ...resourceViewState, busy: false, error: errorText(cause) };
+        resourceSettingsView.render(resourceViewState);
+        return;
+      }
+      await refreshResourceSettings(true);
+    },
+  });
   const settingsDialog = createSettingsDialog({
     onThemeChange(theme) {
       currentTheme = theme;
@@ -195,15 +236,18 @@ export async function startApp(root: HTMLElement): Promise<void> {
       if (tab === "terminal") {
         settingsDialog.showTerminalSettings(studioSettings.terminal, { preserveDirty: true });
       }
+      if (tab === "resources") void refreshResourceSettings();
       if (tab === "sync") void refreshPiSyncInfo();
       if (tab === "updates") void refreshUpdateStatus();
     },
     onClose() {
       agentPresetSettings.resetView();
+      resourceSettingsView.resetView();
       settingsDialog.showTerminalSettings(studioSettings.terminal);
     },
   }, {
     agentPresetSettings: agentPresetSettings.element,
+    resourceSettings: resourceSettingsView.element,
   });
   settingsDialog.setTheme(currentTheme);
   settingsDialog.setToolDisplay(toolDisplaySettings);
@@ -377,6 +421,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       slashCommands: availableSlashCommands({
         hasReadySession: !!selected?.hasUserMessages && (selected.state === "running" || selected.state === "error"),
         hasBusySession: selected?.state === "busy",
+        skills: resourceSlashSkills,
       }),
     });
     presetSelector.render({
@@ -401,6 +446,98 @@ export async function startApp(root: HTMLElement): Promise<void> {
     });
   }
 
+  function currentResourceProjectPath(): string {
+    return draft?.projectPath ?? store.selected?.projectPath ?? "";
+  }
+
+  function applyResourceSnapshot(snapshot: ResourceSnapshot): void {
+    resourceViewState = { ...resourceViewState, snapshot, loading: false, busy: false };
+    resourceSlashSkills = snapshot.skills
+      .map((skill) => ({ name: skill.name, description: skill.description }));
+    resourceSettingsView.render(resourceViewState);
+    scheduleRender();
+  }
+
+  async function refreshResourceSettings(force = false): Promise<void> {
+    if (resourceRequest) {
+      if (!force) return resourceRequest;
+      await resourceRequest;
+    }
+    const projectPath = currentResourceProjectPath();
+    resourceViewState = { ...resourceViewState, loading: true, error: "", projectPath };
+    resourceSettingsView.render(resourceViewState);
+    resourceRequest = (async () => {
+      try {
+        const sessionID = store.selectedId ?? "";
+        const [settings, snapshot, trust] = await Promise.all([
+          studioApi.getResourceSettings(),
+          studioApi.listResources(sessionID, projectPath),
+          projectPath ? studioApi.getProjectTrust(projectPath) : Promise.resolve(null),
+        ]);
+        resourceViewState = {
+          ...resourceViewState,
+          loading: false,
+          busy: false,
+          settings,
+          snapshot,
+          trust: trust as ProjectTrustInfo | null,
+          projectPath,
+        };
+        resourceSlashSkills = snapshot.skills
+          .map((skill) => ({ name: skill.name, description: skill.description }));
+        resourceSettingsView.render(resourceViewState);
+        scheduleRender();
+      } catch (cause) {
+        resourceViewState = {
+          ...resourceViewState,
+          loading: false,
+          busy: false,
+          error: errorText(cause),
+        };
+        resourceSettingsView.render(resourceViewState);
+      } finally {
+        resourceRequest = null;
+      }
+    })();
+    return resourceRequest;
+  }
+
+  async function refreshResourceSnapshot(): Promise<void> {
+    try {
+      const snapshot = store.selectedId
+        ? await studioApi.reloadResources(store.selectedId)
+        : await studioApi.listResources("", currentResourceProjectPath());
+      applyResourceSnapshot(snapshot);
+    } catch (cause) {
+      resourceViewState = {
+        ...resourceViewState,
+        busy: false,
+        error: errorText(cause),
+      };
+      resourceSettingsView.render(resourceViewState);
+    }
+  }
+
+  async function ensureWorkspaceTrust(projectPath: string): Promise<void> {
+    const path = projectPath.trim();
+    if (!path || promptedTrustProjects.has(path)) return;
+    promptedTrustProjects.add(path);
+    try {
+      const trust = await studioApi.getProjectTrust(path);
+      if (!trust.required || trust.decision !== "none") return;
+      const trusted = await confirmDialog.confirm({
+        title: "加载工作区技能？",
+        body: "该工作区包含 .agents/skills 或 .pi/skills。信任后会把这些技能加载到会话中。技能可以指示模型执行命令，请只信任你了解的工作区。",
+        confirmText: "信任并加载",
+        cancelText: "不加载",
+      });
+      await studioApi.setProjectTrust(path, trusted);
+      await refreshResourceSettings(true);
+    } catch (cause) {
+      console.warn("检查工作区信任失败", cause);
+    }
+  }
+
   function selectSession(sessionId: string | null): void {
     composer.clearError();
     if (sessionId) draft = null;
@@ -409,6 +546,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
       attentionStore.markViewed(sessionId);
       void hydrateConversation(sessionId);
     }
+    const projectPath = store.selected?.projectPath ?? "";
+    if (projectPath) void ensureWorkspaceTrust(projectPath);
+    void refreshResourceSettings();
   }
 
   function shouldShowSetupBanner(mode: WorkspaceMode): boolean {
@@ -509,6 +649,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
     composer.clearError();
     render();
     composer.focusInput();
+    void ensureWorkspaceTrust(projectPath);
+    void refreshResourceSettings();
   }
 
   async function sendPrompt(message: string, attachments: PromptAttachment[]): Promise<boolean> {

@@ -17,6 +17,8 @@ studio/
 ├── pi_sync_test.go  # Pi 配置同步和 Studio 设置持久化测试
 ├── presets.go  # Agent 预设的校验和持久化
 ├── presets_test.go  # Agent 预设测试
+├── resources.go  # 技能、AGENTS.md、资源设置和项目信任
+├── resources_test.go  # 资源设置和项目信任测试
 ├── service.go  # 管理会话和凭证并向 MyGo 提供服务
 ├── service_test.go  # 会话服务测试
 ├── settings.go  # Studio 设置的读取、校验、保存和终端配置同步

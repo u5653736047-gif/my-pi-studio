@@ -508,7 +508,21 @@ export function createPromptComposer(
     const selectedIndex = index >= 0 ? index : slashMenuState.selectedIndex;
     const command = slashMenuState.matches[selectedIndex];
     if (!command) return;
-    const removal = removeSlashCommand(input.value, slashMenuState.query);
+    const query = slashMenuState.query;
+    const removal = removeSlashCommand(input.value, query);
+    if (command.insertText !== undefined) {
+      const before = input.value.slice(0, query.start);
+      const after = input.value.slice(query.end);
+      input.value = `${before}${command.insertText}${after}`;
+      const cursor = before.length + command.insertText.length;
+      input.setSelectionRange(cursor, cursor);
+      slashMenuState = { status: "closed" };
+      resizeInput();
+      updateSendButton();
+      drawSlashMenu();
+      input.focus();
+      return;
+    }
     input.value = removal.text;
     input.setSelectionRange(removal.cursor, removal.cursor);
     slashMenuState = { status: "closed" };
@@ -525,7 +539,7 @@ export function createPromptComposer(
       void pickAttachments(callbacks.onPickFolders);
       return;
     }
-    void runAction(() => callbacks.onCommand(commandId));
+    void runAction(() => callbacks.onCommand(commandId as AppSlashCommandId));
   }
 
   function updateSendButton(): void {

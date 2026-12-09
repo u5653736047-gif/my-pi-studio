@@ -217,6 +217,8 @@ Pi Studio 需要自己实现一个类似的 UI 适配层，把对话框转发到
 
 `settingsManager` 则是 `SettingsManager.create(cwd, agentConfigDir, { projectTrusted: false })`，但资源加载器没有使用它。
 
+> 当前状态更新：本文的 Skills、AGENTS.md 和项目信任部分已按 Phase 1 的子集落地。资源加载器仍使用内存 SettingsManager，避免在文档资源阶段触发包安装；扩展、Prompt Templates、MCP 和包管理仍按本文后续阶段推进。
+
 ### 3.2 必须解决的差距
 
 | 差距 | 位置 | 影响 |

@@ -79,7 +79,7 @@
 - 添加工作区按钮使用系统目录选择器，并用所选目录创建草稿。
 - 常驻图标导航栏底部提供设置按钮。
 - 设置按钮打开设置对话框。
-- 设置对话框左侧导航栏第一位是外观，第二位是模型配置，第三位是终端，第四位是 Agent 预设，第五位是同步，第六位是更新。
+- 设置对话框左侧导航栏依次是外观、模型配置、终端、Agent 预设、技能与文档、同步、更新。
 - 设置对话框的外观页面支持深浅主题切换，并把主题保存到本机。
 - 设置对话框的模型配置页面列出支持 API key 登录的 Pi 内置模型适配器。
 - 设置对话框显示已配置的模型服务。
@@ -93,6 +93,15 @@
 - 终端程序路径留空时使用 Pi 配置或自动检测。
 - 终端设置作为 `terminal` 对象保存在 `~/.pi-studio/studio-settings.json` 中。
 - 自定义终端路径对之后执行的工具命令生效，包括已经创建的会话。
+- 设置对话框的技能与文档页面管理 Skills、AGENTS.md 和工作区资源信任。
+- 用户技能从 `~/.pi-studio/agent/skills`、`~/.agents/skills` 和 Pi `settings.json` 的资源路径加载。
+- `~/.pi-studio/agent/AGENTS.md` 作为全局上下文，工作区和祖先目录的 `AGENTS.md`、`CLAUDE.md` 作为项目上下文。
+- 项目 `.agents/skills` 和 `.pi/skills` 默认不加载，信任工作区后才加载。
+- 技能脚本不单独解析，由模型读取 `SKILL.md` 后通过 `bash` 或 `powershell` 执行。
+- 技能只有在预设启用 `read` 或 `bash` 时才会进入系统提示。
+- 资源设置保存在 `~/.pi-studio/resource-settings.json`，项目信任保存在 `~/.pi-studio/agent/trust.json`。
+- 输入区支持 `/skill:<name>` 命令，选择后插入命令文本并由 Pi 会话展开。
+- Go 后端通过 `resources_list`、`resources_reload`、`trust_get` 和 `trust_set` 与 SDK 宿主交换资源状态。
 - 应用启动时，Go 后端预热一个长寿命的 SDK 宿主进程。
 - SDK 宿主进程在内存中托管全部 Pi 会话，进程内只有一个共享的 `ModelRuntime`。
 - 凭证操作和会话命令都发给同一个 SDK 宿主进程。
@@ -176,6 +185,7 @@
 - Pi 兼容配置保存在 `~/.pi-studio/agent`。
 - Pi Studio 会话保存在 `~/.pi-studio/sessions`。
 - Pi Studio 产品设置保存在 `~/.pi-studio/studio-settings.json`。
+- 技能与文档开关保存在 `~/.pi-studio/resource-settings.json`。
 - 设置对话框的同步页面可以手动从 Pi 导入配置，也可以把配置同步到 Pi。
 - 同步只复制和合并，不移动、不删除、不持续监听。
 - 设置对话框的更新页面显示当前版本、可用版本和上次检查时间。

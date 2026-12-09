@@ -11,6 +11,8 @@ import {
   createPowerShellToolDefinition,
   createToolSearchExtension,
   getShellConfig,
+  hasTrustRequiringProjectResources,
+  ProjectTrustStore,
   type BashOperations,
   type PowerShellOperations,
   DefaultResourceLoader,
@@ -58,6 +60,12 @@ type Command = {
   targetCwd?: string;
   entryId?: string;
   messageTimestamp?: number;
+  projectTrusted?: boolean;
+  skillsEnabled?: boolean;
+  agentsFilesEnabled?: boolean;
+  disabledSkills?: string[];
+  skillPaths?: string[];
+  trusted?: boolean | null;
 };
 
 type TerminalSettings = {
@@ -66,10 +74,21 @@ type TerminalSettings = {
   powerShellPath: string;
 };
 
+type ResourceConfig = {
+  projectTrusted: boolean;
+  skillsEnabled: boolean;
+  agentsFilesEnabled: boolean;
+  disabledSkills: Set<string>;
+  skillPaths: string[];
+};
+
 type HostedSession = {
   session: any;
   sessionManager: any;
   settingsManager: any;
+  resourceLoader: any;
+  resourceSettingsManager: any;
+  resourceConfig: ResourceConfig;
   unsubscribe: (() => void) | undefined;
   activePrompt: Promise<void> | undefined;
   activeCompaction: Promise<void> | undefined;
@@ -263,6 +282,181 @@ function resolveSessionTools(raw: unknown): string[] {
   }
   if (resolved.length === 0) throw new Error("tools must contain at least one tool");
   return resolved;
+}
+
+const DEFAULT_RESOURCE_CONFIG: ResourceConfig = {
+  projectTrusted: false,
+  skillsEnabled: true,
+  agentsFilesEnabled: true,
+  disabledSkills: new Set<string>(),
+  skillPaths: [],
+};
+
+function normalizedStringList(value: unknown, field: string): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error(`${field} must be an array`);
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") throw new Error(`${field} must contain strings`);
+    const text = item.trim();
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    result.push(text);
+  }
+  return result;
+}
+
+function booleanSetting(value: unknown, field: string, fallback: boolean): boolean {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== "boolean") throw new Error(`${field} must be a boolean`);
+  return value;
+}
+
+function parseResourceConfig(command: Command, base: ResourceConfig = DEFAULT_RESOURCE_CONFIG): ResourceConfig {
+  return {
+    projectTrusted: booleanSetting(command.projectTrusted, "projectTrusted", base.projectTrusted),
+    skillsEnabled: booleanSetting(command.skillsEnabled, "skillsEnabled", base.skillsEnabled),
+    agentsFilesEnabled: booleanSetting(command.agentsFilesEnabled, "agentsFilesEnabled", base.agentsFilesEnabled),
+    disabledSkills: new Set(command.disabledSkills === undefined ? base.disabledSkills : normalizedStringList(command.disabledSkills, "disabledSkills")),
+    skillPaths: command.skillPaths === undefined ? [...base.skillPaths] : normalizedStringList(command.skillPaths, "skillPaths"),
+  };
+}
+
+function createStudioResourceLoader(command: Command, config: ResourceConfig) {
+  if (!command.cwd) throw new Error("resources require cwd");
+  if (!command.agentConfigDir) throw new Error("resources require agentConfigDir");
+  const settingsManager = SettingsManager.inMemory(
+    { cacheWarming: "off" },
+    { projectTrusted: config.projectTrusted },
+  );
+  const loader = new DefaultResourceLoader({
+    cwd: command.cwd,
+    agentDir: command.agentConfigDir,
+    settingsManager,
+    packageCommandOutput: "capture",
+    noExtensions: true,
+    noSkills: false,
+    noPromptTemplates: true,
+    noThemes: true,
+    noContextFiles: false,
+    extensionFactories: [
+      createCodemodeExtension(),
+      createToolSearchExtension(),
+    ],
+    additionalSkillPaths: [...config.skillPaths],
+    systemPromptOverride: () => undefined,
+    appendSystemPromptOverride: () => [],
+    skillsOverride: (base) => {
+      if (!config.skillsEnabled) return { skills: [], diagnostics: base.diagnostics };
+      return {
+        skills: base.skills.filter((skill) => !config.disabledSkills.has(skill.name)),
+        diagnostics: base.diagnostics,
+      };
+    },
+    agentsFilesOverride: (base) => (config.agentsFilesEnabled ? base : { agentsFiles: [] }),
+  });
+  return { loader, settingsManager };
+}
+
+function mapSkill(skill: any) {
+  return {
+    name: skill.name,
+    description: skill.description,
+    filePath: skill.filePath,
+    baseDir: skill.baseDir,
+    source: skill.sourceInfo?.source ?? "",
+    scope: skill.sourceInfo?.scope ?? "",
+    disableModelInvocation: skill.disableModelInvocation === true,
+  };
+}
+
+function mapContextFile(file: any) {
+  return {
+    path: file.path,
+    bytes: Buffer.byteLength(file.content, "utf8"),
+  };
+}
+
+function mapDiagnostic(diagnostic: any) {
+  return {
+    type: diagnostic.type ?? "",
+    message: diagnostic.message ?? "",
+    path: diagnostic.path ?? "",
+  };
+}
+
+function snapshotFromLoader(loader: any, config: ResourceConfig) {
+  const skillsResult = loader.getSkills();
+  const agentsFilesResult = loader.getAgentsFiles();
+  return {
+    projectTrusted: config.projectTrusted,
+    skillsEnabled: config.skillsEnabled,
+    agentsFilesEnabled: config.agentsFilesEnabled,
+    skills: skillsResult.skills.map(mapSkill),
+    contextFiles: agentsFilesResult.agentsFiles.map(mapContextFile),
+    diagnostics: skillsResult.diagnostics.map(mapDiagnostic),
+    tools: [],
+    skillPaths: [...config.skillPaths],
+    disabledSkills: [...config.disabledSkills],
+  };
+}
+
+function resourceSnapshot(hosted: HostedSession) {
+  return {
+    ...snapshotFromLoader(hosted.resourceLoader, hosted.resourceConfig),
+    tools: hosted.session.getActiveToolNames?.() ?? [...hosted.tools],
+  };
+}
+
+async function listResources(command: Command) {
+  const sessionId = command.sessionId?.trim();
+  if (sessionId) {
+    const hosted = sessions.get(sessionId);
+    if (hosted) return resourceSnapshot(hosted);
+  }
+  const config = parseResourceConfig(command);
+  const { loader } = createStudioResourceLoader(command, config);
+  await loader.reload();
+  return snapshotFromLoader(loader, config);
+}
+
+async function reloadResources(command: Command) {
+  const hosted = requireHostedSession(command);
+  const next = parseResourceConfig(command, hosted.resourceConfig);
+  const config = hosted.resourceConfig;
+  config.projectTrusted = next.projectTrusted;
+  config.skillsEnabled = next.skillsEnabled;
+  config.agentsFilesEnabled = next.agentsFilesEnabled;
+  config.disabledSkills = next.disabledSkills;
+  config.skillPaths = next.skillPaths;
+  hosted.resourceSettingsManager.setProjectTrusted(config.projectTrusted);
+  await hosted.session.reload();
+  publishSessionStats(requireSessionId(command), hosted);
+  return resourceSnapshot(hosted);
+}
+
+function projectTrustInfo(command: Command) {
+  if (!command.cwd) throw new Error("trust_get requires cwd");
+  if (!command.agentConfigDir) throw new Error("trust_get requires agentConfigDir");
+  const required = hasTrustRequiringProjectResources(command.cwd);
+  const store = new ProjectTrustStore(command.agentConfigDir);
+  const entry = store.getEntry(command.cwd);
+  return {
+    projectPath: command.cwd,
+    required,
+    decision: entry ? (entry.decision ? "trusted" : "untrusted") : "none",
+    matchedPath: entry?.path ?? "",
+  };
+}
+
+function setProjectTrust(command: Command) {
+  if (!command.cwd) throw new Error("trust_set requires cwd");
+  if (!command.agentConfigDir) throw new Error("trust_set requires agentConfigDir");
+  if (command.trusted !== true && command.trusted !== false) throw new Error("trust_set requires trusted boolean");
+  const store = new ProjectTrustStore(command.agentConfigDir);
+  store.set(command.cwd, command.trusted);
+  return projectTrustInfo(command);
 }
 
 let terminalSettings: TerminalSettings = { defaultTool: "none", bashPath: "", powerShellPath: "" };
@@ -710,23 +904,8 @@ async function ensureSession(command: Command) {
     cacheWarming: "off",
   });
 
-  const resourceSettingsManager = SettingsManager.inMemory({
-    cacheWarming: "off",
-  });
-  const resourceLoader = new DefaultResourceLoader({
-    cwd: command.cwd,
-    agentDir: command.agentDir,
-    settingsManager: resourceSettingsManager,
-    noExtensions: true,
-    noSkills: true,
-    noPromptTemplates: true,
-    noThemes: true,
-    noContextFiles: true,
-    extensionFactories: [
-      createCodemodeExtension(),
-      createToolSearchExtension(),
-    ],
-  });
+  const resourceConfig = parseResourceConfig(command);
+  const { loader: resourceLoader, settingsManager: resourceSettingsManager } = createStudioResourceLoader(command, resourceConfig);
   await resourceLoader.reload();
 
   const sessionDir = join(command.agentDir, "sessions");
@@ -754,6 +933,9 @@ async function ensureSession(command: Command) {
     session: result.session,
     sessionManager: manager,
     settingsManager,
+    resourceLoader,
+    resourceSettingsManager,
+    resourceConfig,
     unsubscribe: undefined,
     activePrompt: undefined,
     activeCompaction: undefined,
@@ -1164,6 +1346,18 @@ async function handleCommand(command: Command) {
       return;
     case "set_model":
       respond(command.id, true, await setSessionModel(command));
+      return;
+    case "resources_list":
+      respond(command.id, true, await listResources(command));
+      return;
+    case "resources_reload":
+      respond(command.id, true, await reloadResources(command));
+      return;
+    case "trust_get":
+      respond(command.id, true, projectTrustInfo(command));
+      return;
+    case "trust_set":
+      respond(command.id, true, setProjectTrust(command));
       return;
     case "terminal_config":
       respond(command.id, true, applyTerminalConfig(command));
