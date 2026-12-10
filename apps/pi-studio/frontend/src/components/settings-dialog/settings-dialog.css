@@ -218,8 +218,13 @@
   display: none;
 }
 
-.settings-dialog-appearance {
+.settings-dialog-appearance,
+.settings-dialog-resources {
   overflow-y: auto;
+}
+
+.settings-dialog-resources > .resource-settings {
+  flex: 0 0 auto;
 }
 
 .settings-dialog-rows {

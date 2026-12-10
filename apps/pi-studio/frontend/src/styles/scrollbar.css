@@ -1,0 +1,48 @@
+:root {
+  --scrollbar-thumb: color-mix(in srgb, var(--text) 24%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--text) 38%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--text) 52%, transparent);
+}
+
+:where(*) {
+  scrollbar-width: auto;
+}
+
+:where(*)::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+:where(*)::-webkit-scrollbar-track,
+:where(*)::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+:where(*)::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  corner-shape: round;
+  background: transparent;
+  background-clip: padding-box;
+}
+
+.app-scrollbar-vertical::-webkit-scrollbar-thumb:vertical,
+.app-scrollbar-horizontal::-webkit-scrollbar-thumb:horizontal {
+  background-color: var(--scrollbar-thumb);
+}
+
+.app-scrollbar-vertical::-webkit-scrollbar-thumb:vertical:hover,
+.app-scrollbar-horizontal::-webkit-scrollbar-thumb:horizontal:hover {
+  border-width: 1px;
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+.app-scrollbar-vertical::-webkit-scrollbar-thumb:vertical:active,
+.app-scrollbar-horizontal::-webkit-scrollbar-thumb:horizontal:active {
+  border-width: 1px;
+  background-color: var(--scrollbar-thumb-active);
+}
+
+:where(*)::-webkit-scrollbar-button {
+  display: none;
+}

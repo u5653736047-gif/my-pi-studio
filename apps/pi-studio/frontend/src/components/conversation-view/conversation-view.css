@@ -66,10 +66,10 @@
   position: absolute;
   top: 0;
   right: 3px;
-  width: 6px;
+  width: 4px;
   border-radius: var(--radius-pill);
   corner-shape: round;
-  background: color-mix(in srgb, var(--text) 24%, transparent);
+  background: var(--scrollbar-thumb);
   cursor: default;
   transition:
     width 140ms ease,
@@ -78,13 +78,13 @@
 }
 
 .conversation-view-scrollbar:hover .conversation-view-scrollbar-thumb {
-  width: 8px;
-  background: color-mix(in srgb, var(--text) 38%, transparent);
+  width: 6px;
+  background: var(--scrollbar-thumb-hover);
 }
 
 .conversation-view-scrollbar.dragging .conversation-view-scrollbar-thumb {
-  width: 8px;
-  background: color-mix(in srgb, var(--text) 52%, transparent);
+  width: 6px;
+  background: var(--scrollbar-thumb-active);
 }
 
 :root.is-dragging-scrollbar {
@@ -838,7 +838,6 @@
 .conversation-view-codemode-code.expanded {
   max-height: 320px;
   overflow: auto;
-  scrollbar-width: thin;
 }
 
 .conversation-view-codemode-line {
@@ -987,7 +986,6 @@
 
 .conversation-view-codemode-output-text.expanded {
   max-height: 300px;
-  scrollbar-width: thin;
 }
 
 .conversation-view-codemode-card.output.error .conversation-view-codemode-output-text {

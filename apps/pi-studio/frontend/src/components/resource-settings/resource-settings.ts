@@ -171,6 +171,7 @@ export function createResourceSettings(
     skillsToggle.checked = state.settings.skillsEnabled;
     agentsToggle.checked = state.settings.agentsFilesEnabled;
     projectLabel.textContent = state.projectPath || "未选择工作区，仅显示全局资源";
+    projectLabel.title = state.projectPath;
 
     const trust = state.trust;
     const showTrust = Boolean(trust?.required) && trust?.decision !== "trusted";
@@ -216,6 +217,7 @@ export function createResourceSettings(
         const meta = document.createElement("span");
         meta.className = "resource-settings-list-meta";
         meta.textContent = `${skill.disableModelInvocation ? "仅手动 · " : ""}${skill.source || skill.scope || "skill"} · ${skill.filePath}`;
+        meta.title = skill.filePath;
         main.append(title, description, meta);
         row.append(checkbox, main);
         skillsList.append(row);
