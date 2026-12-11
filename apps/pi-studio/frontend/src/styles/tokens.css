@@ -1,10 +1,29 @@
 :root {
   color-scheme: light;
-  font-family:
-    Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
-    BlinkMacSystemFont, sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
+  --font-sans:
+    "Inter Variable", "Noto Sans SC Variable", "Noto Sans SC", "Microsoft YaHei UI",
+    "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", "Cascadia Mono", "Noto Sans SC Variable", "Noto Sans SC",
+    Consolas, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-code: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --leading-tight: 1.35;
+  --leading-ui: 1.45;
+  --leading-code: 1.6;
+  --leading-prose: 1.72;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
   --bg: #f8f8f8;
   --bg-soft: #f1f1f1;
   --surface: #ffffff;

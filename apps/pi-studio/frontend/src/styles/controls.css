@@ -1,5 +1,6 @@
 .button {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -8,8 +9,8 @@
   border: 1px solid transparent;
   border-radius: var(--radius-small);
   cursor: pointer;
-  font-size: 13px;
-  font-weight: 620;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
   transition:
     background 120ms ease,
     border-color 120ms ease,

@@ -20,6 +20,46 @@ textarea {
 
 button {
   border: 0;
+  white-space: nowrap;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+td,
+th,
+time {
+  font-variant-numeric: tabular-nums;
+}
+
+:lang(zh) {
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
+}
+
+:lang(zh) :is(h1, h2, h3, h4)[data-budoux="true"] {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+code,
+pre,
+kbd,
+samp,
+input,
+textarea,
+.cm-editor {
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
 }
 
 [hidden] {
