@@ -10,6 +10,7 @@ import type {
   RightSidebarView,
   WorkspaceFileContent,
   WorkspaceFiles,
+  WorkspaceFileWrite,
 } from "../models/right-sidebar";
 import { ancestorFolderPaths } from "./file-tree";
 import {
@@ -20,6 +21,7 @@ import {
   closeBrowserPage,
   closeFileTab,
   createBrowserPage,
+  isAbsoluteFileKey,
   navigateBrowserPage,
   normalizeBrowserAddress,
   openFileTab,
@@ -29,6 +31,7 @@ import {
   rightSidebarStorageKey,
   serializeStoredRightSidebar,
   stepBrowserPage,
+  workspaceFileKey,
   type BrowserPage,
   type GitChangeGroupId,
   type StoredRightSidebar,
@@ -45,6 +48,15 @@ export type RightSidebarDataSource = {
   gitCommitFiles(projectPath: string, hash: string): Promise<GitCommitFile[]>;
   listWorkspaceFiles(projectPath: string): Promise<WorkspaceFiles>;
   readWorkspaceFile(projectPath: string, path: string): Promise<WorkspaceFileContent>;
+  writeWorkspaceFile(
+    projectPath: string,
+    path: string,
+    text: string,
+    expectedSize: number,
+    expectedModTime: number,
+  ): Promise<WorkspaceFileWrite>;
+  pickWorkspaceFile(): Promise<string>;
+  readExternalFile(path: string): Promise<WorkspaceFileContent>;
   probeBrowserPage(url: string): Promise<BrowserPageInfo>;
 };
 
@@ -81,6 +93,8 @@ export type RightSidebarState = {
   view: RightSidebarView;
   gitMode: GitViewMode;
   width: number;
+  /** Whether the panel covers the workspace as an overlay. */
+  fullscreen: boolean;
   git: {
     status: GitStatus | null;
     loading: boolean;
@@ -110,6 +124,14 @@ export type RightSidebarState = {
     tabs: string[];
     activeFile: string | null;
     contents: Record<string, FileContentState>;
+    /** Files that show the rendered markdown instead of the source. */
+    preview: string[];
+    /** Tabs whose editor text differs from the text on disk. */
+    dirty: string[];
+    /** Tabs the user locked by hand. */
+    locked: string[];
+    /** True while an Agent of this workspace works, which locks every write. */
+    agentLocked: boolean;
   };
   browser: {
     pages: BrowserPage[];
@@ -150,6 +172,10 @@ function emptyFilesState(): RightSidebarState["files"] {
     tabs: [],
     activeFile: null,
     contents: {},
+    preview: [],
+    dirty: [],
+    locked: [],
+    agentLocked: false,
   };
 }
 
@@ -180,6 +206,7 @@ export class RightSidebarStore {
       view: stored?.view ?? "changes",
       gitMode: stored?.gitMode ?? "changes",
       width: stored?.width ?? 360,
+      fullscreen: false,
       git: emptyGitState(),
       history: emptyHistoryState(),
       files: emptyFilesState(),
@@ -198,8 +225,10 @@ export class RightSidebarStore {
     };
   }
 
-  /** Absolute path of a workspace-relative file. */
+  /** Absolute path of a file tab. A tab that already holds an absolute
+   * path keeps it. */
   workspaceFilePath(relative: string): string {
+    if (isAbsoluteFileKey(relative)) return relative;
     const root = this.state.projectPath;
     return root ? absoluteWorkspacePath(root, relative) : relative;
   }
@@ -229,7 +258,12 @@ export class RightSidebarStore {
   toggleView(view: RightSidebarView): void {
     const next = resolveViewToggle(this.state.open, this.state.view, view, this.state.fits);
     if (next.open === this.state.open && next.view === this.state.view) return;
-    this.state = { ...this.state, open: next.open, view: next.view };
+    this.state = {
+      ...this.state,
+      open: next.open,
+      view: next.view,
+      fullscreen: next.open ? this.state.fullscreen : false,
+    };
     this.persist();
     this.notify();
     if (next.open) {
@@ -239,10 +273,21 @@ export class RightSidebarStore {
   }
 
   close(): void {
-    if (!this.state.open) return;
-    this.state = { ...this.state, open: false };
+    if (!this.state.open && !this.state.fullscreen) return;
+    this.state = { ...this.state, open: false, fullscreen: false };
     this.persist();
     this.notify();
+  }
+
+  /** Shows the panel as an overlay over the workspace, or puts it back. */
+  setFullscreen(fullscreen: boolean): void {
+    if (fullscreen === this.state.fullscreen) return;
+    this.state = { ...this.state, fullscreen };
+    this.notify();
+  }
+
+  toggleFullscreen(): void {
+    this.setFullscreen(!this.state.fullscreen);
   }
 
   setWidth(width: number): void {
@@ -381,7 +426,9 @@ export class RightSidebarStore {
   openFile(path: string): void {
     const tabs = openFileTab(this.state.files.tabs, this.state.files.activeFile, path);
     const openFolders = new Set(this.state.files.openFolders);
-    for (const folder of ancestorFolderPaths(path)) openFolders.add(folder);
+    if (!isAbsoluteFileKey(path)) {
+      for (const folder of ancestorFolderPaths(path)) openFolders.add(folder);
+    }
     this.state = {
       ...this.state,
       view: "files",
@@ -399,6 +446,27 @@ export class RightSidebarStore {
     void this.loadFile(path);
   }
 
+  /** Switches a markdown file between the source and the rendered preview. */
+  togglePreview(path: string): void {
+    const preview = this.state.files.preview;
+    this.patchFiles({
+      preview: preview.includes(path) ? preview.filter((item) => item !== path) : [...preview, path],
+    });
+  }
+
+  /** Opens the file the user picked in a system dialog as a new tab. */
+  async openPickedFile(): Promise<void> {
+    let picked: string;
+    try {
+      picked = await this.source.pickWorkspaceFile();
+    } catch (cause) {
+      console.warn("打开文件选择器失败", cause);
+      return;
+    }
+    if (!picked) return;
+    this.openFile(workspaceFileKey(this.state.projectPath, picked));
+  }
+
   showTree(): void {
     if (this.state.files.activeFile === null) return;
     this.patchFiles({ activeFile: null });
@@ -412,11 +480,100 @@ export class RightSidebarStore {
 
   closeFileTab(path: string): void {
     const next = closeFileTab(this.state.files.tabs, this.state.files.activeFile, path);
-    this.patchFiles({ tabs: next.tabs, activeFile: next.active });
+    this.patchFiles({
+      tabs: next.tabs,
+      activeFile: next.active,
+      dirty: this.state.files.dirty.filter((item) => item !== path),
+      locked: this.state.files.locked.filter((item) => item !== path),
+    });
   }
 
-  reloadFile(path: string): void {
+  /** Reloads a tab from disk. A dirty or locked tab keeps its buffer unless
+   * the caller forces the reload. */
+  reloadFile(path: string, force = false): void {
+    const files = this.state.files;
+    if (!force && (files.dirty.includes(path) || files.locked.includes(path))) return;
     void this.loadFile(path, true);
+  }
+
+  setAgentLocked(locked: boolean): void {
+    if (locked === this.state.files.agentLocked) return;
+    this.patchFiles({ agentLocked: locked });
+  }
+
+  toggleLock(path: string): void {
+    const locked = this.state.files.locked;
+    this.patchFiles({ locked: locked.includes(path) ? locked.filter((item) => item !== path) : [...locked, path] });
+  }
+
+  setDirty(path: string, dirty: boolean): void {
+    const current = this.state.files.dirty;
+    if (dirty === current.includes(path)) return;
+    this.patchFiles({ dirty: dirty ? [...current, path] : current.filter((item) => item !== path) });
+  }
+
+  hasDirtyFiles(): boolean {
+    return this.state.files.dirty.length > 0;
+  }
+
+  /** True when the tab may be edited and saved right now. */
+  isFileEditable(path: string): boolean {
+    const files = this.state.files;
+    const content = files.contents[path]?.content;
+    return (
+      !isAbsoluteFileKey(path)
+      && !files.agentLocked
+      && !files.locked.includes(path)
+      && !!content
+      && !content.binary
+      && !content.truncated
+    );
+  }
+
+  /** Writes the editor text back to disk. A file that changed on disk reports
+   * a conflict and stays untouched. */
+  async saveFile(path: string, text: string): Promise<WorkspaceFileWrite> {
+    const projectPath = this.state.projectPath;
+    const current = this.state.files.contents[path]?.content;
+    if (!projectPath || isAbsoluteFileKey(path) || !current) {
+      throw new Error("这个文件不能保存");
+    }
+    const result = await this.source.writeWorkspaceFile(
+      projectPath,
+      path,
+      text,
+      current.size,
+      current.modTime ?? 0,
+    );
+    if (!result.conflict) this.applyWrite(path, text, result, current);
+    return result;
+  }
+
+  /** Writes over whatever is on disk now. The user confirmed losing it. */
+  async overwriteFile(path: string, text: string): Promise<WorkspaceFileWrite> {
+    const projectPath = this.state.projectPath;
+    if (!projectPath || isAbsoluteFileKey(path)) {
+      throw new Error("这个文件不能保存");
+    }
+    const disk = await this.source.readWorkspaceFile(projectPath, path);
+    const result = await this.source.writeWorkspaceFile(projectPath, path, text, disk.size, disk.modTime ?? 0);
+    if (!result.conflict) this.applyWrite(path, text, result, this.state.files.contents[path]?.content ?? disk);
+    return result;
+  }
+
+  private applyWrite(
+    path: string,
+    text: string,
+    result: WorkspaceFileWrite,
+    previous: WorkspaceFileContent,
+  ): void {
+    this.patchFileContent(path, {
+      loading: false,
+      error: "",
+      content: { ...previous, path: previous.path, text, size: result.size, modTime: result.modTime },
+    });
+    this.setDirty(path, false);
+    void this.refreshGit();
   }
 
   newPage(): void {
@@ -606,7 +763,8 @@ export class RightSidebarStore {
 
   private async loadFile(path: string, force = false): Promise<void> {
     const projectPath = this.state.projectPath;
-    if (!projectPath) return;
+    const external = isAbsoluteFileKey(path);
+    if (!external && !projectPath) return;
     const current = this.state.files.contents[path];
     if (!force && current && (current.loading || current.content)) return;
     const generation = this.generation;
@@ -614,7 +772,9 @@ export class RightSidebarStore {
     this.fileTokens.set(path, token);
     this.patchFileContent(path, { loading: true, error: "", content: null });
     try {
-      const content = await this.source.readWorkspaceFile(projectPath, path);
+      const content = external
+        ? await this.source.readExternalFile(path)
+        : await this.source.readWorkspaceFile(projectPath, path);
       if (generation !== this.generation || token !== this.fileTokens.get(path)) return;
       this.patchFileContent(path, { loading: false, error: "", content });
     } catch (cause) {

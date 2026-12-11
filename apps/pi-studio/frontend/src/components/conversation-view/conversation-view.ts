@@ -4,6 +4,7 @@ import { requiredElement } from "../../lib/dom";
 import { createIcon, createToolIcon } from "../icon/icon";
 import { createPiLogo } from "../pi-logo/pi-logo";
 import type { ForkSessionTarget, Session } from "../../models/session";
+import { detectCodeLanguage, highlightCodeLines, toolArgumentCode, type CodeToken } from "../../state/code-highlight";
 import type {
   ConversationBlock,
   ConversationEntry,
@@ -52,7 +53,7 @@ import {
   type ToolFileChange,
   type ToolFileSummary,
 } from "../../state/tool-file-change";
-import { renderMarkdown } from "./markdown";
+import { renderMarkdown } from "../../lib/markdown";
 
 export type ConversationViewState = {
   session: Session | undefined;
@@ -933,7 +934,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const content = document.createElement("div");
     content.className = "conversation-view-text-content";
     if (block.text) {
-      content.append(renderMarkdown(block.text));
+      content.append(renderMarkdown(block.text, { className: "conversation-view-markdown", copyButtons: true }));
     } else if (block.streaming) {
       content.textContent = " ";
     }
@@ -1037,7 +1038,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       appendCodemodeDetail(body, block, codemode, failed);
     } else {
       if (block.argumentsText) {
-        body.append(createToolSection("参数", block.argumentsText, "arguments"));
+        body.append(createToolSection("参数", block.argumentsText, "arguments", block.name));
       } else if (block.status === "preparing") {
         body.append(createToolHint("正在生成参数"));
       }
@@ -1197,9 +1198,41 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     }
   }
 
-  function createToolSection(_label: string, text: string, kind: "arguments" | "output"): HTMLElement {
+  function appendCodeTokens(target: HTMLElement, tokens: readonly CodeToken[]): void {
+    for (const token of tokens) {
+      if (!token.scope) {
+        target.append(document.createTextNode(token.text));
+        continue;
+      }
+      const span = document.createElement("span");
+      span.className = `code-token-${token.scope}`;
+      span.textContent = token.text;
+      target.append(span);
+    }
+  }
+
+  function createToolSection(
+    _label: string,
+    text: string,
+    kind: "arguments" | "output",
+    toolName = "",
+  ): HTMLElement {
     const section = document.createElement("div");
     section.className = `conversation-view-tool-section ${kind}`;
+
+    if (kind === "arguments") {
+      for (const part of toolArgumentCode(toolName, text)) {
+        const pre = document.createElement("pre");
+        pre.className = "conversation-view-tool-code";
+        const lines = highlightCodeLines(part.text, part.language);
+        lines.forEach((tokens, index) => {
+          if (index > 0) pre.append(document.createTextNode("\n"));
+          appendCodeTokens(pre, tokens);
+        });
+        section.append(pre);
+      }
+      return section;
+    }
 
     const pre = document.createElement("pre");
     pre.className = "conversation-view-tool-code";
@@ -1209,94 +1242,6 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     return section;
   }
 
-  function appendHighlightedCode(target: HTMLElement, text: string): void {
-    const keywords = new Set([
-      "async",
-      "await",
-      "break",
-      "case",
-      "catch",
-      "const",
-      "continue",
-      "default",
-      "else",
-      "export",
-      "false",
-      "finally",
-      "for",
-      "from",
-      "function",
-      "if",
-      "import",
-      "in",
-      "interface",
-      "let",
-      "new",
-      "null",
-      "of",
-      "return",
-      "switch",
-      "throw",
-      "true",
-      "try",
-      "type",
-      "undefined",
-      "var",
-      "while",
-    ]);
-    const emit = (value: string, className = "") => {
-      if (!value) return;
-      if (!className) {
-        target.append(document.createTextNode(value));
-        return;
-      }
-      const span = document.createElement("span");
-      span.className = className;
-      span.textContent = value;
-      target.append(span);
-    };
-
-    let index = 0;
-    while (index < text.length) {
-      const char = text[index] ?? "";
-      if (char === '"' || char === "'" || char === "`") {
-        let end = index + 1;
-        while (end < text.length) {
-          if (text[end] === "\\") {
-            end += 2;
-            continue;
-          }
-          if (text[end] === char) break;
-          end += 1;
-        }
-        end = Math.min(end + 1, text.length);
-        emit(text.slice(index, end), "conversation-view-token-string");
-        index = end;
-        continue;
-      }
-      if ((char === "/" && text[index + 1] === "/") || char === "#") {
-        emit(text.slice(index), "conversation-view-token-comment");
-        break;
-      }
-      if (/[0-9]/.test(char)) {
-        let end = index + 1;
-        while (end < text.length && /[0-9.]/.test(text[end] ?? "")) end += 1;
-        emit(text.slice(index, end), "conversation-view-token-number");
-        index = end;
-        continue;
-      }
-      if (/[A-Za-z_$]/.test(char)) {
-        let end = index + 1;
-        while (end < text.length && /[A-Za-z0-9_$]/.test(text[end] ?? "")) end += 1;
-        const word = text.slice(index, end);
-        emit(word, keywords.has(word) ? "conversation-view-token-keyword" : "");
-        index = end;
-        continue;
-      }
-      emit(char);
-      index += 1;
-    }
-  }
 
   function appendCodemodeDetail(
     body: HTMLElement,
@@ -1402,7 +1347,9 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
     const code = document.createElement("div");
     code.className = "conversation-view-codemode-code expanded";
-    script.fullLines.forEach((lineText, index) => {
+    const scriptLines = script.fullLines.map((lineText) => lineText || " ");
+    const highlighted = highlightCodeLines(scriptLines.join("\n"), "typescript");
+    scriptLines.forEach((_, index) => {
       const line = document.createElement("div");
       line.className = "conversation-view-codemode-line";
 
@@ -1412,7 +1359,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
       const text = document.createElement("code");
       text.className = "conversation-view-codemode-line-text";
-      appendHighlightedCode(text, lineText || " ");
+      appendCodeTokens(text, highlighted[index] ?? []);
 
       line.append(number, text);
       code.append(line);
@@ -1647,7 +1594,10 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
     const code = document.createElement("div");
     code.className = "conversation-view-diff-code";
-    for (const operation of change.operations) {
+    const language = detectCodeLanguage(change.path);
+    const diffLines = change.operations.map((operation) => operation.text || " ");
+    const highlighted = highlightCodeLines(diffLines.join("\n"), language);
+    change.operations.forEach((operation, index) => {
       const line = document.createElement("div");
       line.className = `conversation-view-diff-line ${operation.type}`;
 
@@ -1661,11 +1611,11 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
       const text = document.createElement("code");
       text.className = "conversation-view-diff-text";
-      appendHighlightedCode(text, operation.text || " ");
+      appendCodeTokens(text, highlighted[index] ?? []);
 
       line.append(number, marker, text);
       code.append(line);
-    }
+    });
 
     container.append(code);
     return container;

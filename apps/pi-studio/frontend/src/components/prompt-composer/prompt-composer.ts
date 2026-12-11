@@ -3,7 +3,9 @@ import "./prompt-composer.css";
 import { requiredElement } from "../../lib/dom";
 import { errorText } from "../../lib/errors";
 import type { PromptAttachment } from "../../models/prompt-attachment";
+import type { PromptReference } from "../../models/prompt-reference";
 import { mergePromptAttachments } from "../../state/prompt-attachments";
+import { canAddReferences, mergePromptReferences, referenceLabel } from "../../state/prompt-references";
 import {
   filterSlashCommands,
   findSlashCommandQuery,
@@ -25,7 +27,7 @@ export type PromptComposerState = {
 };
 
 export type PromptComposerCallbacks = {
-  onSend(message: string, attachments: PromptAttachment[]): Promise<boolean>;
+  onSend(message: string, attachments: PromptAttachment[], references: PromptReference[]): Promise<boolean>;
   onStop(): Promise<void>;
   onPickFiles(): Promise<PromptAttachment[]>;
   onPickFolders(): Promise<PromptAttachment[]>;
@@ -41,6 +43,9 @@ export type PromptComposerView = {
   focusInput(): void;
   /** Adds attachments that are already known, such as files picked in the right sidebar. */
   addPathAttachments(attachments: PromptAttachment[]): void;
+  /** Adds references picked in the right sidebar. False when the message
+   * would pass the total reference limit. */
+  addReferences(references: PromptReference[]): boolean;
   /** Replaces the input text and focuses the input. */
   setMessage(text: string): void;
 };
@@ -72,6 +77,7 @@ export function createPromptComposer(
   element.innerHTML = `
     <div class="composer-workspace" hidden></div>
     <div class="prompt-composer-attachments" hidden></div>
+    <div class="prompt-composer-references" hidden></div>
     <div class="composer-input-wrap">
       <div class="prompt-composer-slash-menu" data-slash-menu hidden>
         <div class="prompt-composer-slash-header">
@@ -114,6 +120,7 @@ export function createPromptComposer(
   const inputWrap = requiredElement<HTMLDivElement>(element, ".composer-input-wrap");
   const workspace = requiredElement<HTMLDivElement>(element, ".composer-workspace");
   const attachmentList = requiredElement<HTMLDivElement>(element, ".prompt-composer-attachments");
+  const referenceList = requiredElement<HTMLDivElement>(element, ".prompt-composer-references");
   const error = requiredElement<HTMLDivElement>(element, "#composer-error");
   const sendButton = requiredElement<HTMLButtonElement>(element, "#send-button");
   const stopButton = requiredElement<HTMLButtonElement>(element, "#stop-button");
@@ -143,6 +150,7 @@ export function createPromptComposer(
   let slashMenuState: SlashMenuState = { status: "closed" };
   const drafts = new Map<string, string>();
   const attachmentDrafts = new Map<string, PromptAttachment[]>();
+  const referenceDrafts = new Map<string, PromptReference[]>();
 
   element.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -238,18 +246,21 @@ export function createPromptComposer(
   async function send(): Promise<void> {
     if (!currentCanSend) return;
     const message = input.value.trim();
-    if (!message) return;
+    const promptReferences = currentReferences();
+    if (!message && promptReferences.length === 0) return;
     const draftKey = currentDraftKey;
     const promptAttachments = currentAttachments();
     closeSlashMenu();
     try {
-      const sent = await callbacks.onSend(message, promptAttachments);
+      const sent = await callbacks.onSend(message, promptAttachments, promptReferences);
       if (sent) {
         input.value = "";
         drafts.delete(draftKey);
         attachmentDrafts.delete(draftKey);
+        referenceDrafts.delete(draftKey);
         resizeInput();
         renderAttachments();
+        renderReferences();
         updateSendButton();
         closeSlashMenu();
       }
@@ -299,6 +310,91 @@ export function createPromptComposer(
 
   function currentAttachments(): PromptAttachment[] {
     return attachmentDrafts.get(currentDraftKey) ?? [];
+  }
+
+  function currentReferences(): PromptReference[] {
+    return referenceDrafts.get(currentDraftKey) ?? [];
+  }
+
+  function addReferences(draftKey: string, picked: PromptReference[]): boolean {
+    const current = referenceDrafts.get(draftKey) ?? [];
+    if (!canAddReferences(current, picked)) {
+      setLocalError("引用内容太多，先发送或删除一部分引用。");
+      return false;
+    }
+    referenceDrafts.set(draftKey, mergePromptReferences(current, picked));
+    if (draftKey === currentDraftKey) {
+      renderReferences();
+      updateSendButton();
+    }
+    return true;
+  }
+
+  function removeReference(id: string): void {
+    const next = currentReferences().filter((reference) => reference.id !== id);
+    if (next.length > 0) referenceDrafts.set(currentDraftKey, next);
+    else referenceDrafts.delete(currentDraftKey);
+    renderReferences();
+    updateSendButton();
+    input.focus();
+  }
+
+  function setReferenceNote(id: string, note: string): void {
+    const next = currentReferences().map((reference) => {
+      if (reference.id !== id) return reference;
+      const trimmed = note.trim();
+      return trimmed.length > 0 ? { ...reference, note: trimmed } : { ...reference, note: undefined };
+    });
+    referenceDrafts.set(currentDraftKey, next);
+  }
+
+  function renderReferences(): void {
+    const items = currentReferences();
+    referenceList.hidden = items.length === 0;
+    referenceList.replaceChildren();
+    for (const reference of items) referenceList.append(createReferenceChip(reference));
+  }
+
+  function createReferenceChip(reference: PromptReference): HTMLSpanElement {
+    const chip = document.createElement("span");
+    chip.className = "prompt-composer-reference-chip";
+    chip.title = `${reference.path}:${reference.startLine}-${reference.endLine}`;
+
+    const icon = document.createElement("span");
+    icon.className = "prompt-composer-reference-chip-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.append(createIcon("message-square-text"));
+
+    const label = document.createElement("span");
+    label.className = "prompt-composer-reference-chip-label";
+    const suffix = `${reference.unsaved ? "（未保存）" : ""}${reference.truncated ? "（已截断）" : ""}`;
+    label.textContent = `${referenceLabel(reference)}${suffix}`;
+
+    const note = document.createElement("input");
+    note.type = "text";
+    note.className = "prompt-composer-reference-note";
+    note.placeholder = "添加备注";
+    note.value = reference.note ?? "";
+    note.disabled = !currentCanEdit;
+    note.setAttribute("aria-label", `${referenceLabel(reference)} 的备注`);
+    note.addEventListener("input", () => setReferenceNote(reference.id, note.value));
+    note.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      input.focus();
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "prompt-composer-attachment-remove";
+    remove.setAttribute("aria-label", `移除引用 ${referenceLabel(reference)}`);
+    remove.title = "移除";
+    remove.disabled = !currentCanEdit;
+    remove.append(createIcon("x"));
+    remove.addEventListener("click", () => removeReference(reference.id));
+
+    chip.append(icon, label, note, remove);
+    return chip;
   }
 
   function renderAttachments(): void {
@@ -381,10 +477,18 @@ export function createPromptComposer(
           attachmentDrafts.delete(previousDraftKey);
         }
       }
+      if ((carryWelcomeDraft || carryWorkspaceDraft) && !referenceDrafts.has(currentDraftKey)) {
+        const carriedReferences = referenceDrafts.get(previousDraftKey);
+        if (carriedReferences) {
+          referenceDrafts.set(currentDraftKey, carriedReferences);
+          referenceDrafts.delete(previousDraftKey);
+        }
+      }
       resizeInput();
       closeSlashMenu();
     }
     renderAttachments();
+    renderReferences();
     element.classList.toggle("composer-centered", state.placement === "center");
     workspace.hidden = state.placement !== "center";
     input.disabled = !state.canEdit;
@@ -549,7 +653,8 @@ export function createPromptComposer(
   }
 
   function updateSendButton(): void {
-    sendButton.disabled = !currentCanSend || input.value.trim().length === 0;
+    const hasContent = input.value.trim().length > 0 || currentReferences().length > 0;
+    sendButton.disabled = !currentCanSend || !hasContent;
   }
 
   function saveCurrentDraft(): void {
@@ -600,6 +705,15 @@ export function createPromptComposer(
       if (attachments.length === 0) return;
       addAttachments(currentDraftKey || "welcome", attachments);
       input.focus();
+    },
+    addReferences(references) {
+      if (references.length === 0) return false;
+      const added = addReferences(currentDraftKey || "welcome", references);
+      if (added) {
+        clearLocalError();
+        input.focus();
+      }
+      return added;
     },
     setMessage(text) {
       input.value = text;

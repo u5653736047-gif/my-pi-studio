@@ -257,6 +257,64 @@
   height: 10px;
 }
 
+.prompt-composer-references {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+
+.prompt-composer-reference-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 340px;
+  min-height: 24px;
+  gap: 4px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  corner-shape: round;
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.prompt-composer-reference-chip-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.prompt-composer-reference-chip-icon svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.prompt-composer-reference-chip-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.prompt-composer-reference-note {
+  flex: 1 1 80px;
+  min-width: 60px;
+  max-width: 160px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.prompt-composer-reference-note:disabled {
+  opacity: 0.45;
+}
+
 .prompt-composer-attachment-picker {
   position: relative;
   flex: 0 0 auto;

@@ -1,4 +1,6 @@
 import type { PromptAttachment, PromptAttachmentKind } from "../models/prompt-attachment";
+import type { PromptReference } from "../models/prompt-reference";
+import { referencePromptLines } from "./prompt-references";
 
 export function createPromptAttachment(kind: PromptAttachmentKind, path: string): PromptAttachment | null {
   const trimmedPath = path.trim();
@@ -25,23 +27,35 @@ export function mergePromptAttachments(
   return merged;
 }
 
-export function composePromptMessage(message: string, attachments: PromptAttachment[]): string {
-  if (attachments.length === 0) return message;
+export function composePromptMessage(
+  message: string,
+  attachments: PromptAttachment[],
+  references: readonly PromptReference[] = [],
+): string {
+  if (attachments.length === 0 && references.length === 0) return message;
 
-  const files = attachments.filter((attachment) => attachment.kind === "file");
-  const folders = attachments.filter((attachment) => attachment.kind === "folder");
-  const lines = ["用户添加了以下路径。需要查看内容时先读取这些路径。"];
-
-  if (files.length > 0) {
-    lines.push("", "文件：");
-    for (const file of files) lines.push(`- ${file.path}`);
+  const lines: string[] = [];
+  if (attachments.length > 0) {
+    const files = attachments.filter((attachment) => attachment.kind === "file");
+    const folders = attachments.filter((attachment) => attachment.kind === "folder");
+    lines.push("用户添加了以下路径。需要查看内容时先读取这些路径。");
+    if (files.length > 0) {
+      lines.push("", "文件：");
+      for (const file of files) lines.push(`- ${file.path}`);
+    }
+    if (folders.length > 0) {
+      lines.push("", "文件夹：");
+      for (const folder of folders) lines.push(`- ${folder.path}`);
+    }
   }
-  if (folders.length > 0) {
-    lines.push("", "文件夹：");
-    for (const folder of folders) lines.push(`- ${folder.path}`);
+
+  const referenceLines = referencePromptLines(references);
+  if (referenceLines.length > 0) {
+    if (lines.length > 0) lines.push("");
+    lines.push(...referenceLines);
   }
 
-  lines.push("", "用户消息：", message);
+  if (message.length > 0) lines.push("", "用户消息：", message);
   return lines.join("\n");
 }
 

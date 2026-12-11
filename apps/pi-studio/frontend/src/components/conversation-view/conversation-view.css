@@ -602,6 +602,9 @@
   border-radius: var(--radius-small);
   background: var(--surface-muted);
 }
+.conversation-view-tool-section.arguments .conversation-view-tool-code + .conversation-view-tool-code {
+  margin-top: 6px;
+}
 
 .conversation-view-tool-section.output .conversation-view-tool-code {
   max-height: 280px;
@@ -615,7 +618,7 @@
   margin-top: 0;
 }
 
-.conversation-view-tool-section.arguments:has(+ .conversation-view-tool-section.output) .conversation-view-tool-code {
+.conversation-view-tool-section.arguments:has(+ .conversation-view-tool-section.output) .conversation-view-tool-code:last-child {
   border-radius: var(--radius-small) var(--radius-small) 0 0;
 }
 
@@ -1310,22 +1313,6 @@
     padding-right: 16px;
     padding-left: 16px;
   }
-}
-
-.conversation-view-token-keyword {
-  color: var(--accent-strong);
-}
-
-.conversation-view-token-string {
-  color: var(--running);
-}
-
-.conversation-view-token-number {
-  color: var(--warning);
-}
-
-.conversation-view-token-comment {
-  color: var(--muted);
 }
 
 .conversation-view-tool-run-rows .conversation-view-trace-label {

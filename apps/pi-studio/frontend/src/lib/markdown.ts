@@ -1,5 +1,12 @@
 import { marked } from "marked";
 
+export type MarkdownOptions = {
+  /** Class of the element the markdown is rendered into. */
+  className: string;
+  /** Whether every code block gets a copy button. */
+  copyButtons?: boolean;
+};
+
 const allowedElements = new Set([
   "a",
   "blockquote",
@@ -41,9 +48,9 @@ const droppedElements = new Set([
   "textarea",
 ]);
 
-export function renderMarkdown(markdown: string): HTMLElement {
+export function renderMarkdown(markdown: string, options: MarkdownOptions): HTMLElement {
   const container = document.createElement("div");
-  container.className = "conversation-view-markdown";
+  container.className = options.className;
   if (!markdown.trim()) return container;
 
   let html = "";
@@ -60,7 +67,7 @@ export function renderMarkdown(markdown: string): HTMLElement {
     const clean = sanitizeNode(child);
     if (clean) container.append(clean);
   }
-  addCodeCopyButtons(container);
+  if (options.copyButtons) addCodeCopyButtons(container);
   return container;
 }
 

@@ -81,6 +81,10 @@
   opacity: 0.4;
 }
 
+.top-navigation-view-button {
+  position: relative;
+}
+
 .top-navigation-trailing {
   --app-region: no-drag;
   position: relative;

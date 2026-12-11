@@ -11,6 +11,7 @@ import {
   gitChangeLetters,
   gitStatusClass,
   groupGitChanges,
+  isAbsoluteFileKey,
   navigateBrowserPage,
   normalizeBrowserAddress,
   openFileTab,
@@ -22,6 +23,7 @@ import {
   splitPath,
   stepBrowserPage,
   workspaceFileIcon,
+  workspaceFileKey,
 } from "./right-sidebar";
 import type { GitFileChange, GitStatus } from "../models/right-sidebar";
 
@@ -146,6 +148,17 @@ assertEqual(gitStatusClass("M"), "modified", "treats modified as modified");
 assertEqual(gitStatusClass("."), "", "treats unchanged as plain");
 
 assertDeepEqual(splitPath("a/b/c.ts"), { name: "c.ts", dir: "a/b" }, "splits a nested path");
+assertEqual(isAbsoluteFileKey("C:\\repo\\a.md"), true, "an absolute windows path is an absolute key");
+assertEqual(isAbsoluteFileKey("src/a.md"), false, "a workspace relative path is not an absolute key");
+assertEqual(isAbsoluteFileKey("\\\\server\\share\\a.md"), true, "a UNC path is an absolute key");
+
+assertEqual(workspaceFileKey("D:\\repo", "D:\\repo\\src\\a.md"), "src/a.md", "makes a file inside the workspace relative");
+assertEqual(workspaceFileKey("D:\\repo\\", "d:/repo/src/a.md"), "src/a.md", "keeps a workspace file relative with forward slashes");
+assertEqual(workspaceFileKey("D:\\repo", "D:\\other\\a.md"), "D:\\other\\a.md", "keeps a file outside the workspace absolute");
+assertEqual(workspaceFileKey("D:\\repo", "D:\\repo2\\a.md"), "D:\\repo2\\a.md", "does not read a sibling folder as part of the workspace");
+assertEqual(workspaceFileKey("", "D:\\other\\a.md"), "D:\\other\\a.md", "keeps the path absolute without a workspace root");
+
+assertDeepEqual(splitPath("D:\\repo\\src\\a.md"), { name: "a.md", dir: "D:\\repo\\src" }, "splits a windows path");
 assertDeepEqual(splitPath("c.ts"), { name: "c.ts", dir: "" }, "splits a root path");
 
 assertEqual(workspaceFileIcon("main.go"), "file-code", "uses the code icon for source files");

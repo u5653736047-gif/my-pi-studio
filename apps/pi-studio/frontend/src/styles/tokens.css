@@ -26,6 +26,18 @@
   --backdrop: rgb(15 15 15 / 32%);
   --shadow-small: 0 1px 2px rgb(0 0 0 / 5%), 0 4px 16px rgb(0 0 0 / 4%);
   --shadow-large: 0 18px 60px rgb(0 0 0 / 16%);
+  --code-keyword: #8250df;
+  --code-string: #0a3069;
+  --code-number: #0550ae;
+  --code-comment: #57606a;
+  --code-title: #953800;
+  --code-type: #953800;
+  --code-built-in: #116329;
+  --code-attr: #0550ae;
+  --code-variable: #953800;
+  --code-meta: #6f42c1;
+  --code-name: #116329;
+  --code-literal: #0550ae;
   --radius-xsmall: 4px;
   --radius-small: 8px;
   --radius-medium: 12px;
@@ -61,6 +73,18 @@
   --backdrop: rgb(0 0 0 / 52%);
   --shadow-small: 0 1px 2px rgb(0 0 0 / 24%), 0 4px 16px rgb(0 0 0 / 18%);
   --shadow-large: 0 18px 64px rgb(0 0 0 / 48%);
+  --code-keyword: #d2a8ff;
+  --code-string: #a5d6ff;
+  --code-number: #79c0ff;
+  --code-comment: #9aa5b1;
+  --code-title: #ffa657;
+  --code-type: #ffa657;
+  --code-built-in: #7ee787;
+  --code-attr: #79c0ff;
+  --code-variable: #ffa657;
+  --code-meta: #d2a8ff;
+  --code-name: #7ee787;
+  --code-literal: #79c0ff;
 }
 
 @media (prefers-color-scheme: dark) {

@@ -6,6 +6,7 @@ import type {
   GitStatus,
   WorkspaceFileContent,
   WorkspaceFiles,
+  WorkspaceFileWrite,
 } from "../models/right-sidebar";
 import { RightSidebarStore, type RightSidebarDataSource } from "./right-sidebar-store";
 
@@ -43,7 +44,7 @@ function rejectNext<T>(queue: Deferred<T>[], reason: unknown): void {
   next.reject(reason);
 }
 
-type RequestName = "status" | "diff" | "history" | "commitFiles" | "files" | "content" | "probe";
+type RequestName = "status" | "diff" | "history" | "commitFiles" | "files" | "content" | "external" | "probe" | "pick" | "write";
 
 class FakeSource implements RightSidebarDataSource {
   readonly status: Deferred<GitStatus>[] = [];
@@ -52,7 +53,10 @@ class FakeSource implements RightSidebarDataSource {
   readonly commitFiles: Deferred<GitCommitFile[]>[] = [];
   readonly files: Deferred<WorkspaceFiles>[] = [];
   readonly content: Deferred<WorkspaceFileContent>[] = [];
+  readonly external: Deferred<WorkspaceFileContent>[] = [];
   readonly probe: Deferred<BrowserPageInfo>[] = [];
+  readonly write: Deferred<WorkspaceFileWrite>[] = [];
+  picked = "";
   readonly calls: Record<RequestName, number> = {
     status: 0,
     diff: 0,
@@ -60,7 +64,10 @@ class FakeSource implements RightSidebarDataSource {
     commitFiles: 0,
     files: 0,
     content: 0,
+    external: 0,
     probe: 0,
+    pick: 0,
+    write: 0,
   };
 
   private take<T>(queue: Deferred<T>[], name: RequestName): Promise<T> {
@@ -92,6 +99,19 @@ class FakeSource implements RightSidebarDataSource {
 
   readWorkspaceFile(): Promise<WorkspaceFileContent> {
     return this.take(this.content, "content");
+  }
+
+  writeWorkspaceFile(): Promise<WorkspaceFileWrite> {
+    return this.take(this.write, "write");
+  }
+
+  pickWorkspaceFile(): Promise<string> {
+    this.calls.pick += 1;
+    return Promise.resolve(this.picked);
+  }
+
+  readExternalFile(): Promise<WorkspaceFileContent> {
+    return this.take(this.external, "external");
   }
 
   probeBrowserPage(): Promise<BrowserPageInfo> {
@@ -269,7 +289,7 @@ assertEqual(store.snapshot().files.tabs.join(","), "src/a.ts", "opens a file tab
 assertEqual(store.snapshot().files.activeFile, "src/a.ts", "activates the opened file");
 assertEqual(store.snapshot().files.openFolders.join(","), "src", "expands the folders of the opened file");
 assertEqual(source.calls.content, 1, "reads the opened file");
-resolveNext(source.content, { path: "src/a.ts", size: 3, text: "a\nb\n", binary: false, truncated: false });
+resolveNext(source.content, { path: "src/a.ts", size: 3, text: "a\nb\n", binary: false, truncated: false, modTime: 10 });
 await flush();
 assertEqual(store.snapshot().files.contents["src/a.ts"]?.content?.text, "a\nb\n", "stores the file content");
 
@@ -277,7 +297,7 @@ store.openFile("src/a.ts");
 assertEqual(source.calls.content, 1, "does not read an open file again");
 store.reloadFile("src/a.ts");
 assertEqual(source.calls.content, 2, "reads the file again on reload");
-resolveNext(source.content, { path: "src/a.ts", size: 3, text: "a\nc\n", binary: false, truncated: false });
+resolveNext(source.content, { path: "src/a.ts", size: 3, text: "a\nc\n", binary: false, truncated: false, modTime: 20 });
 await flush();
 assertEqual(store.snapshot().files.contents["src/a.ts"]?.content?.text, "a\nc\n", "replaces the file content on reload");
 
@@ -290,6 +310,32 @@ store.closeFileTab("src/a.ts");
 assertEqual(store.snapshot().files.tabs.join(","), "README.md", "closes a file tab");
 store.closeFileTab("README.md");
 assertEqual(store.snapshot().files.activeFile, null, "falls back to the tree when the last tab closes");
+
+store.togglePreview("README.md");
+assertEqual(store.snapshot().files.preview.join(","), "README.md", "switches a file into the preview");
+store.togglePreview("README.md");
+assertEqual(store.snapshot().files.preview.length, 0, "switches the preview back off");
+
+// A file the user picked outside the workspace opens as an absolute tab.
+const foldersBefore = store.snapshot().files.openFolders.join(",");
+source.picked = "D:\\outside\\notes.md";
+await store.openPickedFile();
+await flush();
+assertEqual(source.calls.pick, 1, "asks the user for a file");
+assertEqual(store.snapshot().files.tabs.join(","), "D:\\outside\\notes.md", "opens the picked file as a tab");
+assertEqual(store.snapshot().files.openFolders.join(","), foldersBefore, "does not expand folders for a file outside the workspace");
+assertEqual(source.calls.external, 1, "reads the picked file as an external file");
+resolveNext(source.external, { path: "D:\\outside\\notes.md", size: 3, text: "a\nb\n", binary: false, truncated: false, modTime: 30 });
+await flush();
+assertEqual(store.snapshot().files.contents["D:\\outside\\notes.md"]?.content?.text, "a\nb\n", "stores the content of the picked file");
+assertEqual(store.workspaceFilePath("D:\\outside\\notes.md"), "D:\\outside\\notes.md", "keeps an absolute file path");
+
+// A file the user picked inside the workspace opens as a relative tab.
+source.picked = "D:\\repo\\docs\\plan.md";
+await store.openPickedFile();
+await flush();
+assertEqual(store.snapshot().files.tabs.join(","), "D:\\outside\\notes.md,docs/plan.md", "opens a picked workspace file as a relative tab");
+assertEqual(source.calls.content, 4, "reads a picked workspace file as a workspace file");
 
 store.setGitMode("history");
 assertEqual(source.calls.history, 1, "loads the history when the history view opens");
@@ -338,4 +384,63 @@ restoredFiles.setProjectPath("D:\\repo");
 assertEqual(restoredFilesSource.calls.files, 1, "loads files for a restored file view");
 assertEqual(restoredFilesSource.calls.history, 0, "does not load the history for a restored file view");
 
+
+// Fullscreen is a view state that is never written to the settings.
+const fullscreenStore = new RightSidebarStore(new FakeSource());
+assertEqual(fullscreenStore.snapshot().fullscreen, false, "starts without the fullscreen overlay");
+fullscreenStore.setFullscreen(true);
+assertEqual(fullscreenStore.snapshot().fullscreen, true, "shows the panel as an overlay");
+fullscreenStore.toggleFullscreen();
+assertEqual(fullscreenStore.snapshot().fullscreen, false, "puts the panel back");
+fullscreenStore.setFullscreen(true);
+fullscreenStore.close();
+assertEqual(fullscreenStore.snapshot().fullscreen, false, "leaves the overlay when the panel closes");
+fullscreenStore.toggleView("changes");
+fullscreenStore.setFullscreen(true);
+fullscreenStore.toggleView("changes");
+assertEqual(fullscreenStore.snapshot().open, false, "closes the panel on the active view");
+
+// Editing: a dirty tab keeps its buffer, locks stop writes, a save updates the content.
+const editSource = new FakeSource();
+const editStore = new RightSidebarStore(editSource);
+editStore.setProjectPath("D:\\repo");
+resolveNext(editSource.status, status("main", "src/a.ts"));
+await flush();
+editStore.openFile("src/a.ts");
+resolveNext(editSource.content, { path: "src/a.ts", size: 4, text: "a\nb\n", binary: false, truncated: false, modTime: 10 });
+await flush();
+assertEqual(editStore.isFileEditable("src/a.ts"), true, "a workspace file is editable");
+assertEqual(editStore.isFileEditable("D:\\outside\\notes.md"), false, "a file outside the workspace is read-only");
+
+editStore.setDirty("src/a.ts", true);
+assertEqual(editStore.hasDirtyFiles(), true, "reports unsaved edits");
+editStore.reloadFile("src/a.ts");
+assertEqual(editSource.calls.content, 1, "keeps the buffer of a dirty tab on reload");
+editStore.reloadFile("src/a.ts", true);
+assertEqual(editSource.calls.content, 2, "reloads a dirty tab when forced");
+resolveNext(editSource.content, { path: "src/a.ts", size: 4, text: "a\nb\n", binary: false, truncated: false, modTime: 11 });
+await flush();
+
+editStore.setAgentLocked(true);
+assertEqual(editStore.isFileEditable("src/a.ts"), false, "locks writes while an Agent works");
+editStore.setAgentLocked(false);
+editStore.toggleLock("src/a.ts");
+assertEqual(editStore.isFileEditable("src/a.ts"), false, "a manual lock stops editing");
+editStore.toggleLock("src/a.ts");
+assertEqual(editStore.isFileEditable("src/a.ts"), true, "unlocking allows editing again");
+
+const saving = editStore.saveFile("src/a.ts", "a\nc\n");
+resolveNext(editSource.write, { path: "src/a.ts", size: 4, modTime: 20, conflict: false });
+const saved = await saving;
+assertEqual(saved.conflict, false, "saves a file that did not change");
+assertEqual(editStore.snapshot().files.contents["src/a.ts"]?.content?.text, "a\nc\n", "stores the written text");
+assertEqual(editStore.snapshot().files.contents["src/a.ts"]?.content?.modTime, 20, "stores the new modification time");
+assertEqual(editStore.hasDirtyFiles(), false, "clears the unsaved flag after a save");
+
+const conflicting = editStore.saveFile("src/a.ts", "mine\n");
+resolveNext(editSource.write, { path: "src/a.ts", size: 9, modTime: 30, conflict: true });
+const conflict = await conflicting;
+assertEqual(conflict.conflict, true, "reports a file that changed on disk");
+assertEqual(editStore.snapshot().files.contents["src/a.ts"]?.content?.text, "a\nc\n", "keeps the content after a conflict");
+assertEqual(fullscreenStore.snapshot().fullscreen, false, "leaves the overlay when the view toggle closes the panel");
 console.log("right sidebar store tests passed");

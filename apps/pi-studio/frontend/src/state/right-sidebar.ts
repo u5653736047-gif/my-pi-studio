@@ -198,9 +198,27 @@ export function gitStatusTitle(status: string): string {
 }
 
 export function splitPath(path: string): { name: string; dir: string } {
-  const separator = path.lastIndexOf("/");
+  const separator = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   if (separator < 0) return { name: path, dir: "" };
   return { name: path.slice(separator + 1), dir: path.slice(0, separator) };
+}
+
+/** True for a tab key that points at an absolute path, a file outside the workspace. */
+export function isAbsoluteFileKey(key: string): boolean {
+  return /^[a-zA-Z]:[\\/]/.test(key) || key.startsWith("\\\\");
+}
+
+/** The tab key for a file the user picked: workspace relative when the file is
+ * inside the workspace root, the absolute path when it is outside. */
+export function workspaceFileKey(root: string, absolutePath: string): string {
+  const trimmedRoot = root.trim().replace(/[\\/]+$/, "");
+  if (!trimmedRoot) return absolutePath;
+  const rootPath = trimmedRoot.replace(/\\/g, "/");
+  const filePath = absolutePath.replace(/\\/g, "/");
+  if (filePath.length <= rootPath.length) return absolutePath;
+  if (filePath.slice(0, rootPath.length).toLowerCase() !== rootPath.toLowerCase()) return absolutePath;
+  if (filePath[rootPath.length] !== "/") return absolutePath;
+  return filePath.slice(rootPath.length + 1);
 }
 
 export function workspaceFileIcon(name: string): "file-code" | "file-text" {

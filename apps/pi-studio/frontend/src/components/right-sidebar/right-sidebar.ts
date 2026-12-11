@@ -15,9 +15,12 @@ import {
 import type { RightSidebarState } from "../../state/right-sidebar-store";
 import { createIcon, type IconName } from "../icon/icon";
 import { createRightSidebarBrowser } from "../right-sidebar-browser/right-sidebar-browser";
-import { createRightSidebarFiles } from "../right-sidebar-files/right-sidebar-files";
+import { createRightSidebarFiles, type FileSelection } from "../right-sidebar-files/right-sidebar-files";
 import { createRightSidebarGit } from "../right-sidebar-git/right-sidebar-git";
 import { createIconButton } from "./right-sidebar-parts";
+
+/** Fallback for the fullscreen slide when no transition event arrives. */
+const fullscreenAnimationTimeout = 400;
 
 export type RightSidebarCallbacks = {
   onGitMode(mode: GitViewMode): void;
@@ -34,6 +37,13 @@ export type RightSidebarCallbacks = {
   onShowFile(path: string): void;
   onCloseFileTab(path: string): void;
   onReloadFile(path: string): void;
+  onDiscardFile(path: string): void;
+  onTogglePreview(path: string): void;
+  onToggleLock(path: string): void;
+  onDirtyChange(path: string, dirty: boolean): void;
+  onSaveFile(path: string, text: string, overwrite: boolean): Promise<boolean>;
+  onQuoteSelection(selection: FileSelection): void;
+  onPickFile(): void;
   onNewPage(): void;
   onShowHome(): void;
   onShowPage(id: number): void;
@@ -46,6 +56,8 @@ export type RightSidebarCallbacks = {
   onOpenExternal(url: string): void;
   onWidth(width: number): void;
   onCollapse(): void;
+  /** Shows the panel as an overlay over the workspace, or puts it back. */
+  onFullscreenChange(fullscreen: boolean): void;
   /** Absolute path of a workspace-relative path, used for tooltips. */
   resolvePath(relative: string): string;
 };
@@ -203,7 +215,11 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
   browserTabs.setAttribute("aria-label", "打开的页面");
   browserTabs.hidden = true;
 
-  header.append(segment, fileTabs, browserTabs);
+  const fullscreenButton = createIconButton("maximize", "全屏", () => toggleFullscreen());
+  fullscreenButton.classList.add("right-sidebar-fullscreen");
+  fullscreenButton.setAttribute("aria-pressed", "false");
+
+  header.append(segment, fileTabs, browserTabs, fullscreenButton);
 
   const gitView = createRightSidebarGit({
     onGitMode: callbacks.onGitMode,
@@ -221,6 +237,12 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
     onFileQuery: callbacks.onFileQuery,
     onToggleFolder: callbacks.onToggleFolder,
     onReloadFile: callbacks.onReloadFile,
+    onDiscardFile: callbacks.onDiscardFile,
+    onTogglePreview: callbacks.onTogglePreview,
+    onToggleLock: callbacks.onToggleLock,
+    onDirtyChange: callbacks.onDirtyChange,
+    onSaveFile: callbacks.onSaveFile,
+    onQuoteSelection: callbacks.onQuoteSelection,
     resolvePath: callbacks.resolvePath,
   });
   const browserView = createRightSidebarBrowser({
@@ -255,10 +277,76 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
   let fileTabsKey = "";
   let browserTabsKey = "";
   let resizing = false;
+  let fullscreen = false;
+  let leavingFullscreen = false;
+  let leaveTimer = 0;
+
+  function prefersReducedMotion(): boolean {
+    return typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function setFullscreenIcon(active: boolean): void {
+    const label = active ? "退出全屏" : "全屏";
+    fullscreenButton.replaceChildren(createIcon(active ? "minimize" : "maximize"));
+    fullscreenButton.title = label;
+    fullscreenButton.setAttribute("aria-label", label);
+    fullscreenButton.setAttribute("aria-pressed", String(active));
+  }
+
+  function finishFullscreenLeave(): void {
+    if (!leavingFullscreen) return;
+    leavingFullscreen = false;
+    window.clearTimeout(leaveTimer);
+    element.classList.remove("fullscreen", "fullscreen-leave");
+  }
+
+  function enterFullscreen(): void {
+    if (fullscreen) return;
+    callbacks.onFullscreenChange(true);
+  }
+
+  function exitFullscreen(): void {
+    if (!fullscreen) return;
+    if (prefersReducedMotion()) {
+      callbacks.onFullscreenChange(false);
+      return;
+    }
+    leavingFullscreen = true;
+    element.classList.add("fullscreen-leave");
+    window.clearTimeout(leaveTimer);
+    leaveTimer = window.setTimeout(finishFullscreenLeave, fullscreenAnimationTimeout);
+    callbacks.onFullscreenChange(false);
+  }
+
+  function toggleFullscreen(): void {
+    if (fullscreen) exitFullscreen();
+    else enterFullscreen();
+  }
+
+  /** Keeps the overlay class in step with the store state. */
+  function applyFullscreen(active: boolean): void {
+    if (active === fullscreen) return;
+    fullscreen = active;
+    if (active) {
+      element.classList.add("fullscreen");
+      element.classList.remove("fullscreen-leave");
+      if (!prefersReducedMotion()) {
+        element.classList.add("fullscreen-enter");
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            element.classList.remove("fullscreen-enter");
+          });
+        });
+      }
+      return;
+    }
+    if (!leavingFullscreen) element.classList.remove("fullscreen", "fullscreen-leave");
+  }
 
   function renderFileTabs(state: RightSidebarState): void {
     const files = state.files;
-    const key = `${files.tabs.join("\n")}\n${files.activeFile ?? ""}`;
+    const key = `${files.tabs.join("\n")}\n${files.activeFile ?? ""}\n${files.dirty.join("\n")}`;
     if (key === fileTabsKey) return;
     fileTabsKey = key;
     const tabs: HTMLElement[] = [
@@ -266,17 +354,25 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
     ];
     for (const path of files.tabs) {
       const { name } = splitPath(path);
-      tabs.push(
-        createTab({
-          active: path === files.activeFile,
-          icon: workspaceFileIcon(name),
-          label: name,
-          title: path,
-          action: "show-file",
-          path,
-        }),
-      );
+      const tab = createTab({
+        active: path === files.activeFile,
+        icon: workspaceFileIcon(name),
+        label: name,
+        title: path,
+        action: "show-file",
+        path,
+      });
+      if (files.dirty.includes(path)) {
+        const dot = document.createElement("span");
+        dot.className = "right-sidebar-tab-dirty";
+        dot.title = "有未保存的修改";
+        tab.append(dot);
+      }
+      tabs.push(tab);
     }
+    const add = createIconButton("plus", "打开文件", callbacks.onPickFile);
+    add.classList.add("right-sidebar-tab-new");
+    tabs.push(add);
     fileTabs.replaceChildren(...tabs);
     revealActiveTab(fileTabs);
   }
@@ -310,20 +406,23 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
         }),
       );
     }
+    // The button carries its own click listener. Adding data-tab-action
+    // would make the strip's delegated handler fire a second new page.
     const add = createIconButton("plus", "新标签页", callbacks.onNewPage);
     add.classList.add("right-sidebar-tab-new");
-    add.dataset.tabAction = "new-page";
     tabs.push(add);
     browserTabs.replaceChildren(...tabs);
     revealActiveTab(browserTabs);
   }
 
   function render(state: RightSidebarState): void {
-    const hidden = !state.open || !state.fits;
+    const hidden = state.fullscreen ? false : !state.open || !state.fits;
     element.classList.toggle("collapsed", hidden);
     element.toggleAttribute("inert", hidden);
     element.setAttribute("aria-hidden", String(hidden));
     if (!resizing) element.style.setProperty("--right-sidebar-width", `${options.width()}px`);
+    applyFullscreen(state.fullscreen);
+    setFullscreenIcon(state.fullscreen);
 
     const view: RightSidebarView = state.view;
     segment.hidden = view !== "changes";
@@ -392,6 +491,18 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
   });
 
   handle.addEventListener("dblclick", () => callbacks.onWidth(RIGHT_SIDEBAR_DEFAULT_WIDTH));
+
+  element.addEventListener("transitionend", (event) => {
+    if (event.target !== element) return;
+    if (event.propertyName !== "transform") return;
+    finishFullscreenLeave();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!fullscreen) return;
+    exitFullscreen();
+  });
 
   return { element, render };
 }

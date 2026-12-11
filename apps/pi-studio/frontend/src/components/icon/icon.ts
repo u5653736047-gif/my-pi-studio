@@ -2,12 +2,15 @@ import { createIcon as createKubaiIcon, type KubaiIconData } from "kubai-icons";
 import arrowLeft from "kubai-icons/line/icons/arrow-left";
 import arrowRight from "kubai-icons/line/icons/arrow-right";
 import externalLink from "kubai-icons/line/icons/external-link";
+import eye from "kubai-icons/line/icons/eye";
 import fileCode from "kubai-icons/line/icons/file-code";
 import fileSearch from "kubai-icons/line/icons/file-search";
 import gitBranch from "kubai-icons/line/icons/git-branch";
 import globe from "kubai-icons/line/icons/globe";
 import home from "kubai-icons/line/icons/home";
 import lock from "kubai-icons/line/icons/lock";
+import maximize from "kubai-icons/line/icons/maximize";
+import minimize from "kubai-icons/line/icons/minimize";
 import paperclip from "kubai-icons/line/icons/paperclip";
 import rotateCw from "kubai-icons/line/icons/rotate-cw";
 import bot from "kubai-icons/line/icons/bot";
@@ -87,6 +90,7 @@ const icons = {
   code,
   cpu,
   "external-link": externalLink,
+  eye,
   file,
   "file-code": fileCode,
   "file-diff": fileDiff,
@@ -102,7 +106,9 @@ const icons = {
   home,
   "list-tree": listTree,
   lock,
+  maximize,
   "message-square-text": messageSquareText,
+  minimize,
   moon,
   "more-horizontal": moreHorizontal,
   palette,

@@ -11,6 +11,7 @@ import { createModelSelector } from "./components/model-selector/model-selector"
 import { createPresetSelector } from "./components/preset-selector/preset-selector";
 import { createPromptComposer } from "./components/prompt-composer/prompt-composer";
 import { createRightSidebar } from "./components/right-sidebar/right-sidebar";
+import type { FileSelection } from "./components/right-sidebar-files/right-sidebar-files";
 import {
   createResourceSettings,
   resourceSettingsState,
@@ -34,6 +35,7 @@ import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
 import type { AgentPreset, AgentPresetInput } from "./models/preset";
 import type { PromptAttachment, PromptAttachmentKind } from "./models/prompt-attachment";
+import type { PromptReference } from "./models/prompt-reference";
 import type { ResourceSnapshot, ProjectTrustInfo } from "./models/resources";
 import type { ForkSessionTarget } from "./models/session";
 import type { StudioSettings } from "./models/studio-settings";
@@ -47,7 +49,10 @@ import {
   resolveSelectedPresetId,
   resolveSessionPresetName,
 } from "./state/presets";
+import { detectCodeLanguage } from "./state/code-highlight";
+import { workspaceWriteLocked } from "./state/file-edit";
 import { composePromptMessage, createPromptAttachment } from "./state/prompt-attachments";
+import { referenceLabel, selectionToReference } from "./state/prompt-references";
 import {
   gitChangeCount,
   parseStoredRightSidebar,
@@ -389,8 +394,23 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onToggleFolder: (path) => rightSidebarStore.toggleFolder(path),
     onShowTree: () => rightSidebarStore.showTree(),
     onShowFile: (path) => rightSidebarStore.showFile(path),
-    onCloseFileTab: (path) => rightSidebarStore.closeFileTab(path),
-    onReloadFile: (path) => rightSidebarStore.reloadFile(path),
+    onCloseFileTab: (path) => void closeFileTabWithConfirm(path),
+    onReloadFile: (path) => void reloadFileWithConfirm(path),
+    onDiscardFile: (path) => {
+      rightSidebarStore.setDirty(path, false);
+      rightSidebarStore.reloadFile(path, true);
+    },
+    onTogglePreview: (path) => rightSidebarStore.togglePreview(path),
+    onToggleLock: (path) => rightSidebarStore.toggleLock(path),
+    onDirtyChange: (path, dirty) => rightSidebarStore.setDirty(path, dirty),
+    onSaveFile: async (path, text, overwrite) => {
+      const result = overwrite
+        ? await rightSidebarStore.overwriteFile(path, text)
+        : await rightSidebarStore.saveFile(path, text);
+      return !result.conflict;
+    },
+    onQuoteSelection: (selection) => quoteSelection(selection),
+    onPickFile: () => void rightSidebarStore.openPickedFile(),
     onNewPage: () => rightSidebarStore.newPage(),
     onShowHome: () => rightSidebarStore.showHome(),
     onShowPage: (id) => rightSidebarStore.showPage(id),
@@ -409,6 +429,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     },
     onWidth: (width) => rightSidebarStore.setWidth(width),
     onCollapse: () => rightSidebarStore.close(),
+    onFullscreenChange: (fullscreen) => rightSidebarStore.setFullscreen(fullscreen),
     resolvePath: (relative) => rightSidebarStore.workspaceFilePath(relative),
   }, {
     width: () => rightSidebarStore.displayedWidth(),
@@ -467,6 +488,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     workspace.dataset.mode = mode;
     const projectPath = draft?.projectPath ?? selected?.projectPath ?? "";
     rightSidebarStore.setProjectPath(projectPath);
+    rightSidebarStore.setAgentLocked(workspaceWriteLocked(store.list(), projectPath));
     const sidebar = rightSidebarStore.snapshot();
     const panelEnabled = projectPath.length > 0;
     const changeCount = gitChangeCount(sidebar.git.status);
@@ -630,16 +652,19 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }
 
   function selectSession(sessionId: string | null): void {
-    composer.clearError();
-    if (sessionId) draft = null;
-    store.select(sessionId);
-    if (sessionId) {
-      attentionStore.markViewed(sessionId);
-      void hydrateConversation(sessionId);
-    }
-    const projectPath = store.selected?.projectPath ?? "";
-    if (projectPath) void ensureWorkspaceTrust(projectPath);
-    void refreshResourceSettings();
+    const targetPath = store.list().find((item) => item.id === sessionId)?.projectPath ?? "";
+    guardUnsaved(targetPath, () => {
+      composer.clearError();
+      if (sessionId) draft = null;
+      store.select(sessionId);
+      if (sessionId) {
+        attentionStore.markViewed(sessionId);
+        void hydrateConversation(sessionId);
+      }
+      const projectPath = store.selected?.projectPath ?? "";
+      if (projectPath) void ensureWorkspaceTrust(projectPath);
+      void refreshResourceSettings();
+    });
   }
 
   function shouldShowSetupBanner(mode: WorkspaceMode): boolean {
@@ -735,17 +760,91 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }
 
   function startDraft(projectPath: string): void {
-    draft = { projectPath };
-    store.select(null);
-    composer.clearError();
-    render();
-    composer.focusInput();
-    void ensureWorkspaceTrust(projectPath);
-    void refreshResourceSettings();
+    guardUnsaved(projectPath, () => {
+      draft = { projectPath };
+      store.select(null);
+      composer.clearError();
+      render();
+      composer.focusInput();
+      void ensureWorkspaceTrust(projectPath);
+      void refreshResourceSettings();
+    });
   }
 
-  async function sendPrompt(message: string, attachments: PromptAttachment[]): Promise<boolean> {
-    const prompt = composePromptMessage(message, attachments);
+  /** Asks before an action that drops unsaved edits of another workspace. */
+  function guardUnsaved(targetPath: string, proceed: () => void): void {
+    const current = rightSidebarStore.snapshot().projectPath;
+    if (
+      !rightSidebarStore.hasDirtyFiles()
+      || sessionWorkspaceKey(targetPath) === sessionWorkspaceKey(current)
+    ) {
+      proceed();
+      return;
+    }
+    void confirmDiscardUnsaved().then((confirmed) => {
+      if (confirmed) proceed();
+    });
+  }
+
+  async function confirmDiscardUnsaved(): Promise<boolean> {
+    return confirmDialog.confirm({
+      title: "放弃未保存的修改？",
+      body: "右侧栏有未保存的文件修改。继续操作会丢弃这些修改。",
+      confirmText: "放弃修改",
+      danger: true,
+    });
+  }
+
+  async function closeFileTabWithConfirm(path: string): Promise<void> {
+    if (rightSidebarStore.snapshot().files.dirty.includes(path)) {
+      const confirmed = await confirmDialog.confirm({
+        title: "关闭未保存的文件？",
+        body: `${path} 有未保存的修改，关闭后这些修改会丢失。`,
+        confirmText: "放弃修改",
+        danger: true,
+      });
+      if (!confirmed) return;
+    }
+    rightSidebarStore.closeFileTab(path);
+  }
+
+  async function reloadFileWithConfirm(path: string): Promise<void> {
+    if (rightSidebarStore.snapshot().files.dirty.includes(path)) {
+      const confirmed = await confirmDialog.confirm({
+        title: "重新读取未保存的文件？",
+        body: `${path} 有未保存的修改，重新读取会丢弃这些修改。`,
+        confirmText: "放弃修改",
+        danger: true,
+      });
+      if (!confirmed) return;
+      rightSidebarStore.setDirty(path, false);
+    }
+    rightSidebarStore.reloadFile(path, true);
+  }
+
+  function quoteSelection(selection: FileSelection): void {
+    const reference = selectionToReference({
+      path: rightSidebarStore.workspaceFilePath(selection.path),
+      relativePath: selection.path,
+      text: selection.text,
+      from: selection.from,
+      to: selection.to,
+      language: detectCodeLanguage(selection.path),
+      unsaved: selection.unsaved,
+    });
+    if (!reference) return;
+    composer.addReferences([reference]);
+  }
+
+  async function sendPrompt(
+    message: string,
+    attachments: PromptAttachment[],
+    references: PromptReference[],
+  ): Promise<boolean> {
+    const prompt = composePromptMessage(message, attachments, references);
+    const composed = attachments.length > 0 || references.length > 0;
+    const sessionName = message.trim()
+      || (references[0] ? `引用 ${referenceLabel(references[0])}` : "");
     if (!draft) {
       const sessionId = store.selectedId;
       if (sessionId) {
@@ -768,7 +867,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       }
       const selectedPreset = currentAgentPreset();
       const info = await studioApi.createSession({
-        name: attachments.length > 0 ? message : undefined,
+        name: composed && sessionName ? sessionName : undefined,
         projectPath: pending.projectPath,
         allowDuplicate: true,
         providerId: defaultModelSelection?.providerId,

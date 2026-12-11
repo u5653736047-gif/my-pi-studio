@@ -1,11 +1,37 @@
 import "./right-sidebar-files.css";
 
-import { tokenizeCodeLine } from "../../state/code-highlight";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { css } from "@codemirror/lang-css";
+import { go } from "@codemirror/lang-go";
+import { html } from "@codemirror/lang-html";
+import { javascript } from "@codemirror/lang-javascript";
+import { json } from "@codemirror/lang-json";
+import { markdown } from "@codemirror/lang-markdown";
+import { python } from "@codemirror/lang-python";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+import { tags } from "@lezer/highlight";
+
+import { errorText } from "../../lib/errors";
+import { renderMarkdown } from "../../lib/markdown";
+import { detectCodeLanguage, highlightCodeLines } from "../../state/code-highlight";
+import { detectLineEnding, toDiskText, toDocumentText, type LineEnding } from "../../state/file-edit";
 import { buildFileTree, flattenFiles, type FileTreeNode, type FlatFile } from "../../state/file-tree";
-import { gitChangeLetters, workspaceFileIcon } from "../../state/right-sidebar";
+import { gitChangeLetters, isAbsoluteFileKey, workspaceFileIcon } from "../../state/right-sidebar";
 import type { FileContentState, RightSidebarState } from "../../state/right-sidebar-store";
 import { createIcon, type IconName } from "../icon/icon";
 import { createEmptyState, createIconButton, createStatusBadge } from "../right-sidebar/right-sidebar-parts";
+
+/** A selection the user wants to send to the session. Offsets index the
+ * editor text, which uses "\n" line breaks. */
+export type FileSelection = {
+  path: string;
+  from: number;
+  to: number;
+  text: string;
+  unsaved: boolean;
+};
 
 export type RightSidebarFilesCallbacks = {
   onOpenFile(path: string): void;
@@ -13,6 +39,14 @@ export type RightSidebarFilesCallbacks = {
   onFileQuery(query: string): void;
   onToggleFolder(path: string): void;
   onReloadFile(path: string): void;
+  /** Reloads from disk and drops the unsaved buffer. */
+  onDiscardFile(path: string): void;
+  onTogglePreview(path: string): void;
+  onToggleLock(path: string): void;
+  onDirtyChange(path: string, dirty: boolean): void;
+  /** Resolves to true when the file was written, false on a conflict. */
+  onSaveFile(path: string, text: string, overwrite: boolean): Promise<boolean>;
+  onQuoteSelection(selection: FileSelection): void;
   resolvePath(relative: string): string;
 };
 
@@ -22,7 +56,46 @@ export type RightSidebarFilesView = {
 };
 
 const maxSearchResults = 200;
-const maxHighlightedLineLength = 4000;
+
+/** Markdown files can show a rendered preview next to the source. */
+function isMarkdownPath(path: string): boolean {
+  return /\.(md|markdown)$/i.test(path);
+}
+
+/** Reuses the token colors of the read-only code view. */
+const fileHighlightStyle = HighlightStyle.define([
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier], class: "code-token-keyword" },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], class: "code-token-string" },
+  { tag: [tags.number, tags.bool, tags.null], class: "code-token-number" },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], class: "code-token-comment" },
+  {
+    tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.className, tags.labelName],
+    class: "code-token-title",
+  },
+  { tag: [tags.typeName, tags.namespace], class: "code-token-type" },
+  { tag: [tags.standard(tags.name), tags.atom], class: "code-token-built_in" },
+  { tag: [tags.propertyName], class: "code-token-attr" },
+  { tag: [tags.attributeName, tags.attributeValue], class: "code-token-attribute" },
+  { tag: [tags.variableName, tags.self], class: "code-token-variable" },
+  { tag: [tags.meta, tags.processingInstruction], class: "code-token-meta" },
+  { tag: [tags.tagName], class: "code-token-name" },
+  { tag: [tags.literal], class: "code-token-literal" },
+  { tag: [tags.heading], class: "code-token-section" },
+  { tag: [tags.list], class: "code-token-bullet" },
+]);
+
+function languageExtension(path: string): Extension {
+  const name = path.toLowerCase();
+  if (/\.(ts|tsx|mts|cts)$/.test(name)) return javascript({ typescript: true, jsx: name.endsWith("x") });
+  if (/\.(js|jsx|mjs|cjs)$/.test(name)) return javascript({ jsx: name.endsWith("x") });
+  if (/\.json$/.test(name)) return json();
+  if (/\.(md|markdown)$/.test(name)) return markdown();
+  if (/\.py$/.test(name)) return python();
+  if (/\.go$/.test(name)) return go();
+  if (/\.(css|scss)$/.test(name)) return css();
+  if (/\.(html|htm|xml|vue|svelte)$/.test(name)) return html();
+  return [];
+}
 
 function createNote(text: string): HTMLElement {
   const note = document.createElement("div");
@@ -61,6 +134,27 @@ function createName(text: string): HTMLElement {
   return name;
 }
 
+/** One open file with its editor. The instance outlives renders so the
+ * buffer and the caret survive a state change. */
+type FileEditor = {
+  path: string;
+  wrapper: HTMLElement;
+  header: HTMLElement;
+  status: HTMLElement;
+  host: HTMLElement;
+  previewHost: HTMLElement;
+  view: EditorView;
+  editable: Compartment;
+  editableValue: boolean;
+  savedText: string;
+  lineEnding: LineEnding;
+  conflict: boolean;
+  error: string;
+  hasSelection: boolean;
+  reportedDirty: boolean;
+  headerKey: string;
+};
+
 export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): RightSidebarFilesView {
   const element = document.createElement("div");
   element.className = "right-sidebar-view";
@@ -92,13 +186,16 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
   input.addEventListener("input", () => callbacks.onFileQuery(input.value));
 
   let lastFiles: RightSidebarState["files"] | null = null;
-  let lastStatus: RightSidebarState["git"]["status"] = null;
+  let lastStatus: RightSidebarState["git"]["status"] | null = null;
   let lastProjectPath: string | null = null;
   let lastActiveFile: string | null = null;
+  let mounted: HTMLElement | null = null;
 
   let treeSource: string[] | null = null;
   let tree: FileTreeNode[] = [];
   let flat: FlatFile[] = [];
+
+  const editors = new Map<string, FileEditor>();
 
   function treeFor(paths: string[]): FileTreeNode[] {
     if (treeSource !== paths) {
@@ -218,12 +315,13 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     return scroll;
   }
 
-  function createCode(text: string): HTMLElement {
+  function createCode(path: string, text: string): HTMLElement {
     const code = document.createElement("div");
     code.className = "right-sidebar-files-code app-scrollbar-vertical app-scrollbar-horizontal";
-    const lines = text.split(/\r?\n/);
-    if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
-    lines.forEach((line, index) => {
+    const language = detectCodeLanguage(path);
+    const lines = highlightCodeLines(text, language);
+    if (lines.length > 1 && lines[lines.length - 1]!.length === 0) lines.pop();
+    lines.forEach((tokens, index) => {
       const row = document.createElement("div");
       row.className = "right-sidebar-files-code-line";
       const number = document.createElement("span");
@@ -231,19 +329,15 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
       number.textContent = String(index + 1);
       const content = document.createElement("span");
       content.className = "right-sidebar-files-code-text";
-      if (line.length > maxHighlightedLineLength) {
-        content.textContent = line;
-      } else {
-        for (const token of tokenizeCodeLine(line)) {
-          if (token.kind === "plain") {
-            content.append(token.text);
-            continue;
-          }
-          const part = document.createElement("span");
-          part.className = `conversation-view-token-${token.kind}`;
-          part.textContent = token.text;
-          content.append(part);
+      for (const token of tokens) {
+        if (!token.scope) {
+          content.append(document.createTextNode(token.text));
+          continue;
         }
+        const part = document.createElement("span");
+        part.className = `code-token-${token.scope}`;
+        part.textContent = token.text;
+        content.append(part);
       }
       row.append(number, content);
       code.append(row);
@@ -251,11 +345,7 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     return code;
   }
 
-  function buildFile(path: string, state: RightSidebarState): HTMLElement {
-    const content: FileContentState | undefined = state.files.contents[path];
-    const wrapper = document.createElement("div");
-    wrapper.className = "right-sidebar-files-file";
-
+  function createFileHeader(path: string): HTMLElement {
     const header = document.createElement("div");
     header.className = "right-sidebar-files-file-header";
     const pathText = document.createElement("span");
@@ -263,7 +353,16 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     pathText.textContent = path;
     pathText.title = callbacks.resolvePath(path);
     header.append(pathText);
+    return header;
+  }
 
+  /** The read-only view for files the editor cannot hold: loading, failed,
+   * binary and truncated content. */
+  function buildStaticFile(path: string, state: RightSidebarState): HTMLElement {
+    const content: FileContentState | undefined = state.files.contents[path];
+    const wrapper = document.createElement("div");
+    wrapper.className = "right-sidebar-files-file";
+    const header = createFileHeader(path);
     const badge = createStatusBadge(gitChangeLetters(state.git.status).get(path) ?? "");
     if (badge) header.append(badge);
     header.append(
@@ -293,25 +392,330 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
       wrapper.append(createScroll(createNote("空文件。")));
       return wrapper;
     }
-    wrapper.append(createCode(file.text));
+    const previewOn = state.files.preview.includes(path);
+    if (previewOn && isMarkdownPath(path)) {
+      const preview = renderMarkdown(file.text, {
+        className: "right-sidebar-files-preview",
+        copyButtons: false,
+      });
+      wrapper.append(createScroll(preview));
+    } else {
+      wrapper.append(createCode(path, file.text));
+    }
     if (file.truncated) {
       const footer = document.createElement("div");
       footer.className = "right-sidebar-files-note";
-      footer.textContent = "文件过大，只显示前一部分。";
+      footer.textContent = "文件过大，只显示前一部分，不能编辑或引用。";
       wrapper.append(footer);
     }
     return wrapper;
   }
 
-  function render(state: RightSidebarState): void {
+  function createEditor(path: string, text: string, editable: boolean): FileEditor {
+    const wrapper = document.createElement("div");
+    wrapper.className = "right-sidebar-files-file";
+    const header = createFileHeader(path);
+    const status = document.createElement("div");
+    status.className = "right-sidebar-files-status";
+    status.hidden = true;
+    const host = document.createElement("div");
+    host.className = "right-sidebar-files-editor";
+    const previewHost = document.createElement("div");
+    previewHost.className = "right-sidebar-scroll app-scrollbar-vertical";
+    previewHost.hidden = true;
+    wrapper.append(header, status, host, previewHost);
+
+    const editableCompartment = new Compartment();
+    const editor: FileEditor = {
+      path,
+      wrapper,
+      header,
+      status,
+      host,
+      previewHost,
+      view: null as unknown as EditorView,
+      editable: editableCompartment,
+      editableValue: editable,
+      savedText: toDocumentText(text),
+      lineEnding: detectLineEnding(text),
+      conflict: false,
+      error: "",
+      hasSelection: false,
+      reportedDirty: false,
+      headerKey: "",
+    };
+
+    editor.view = new EditorView({
+      state: EditorState.create({
+        doc: editor.savedText,
+        extensions: [
+          lineNumbers(),
+          history(),
+          keymap.of([
+            ...defaultKeymap,
+            ...historyKeymap,
+            indentWithTab,
+            {
+              key: "Mod-s",
+              run: () => {
+                void save(editor, false);
+                return true;
+              },
+            },
+          ]),
+          syntaxHighlighting(fileHighlightStyle),
+          languageExtension(path),
+          EditorView.contentAttributes.of({ spellcheck: "false", "aria-label": `文件内容 ${path}` }),
+          editableCompartment.of([EditorView.editable.of(editable), EditorState.readOnly.of(!editable)]),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) reportDirty(editor);
+            if (update.selectionSet || update.docChanged) {
+              const selection = update.state.selection.main;
+              editor.hasSelection = selection.from !== selection.to;
+              const quote = header.querySelector<HTMLButtonElement>("[data-quote]");
+              if (quote) quote.disabled = !editor.hasSelection || editor.previewHost.hidden === false;
+            }
+          }),
+        ],
+      }),
+      parent: host,
+    });
+    return editor;
+  }
+
+  function reportDirty(editor: FileEditor): void {
+    const dirty = editor.view.state.doc.toString() !== editor.savedText;
+    if (dirty === editor.reportedDirty) return;
+    editor.reportedDirty = dirty;
+    callbacks.onDirtyChange(editor.path, dirty);
+  }
+
+  async function save(editor: FileEditor, overwrite: boolean): Promise<void> {
+    if (editor.view.state.doc.toString() === editor.savedText && !overwrite) return;
+    const text = toDiskText(editor.view.state.doc.toString(), editor.lineEnding);
+    editor.error = "";
+    try {
+      const saved = await callbacks.onSaveFile(editor.path, text, overwrite);
+      editor.conflict = !saved;
+      if (saved) {
+        editor.savedText = editor.view.state.doc.toString();
+        reportDirty(editor);
+      }
+    } catch (cause) {
+      editor.conflict = false;
+      editor.error = errorText(cause);
+    }
+    lastFiles = null;
+    if (lastState) render(lastState);
+  }
+
+  let lastState: RightSidebarState | null = null;
+
+  function drawHeader(editor: FileEditor, state: RightSidebarState): void {
     const files = state.files;
-    const status = state.git.status;
-    if (files === lastFiles && status === lastStatus && state.projectPath === lastProjectPath) return;
+    const content = files.contents[editor.path];
+    const file = content?.content ?? null;
+    const dirty = files.dirty.includes(editor.path);
+    const locked = files.locked.includes(editor.path);
+    const previewOn = files.preview.includes(editor.path) && isMarkdownPath(editor.path);
+    const quoteAllowed = !!file && !file.truncated && !previewOn;
+    const key = [
+      editor.path,
+      gitChangeLetters(state.git.status).get(editor.path) ?? "",
+      dirty ? "dirty" : "",
+      locked ? "locked" : "",
+      files.agentLocked ? "agent" : "",
+      previewOn ? "preview" : "",
+      editor.conflict ? "conflict" : "",
+      editor.error,
+      editor.hasSelection ? "selection" : "",
+      quoteAllowed ? "quote" : "",
+    ].join("|");
+    if (key === editor.headerKey) return;
+    editor.headerKey = key;
+
+    const header = editor.header;
+    header.replaceChildren();
+    const pathText = document.createElement("span");
+    pathText.className = "right-sidebar-files-file-path";
+    pathText.textContent = editor.path;
+    pathText.title = callbacks.resolvePath(editor.path);
+    header.append(pathText);
+    if (dirty) {
+      const dot = document.createElement("span");
+      dot.className = "right-sidebar-files-dirty";
+      dot.title = "有未保存的修改";
+      dot.setAttribute("aria-label", "有未保存的修改");
+      header.append(dot);
+    }
+    const badge = createStatusBadge(gitChangeLetters(state.git.status).get(editor.path) ?? "");
+    if (badge) header.append(badge);
+
+    if (file && isMarkdownPath(editor.path) && !file.binary) {
+      const preview = createIconButton(
+        previewOn ? "code" : "eye",
+        previewOn ? "查看源码" : "预览",
+        () => callbacks.onTogglePreview(editor.path),
+      );
+      preview.setAttribute("aria-pressed", String(previewOn));
+      header.append(preview);
+    }
+
+    const quote = createIconButton("message-square-text", "引用选中内容到会话", () => quoteSelection(editor));
+    quote.dataset.quote = "true";
+    quote.disabled = !quoteAllowed || !editor.hasSelection;
+    header.append(quote);
+
+    const lock = createIconButton(locked ? "lock" : "lock", locked ? "解锁" : "加锁", () =>
+      callbacks.onToggleLock(editor.path));
+    lock.setAttribute("aria-pressed", String(locked));
+    if (files.agentLocked) {
+      lock.disabled = true;
+      lock.title = "Pi 正在运行，停止后才能改锁";
+    }
+    header.append(lock);
+
+    const saveButton = createIconButton("check", "保存 (Ctrl+S)", () => void save(editor, false));
+    saveButton.disabled = !dirty || !editor.editableValue;
+    header.append(saveButton);
+
+    header.append(
+      createIconButton("paperclip", "添加到输入区", () => callbacks.onAttachFile(editor.path)),
+      createIconButton("sync", "重新读取文件", () => callbacks.onReloadFile(editor.path)),
+    );
+  }
+
+  function drawStatus(editor: FileEditor, state: RightSidebarState): void {
+    const files = state.files;
+    const status = editor.status;
+    status.replaceChildren();
+    status.hidden = true;
+
+    if (editor.error) {
+      status.hidden = false;
+      status.append(createNote(editor.error));
+      return;
+    }
+    if (editor.conflict) {
+      status.hidden = false;
+      status.append(createNote("文件已在磁盘上被修改。"));
+      status.append(
+        createIconButton("sync", "重新载入，丢弃我的修改", () => {
+          editor.conflict = false;
+          editor.headerKey = "";
+          callbacks.onDiscardFile(editor.path);
+        }),
+        createIconButton("check", "覆盖保存", () => void save(editor, true)),
+      );
+      return;
+    }
+    const external = isAbsoluteFileKey(editor.path);
+    const locked = files.locked.includes(editor.path);
+    const dirty = files.dirty.includes(editor.path);
+    let note = "";
+    if (files.agentLocked) note = "Pi 正在运行，编辑已锁定，停止后可保存。";
+    else if (locked) note = "已加锁，解锁后才能编辑。";
+    else if (external) note = "工作区外的文件只能查看和引用。";
+    else if (dirty) note = "有未保存的修改。";
+    if (!note) return;
+    status.hidden = false;
+    status.append(createNote(note));
+  }
+
+  function quoteSelection(editor: FileEditor): void {
+    const selection = editor.view.state.selection.main;
+    if (selection.from === selection.to) return;
+    const text = editor.view.state.doc.toString();
+    callbacks.onQuoteSelection({
+      path: editor.path,
+      from: Math.min(selection.from, selection.to),
+      to: Math.max(selection.from, selection.to),
+      text,
+      unsaved: text !== editor.savedText,
+    });
+  }
+
+  function updateEditor(editor: FileEditor, state: RightSidebarState): void {
+    const files = state.files;
+    const content = files.contents[editor.path];
+    const file = content?.content ?? null;
+    const dirty = files.dirty.includes(editor.path);
+
+    if (file && !file.binary && !dirty) {
+      const doc = toDocumentText(file.text);
+      if (doc !== editor.view.state.doc.toString()) {
+        editor.savedText = doc;
+        editor.lineEnding = detectLineEnding(file.text);
+        editor.view.dispatch({ changes: { from: 0, to: editor.view.state.doc.length, insert: doc } });
+      } else if (editor.savedText !== doc) {
+        editor.savedText = doc;
+        editor.lineEnding = detectLineEnding(file.text);
+      }
+    }
+
+    const editable = !isAbsoluteFileKey(editor.path)
+      && !!file
+      && !file.binary
+      && !file.truncated
+      && !files.agentLocked
+      && !files.locked.includes(editor.path);
+    if (editable !== editor.editableValue) {
+      editor.editableValue = editable;
+      editor.view.dispatch({
+        effects: editor.editable.reconfigure([
+          EditorView.editable.of(editable),
+          EditorState.readOnly.of(!editable),
+        ]),
+      });
+    }
+
+    const previewOn = files.preview.includes(editor.path) && isMarkdownPath(editor.path) && !!file;
+    editor.host.hidden = previewOn;
+    editor.previewHost.hidden = !previewOn;
+    if (previewOn && file) {
+      editor.previewHost.replaceChildren(
+        renderMarkdown(file.text, { className: "right-sidebar-files-preview", copyButtons: false }),
+      );
+    }
+
+    drawHeader(editor, state);
+    drawStatus(editor, state);
+  }
+
+  function buildFile(path: string, state: RightSidebarState): HTMLElement {
+    const content = state.files.contents[path];
+    const file = content?.content ?? null;
+    if (!file || file.binary || file.truncated) return buildStaticFile(path, state);
+
+    let editor = editors.get(path);
+    if (!editor) {
+      const editable = !isAbsoluteFileKey(path) && !state.files.agentLocked && !state.files.locked.includes(path);
+      editor = createEditor(path, file.text, editable);
+      editors.set(path, editor);
+    }
+    updateEditor(editor, state);
+    return editor.wrapper;
+  }
+
+  function dropClosedEditors(state: RightSidebarState): void {
+    for (const [path, editor] of editors) {
+      if (state.files.tabs.includes(path)) continue;
+      editor.view.destroy();
+      editors.delete(path);
+    }
+  }
+
+  function render(state: RightSidebarState): void {
+    lastState = state;
+    const files = state.files;
+    if (files === lastFiles && state.git.status === lastStatus && state.projectPath === lastProjectPath) return;
     const activeChanged = files.activeFile !== lastActiveFile;
     lastFiles = files;
-    lastStatus = status;
+    lastStatus = state.git.status;
     lastProjectPath = state.projectPath;
     lastActiveFile = files.activeFile;
+
+    dropClosedEditors(state);
 
     if (input.value !== files.query) input.value = files.query;
     toolbar.hidden = files.activeFile !== null;
@@ -320,13 +724,17 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     const scrollTop = previous?.scrollTop ?? 0;
     const scrollLeft = previous?.scrollLeft ?? 0;
 
-    body.replaceChildren(files.activeFile === null ? buildTree(state) : buildFile(files.activeFile, state));
+    const next = files.activeFile === null ? buildTree(state) : buildFile(files.activeFile, state);
+    if (next !== mounted) {
+      body.replaceChildren(next);
+      mounted = next;
+    }
 
-    if (!activeChanged) {
-      const next = body.querySelector<HTMLElement>(".right-sidebar-scroll, .right-sidebar-files-code");
-      if (next) {
-        next.scrollTop = scrollTop;
-        next.scrollLeft = scrollLeft;
+    if (!activeChanged && next === mounted) {
+      const current = body.querySelector<HTMLElement>(".right-sidebar-scroll, .right-sidebar-files-code");
+      if (current) {
+        current.scrollTop = scrollTop;
+        current.scrollLeft = scrollLeft;
       }
     }
   }
