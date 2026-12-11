@@ -44,6 +44,7 @@ export type PromptComposerView = {
 export type PromptComposerOptions = {
   presetSelector?: HTMLElement;
   modelSelector?: HTMLElement;
+  contextIndicator?: HTMLElement;
   workspaceSelector?: HTMLElement;
 };
 
@@ -122,6 +123,7 @@ export function createPromptComposer(
   if (options.workspaceSelector) workspace.append(options.workspaceSelector);
   if (options.presetSelector) sendButton.before(options.presetSelector);
   if (options.modelSelector) sendButton.before(options.modelSelector);
+  if (options.contextIndicator) sendButton.before(options.contextIndicator);
 
   requiredElement(element, ".prompt-composer-attachment-trigger-icon").append(createIcon("plus"));
   requiredElement(element, "[data-file-icon]").append(createIcon("file"));

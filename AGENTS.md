@@ -46,10 +46,11 @@
 - `apps/pi-studio/frontend/src/components/settings-dialog` 保存设置对话框。
 - `apps/pi-studio/frontend/src/components/model-selector` 保存级联模型选择器。
 - `apps/pi-studio/frontend/src/components/workspace-selector` 保存工作区选择器。
-- `apps/pi-studio/frontend/src/components/session-info-panel` 保存会话信息框。
+- `apps/pi-studio/frontend/src/components/context-indicator` 保存上下文占用圆环和浮层。
 - 当前页面使用常驻图标导航栏、可折叠会话面板和输入区。
-- 输入区嵌在会话信息框中。会话信息框在输入区上方显示上下文进度、缓存命中率和平均输出速率。
-- 缓存命中率在悬停和键盘聚焦时显示详细 token 用量。
+- 输入区是唯一一层卡片。
+- 输入区底栏在模型选择器和发送按钮之间显示不带数字的上下文占用圆环。
+- 圆环悬停或键盘聚焦时，浮层在圆环上方展开，显示上下文占比、缓存命中率、平均速率和 token 明细。
 - SDK 宿主进程使用 Pi 会话统计发布 `session_stats` 事件。前端只使用每个会话的最新统计快照。
 - 如果没有会话，页面居中显示会话引导内容和输入区。
 - 无会话状态下输入区直接可用。

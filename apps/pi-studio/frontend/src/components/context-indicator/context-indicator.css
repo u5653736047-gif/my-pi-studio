@@ -1,0 +1,205 @@
+.context-indicator {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.context-indicator[hidden] {
+  display: none;
+}
+
+.context-indicator-trigger {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  place-items: center;
+  border-radius: var(--radius-small);
+  background: transparent;
+  cursor: default;
+}
+
+.context-indicator-trigger:hover {
+  background: var(--surface);
+}
+
+.context-indicator-trigger:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+
+.context-indicator-ring {
+  display: block;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+}
+
+.context-indicator-ring-track {
+  fill: none;
+  stroke: color-mix(in srgb, var(--line-strong) 85%, transparent);
+  stroke-width: 2.4;
+}
+
+.context-indicator-ring-arc {
+  fill: none;
+  stroke: var(--accent);
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  stroke-linecap: round;
+  stroke-width: 2.4;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  transition:
+    stroke 140ms ease,
+    stroke-dashoffset 240ms ease;
+}
+
+.context-indicator[data-level="warning"] .context-indicator-ring-arc {
+  stroke: var(--warning);
+}
+
+.context-indicator[data-level="danger"] .context-indicator-ring-arc {
+  stroke: var(--danger);
+}
+
+/* 浮层在圆环顶部上方 12px 处向上展开，右边缘对齐圆环右边缘 */
+.context-indicator-popover {
+  position: absolute;
+  z-index: 60;
+  right: 7px;
+  bottom: calc(100% + 6px);
+  width: 264px;
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-medium);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-large);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease,
+    visibility 120ms ease;
+  visibility: hidden;
+}
+
+/* 圆环和浮层之间的透明桥，鼠标经过间距时浮层不收起 */
+.context-indicator-popover::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: -7px;
+  width: 30px;
+  height: 12px;
+}
+
+.context-indicator:hover .context-indicator-popover,
+.context-indicator:focus-within .context-indicator-popover {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+  visibility: visible;
+}
+
+.context-indicator-summary {
+  display: grid;
+  gap: 10px;
+}
+
+.context-indicator-summary-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.context-indicator-title {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.context-indicator-percent {
+  color: var(--text);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 680;
+  line-height: 1.2;
+}
+
+.context-indicator-progress {
+  overflow: hidden;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--line-strong) 85%, transparent);
+}
+
+.context-indicator-progress-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition:
+    background 140ms ease,
+    width 240ms ease;
+}
+
+.context-indicator-usage {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-indicator-rest {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.context-indicator[data-level="warning"] .context-indicator-percent {
+  color: var(--warning);
+}
+
+.context-indicator[data-level="warning"] .context-indicator-progress-fill {
+  background: var(--warning);
+}
+
+.context-indicator[data-level="danger"] .context-indicator-percent {
+  color: var(--danger);
+}
+
+.context-indicator[data-level="danger"] .context-indicator-progress-fill {
+  background: var(--danger);
+}
+
+.context-indicator-section {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.context-indicator-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.context-indicator-row strong {
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+  font-weight: 620;
+  white-space: nowrap;
+}

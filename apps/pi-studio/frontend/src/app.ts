@@ -1,6 +1,7 @@
 import { onAuthLoginResult, onAuthPrompt, onSessionChanged, onSessionEvent, onUpdateChanged, studioApi } from "./api/studio";
 import { createAgentPresetSettings } from "./components/agent-preset-settings/agent-preset-settings";
 import { createConfirmDialog } from "./components/confirm-dialog/confirm-dialog";
+import { createContextIndicator } from "./components/context-indicator/context-indicator";
 import { createConversationView } from "./components/conversation-view/conversation-view";
 import {
   createNavigationRail,
@@ -14,7 +15,6 @@ import {
   resourceSettingsState,
   type ResourceSettingsState,
 } from "./components/resource-settings/resource-settings";
-import { createSessionInfoPanel } from "./components/session-info-panel/session-info-panel";
 import { createSessionList } from "./components/session-list/session-list";
 import {
   createSettingsDialog,
@@ -286,6 +286,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       void pickWorkspace();
     },
   });
+  const contextIndicator = createContextIndicator();
   const composer = createPromptComposer({
     onSend: sendPrompt,
     onStop: stopSession,
@@ -295,9 +296,9 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }, {
     presetSelector: presetSelector.element,
     modelSelector: modelSelector.element,
+    contextIndicator: contextIndicator.element,
     workspaceSelector: workspaceSelector.element,
   });
-  const sessionInfoPanel = createSessionInfoPanel(composer.element);
   const conversationView = createConversationView({
     onRetry(sessionId) {
       void hydrateConversation(sessionId);
@@ -359,7 +360,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   body.className = "app-body";
   const workspace = document.createElement("main");
   workspace.className = "workspace";
-  workspace.append(conversationView.element, setupBanner.element, sessionInfoPanel.element);
+  workspace.append(conversationView.element, setupBanner.element, composer.element);
   body.append(navigationRail.element, sessionList.element, workspace);
   shell.append(topNavigation.element, body);
   root.append(shell, settingsDialog.element, confirmDialog.element);
@@ -407,8 +408,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       visible: mode === "draft",
       enabled: !creatingSession,
     });
-    sessionInfoPanel.render({
-      placement: mode === "conversation" ? "bottom" : "center",
+    contextIndicator.render({
       metrics: selected ? conversationStore.metrics(selected.id) : undefined,
     });
     composer.render({
