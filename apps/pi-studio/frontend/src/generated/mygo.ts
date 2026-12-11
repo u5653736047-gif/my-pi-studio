@@ -328,7 +328,8 @@ export interface UpdateStatus {
 
 /**
  * WorkspaceFileContent is the text of one workspace file. Binary files and
- * files beyond the size limit carry no text.
+ * files beyond the size limit carry no text. Raster images carry Image
+ * instead of text; SVG stays on the text path.
  */
 export interface WorkspaceFileContent {
   path: string;
@@ -341,6 +342,7 @@ export interface WorkspaceFileContent {
    * it back to detect a file that changed on disk in the meantime.
    */
   modTime: number;
+  image?: WorkspaceImage;
 }
 
 /**
@@ -364,6 +366,13 @@ export interface WorkspaceFiles {
   git: boolean;
   paths: string[];
   truncated: boolean;
+}
+
+/** WorkspaceImage is one image file the file panel can show. */
+export interface WorkspaceImage {
+  mime: string;
+  /** Data is the base64 of the file bytes, empty when the file is over the size limit. */
+  data: string;
 }
 
 // ---- Services ----
@@ -428,11 +437,14 @@ export const Studio = {
   projectSessions: bind<[string], SessionInfo[]>("Studio.ProjectSessions", (projectPath: string) => [projectPath]),
   /**
    * ReadExternalFile reads one file the user picked in a system dialog as
-   * text. The file may live outside the workspace, so no containment check
-   * runs: the user chose it on purpose.
+   * text, or as base64 when it is a raster image. The file may live outside
+   * the workspace, so no containment check runs: the user chose it on purpose.
    */
   readExternalFile: bind<[string], WorkspaceFileContent>("Studio.ReadExternalFile", (path: string) => [path]),
-  /** ReadWorkspaceFile reads one workspace file as text. */
+  /**
+   * ReadWorkspaceFile reads one workspace file as text, or as base64 when it
+   * is a raster image.
+   */
   readWorkspaceFile: bind<[string, string], WorkspaceFileContent>("Studio.ReadWorkspaceFile", (projectPath: string, path: string) => [projectPath, path]),
   reloadResources: bind<[string], ResourceSnapshot>("Studio.ReloadResources", (sessionID: string) => [sessionID]),
   removeAuthCredential: bind<[string], void>("Studio.RemoveAuthCredential", (providerID: string) => [providerID]),

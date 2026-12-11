@@ -2,6 +2,7 @@ package studio
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"io"
 	"io/fs"
@@ -12,10 +13,11 @@ import (
 )
 
 const (
-	workspaceMaxGitFiles  = 50000
-	workspaceMaxWalkFiles = 20000
-	workspaceMaxFileBytes = 2 * 1024 * 1024
-	binarySniffBytes      = 8000
+	workspaceMaxGitFiles   = 50000
+	workspaceMaxWalkFiles  = 20000
+	workspaceMaxFileBytes  = 2 * 1024 * 1024
+	workspaceMaxImageBytes = 16 * 1024 * 1024
+	binarySniffBytes       = 8000
 )
 
 // WorkspaceFiles lists the workspace files with paths relative to the
@@ -27,8 +29,16 @@ type WorkspaceFiles struct {
 	Truncated bool     `json:"truncated"`
 }
 
+// WorkspaceImage is one image file the file panel can show.
+type WorkspaceImage struct {
+	MIME string `json:"mime"`
+	// Data is the base64 of the file bytes, empty when the file is over the size limit.
+	Data string `json:"data"`
+}
+
 // WorkspaceFileContent is the text of one workspace file. Binary files and
-// files beyond the size limit carry no text.
+// files beyond the size limit carry no text. Raster images carry Image
+// instead of text; SVG stays on the text path.
 type WorkspaceFileContent struct {
 	Path      string `json:"path"`
 	Size      int64  `json:"size"`
@@ -37,7 +47,21 @@ type WorkspaceFileContent struct {
 	Truncated bool   `json:"truncated"`
 	// ModTime is the modification time in Unix milliseconds. A write passes
 	// it back to detect a file that changed on disk in the meantime.
-	ModTime int64 `json:"modTime"`
+	ModTime int64           `json:"modTime"`
+	Image   *WorkspaceImage `json:"image,omitempty"`
+}
+
+// workspaceImageMIME maps an image extension to its MIME type. SVG is not
+// listed: the file panel renders it from text.
+var workspaceImageMIME = map[string]string{
+	".avif": "image/avif",
+	".bmp":  "image/bmp",
+	".gif":  "image/gif",
+	".ico":  "image/x-icon",
+	".jpeg": "image/jpeg",
+	".jpg":  "image/jpeg",
+	".png":  "image/png",
+	".webp": "image/webp",
 }
 
 var workspaceIgnoredDirs = map[string]bool{
@@ -120,7 +144,8 @@ func (s *Service) ListWorkspaceFiles(projectPath string) (WorkspaceFiles, error)
 	return files, nil
 }
 
-// ReadWorkspaceFile reads one workspace file as text.
+// ReadWorkspaceFile reads one workspace file as text, or as base64 when it
+// is a raster image.
 func (s *Service) ReadWorkspaceFile(projectPath, path string) (WorkspaceFileContent, error) {
 	dir, err := cleanDirectory(projectPath)
 	if err != nil {
@@ -134,30 +159,12 @@ func (s *Service) ReadWorkspaceFile(projectPath, path string) (WorkspaceFileCont
 	if err != nil {
 		return WorkspaceFileContent{}, err
 	}
-	info, err := os.Stat(absolute)
-	if err != nil {
-		return WorkspaceFileContent{}, err
-	}
-	if info.IsDir() {
-		return WorkspaceFileContent{}, errors.New("只能查看文件")
-	}
-	text, binary, truncated, err := readTextFile(absolute, workspaceMaxFileBytes)
-	if err != nil {
-		return WorkspaceFileContent{}, err
-	}
-	return WorkspaceFileContent{
-		Path:      clean,
-		Size:      info.Size(),
-		Text:      text,
-		Binary:    binary,
-		Truncated: truncated,
-		ModTime:   modTimeMillis(info),
-	}, nil
+	return readFileContent(absolute, clean, workspaceMaxImageBytes)
 }
 
 // ReadExternalFile reads one file the user picked in a system dialog as
-// text. The file may live outside the workspace, so no containment check
-// runs: the user chose it on purpose.
+// text, or as base64 when it is a raster image. The file may live outside
+// the workspace, so no containment check runs: the user chose it on purpose.
 func (s *Service) ReadExternalFile(path string) (WorkspaceFileContent, error) {
 	trimmed := strings.TrimSpace(path)
 	if trimmed == "" {
@@ -167,25 +174,7 @@ func (s *Service) ReadExternalFile(path string) (WorkspaceFileContent, error) {
 		return WorkspaceFileContent{}, errors.New("文件路径必须是绝对路径")
 	}
 	absolute := filepath.Clean(trimmed)
-	info, err := os.Stat(absolute)
-	if err != nil {
-		return WorkspaceFileContent{}, err
-	}
-	if info.IsDir() {
-		return WorkspaceFileContent{}, errors.New("只能查看文件")
-	}
-	text, binary, truncated, err := readTextFile(absolute, workspaceMaxFileBytes)
-	if err != nil {
-		return WorkspaceFileContent{}, err
-	}
-	return WorkspaceFileContent{
-		Path:      absolute,
-		Size:      info.Size(),
-		Text:      text,
-		Binary:    binary,
-		Truncated: truncated,
-		ModTime:   modTimeMillis(info),
-	}, nil
+	return readFileContent(absolute, absolute, workspaceMaxImageBytes)
 }
 
 // cleanRelativePath validates a workspace-relative path with "/" separators.
@@ -289,6 +278,45 @@ func (s *Service) WriteWorkspaceFile(projectPath, path, text string, expectedSiz
 
 func modTimeMillis(info os.FileInfo) int64 {
 	return info.ModTime().UnixMilli()
+}
+
+// readFileContent reads one file for the file panel. A raster image carries
+// its bytes as base64, or no bytes at all when it is over maxImageBytes; every
+// other file goes through the text path.
+func readFileContent(absolute, displayPath string, maxImageBytes int) (WorkspaceFileContent, error) {
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return WorkspaceFileContent{}, err
+	}
+	if info.IsDir() {
+		return WorkspaceFileContent{}, errors.New("只能查看文件")
+	}
+	content := WorkspaceFileContent{
+		Path:    displayPath,
+		Size:    info.Size(),
+		ModTime: modTimeMillis(info),
+	}
+	if mime, ok := workspaceImageMIME[strings.ToLower(filepath.Ext(absolute))]; ok {
+		image := &WorkspaceImage{MIME: mime}
+		if info.Size() <= int64(maxImageBytes) {
+			data, err := os.ReadFile(absolute)
+			if err != nil {
+				return WorkspaceFileContent{}, err
+			}
+			image.Data = base64.StdEncoding.EncodeToString(data)
+		}
+		content.Binary = true
+		content.Image = image
+		return content, nil
+	}
+	text, binary, truncated, err := readTextFile(absolute, workspaceMaxFileBytes)
+	if err != nil {
+		return WorkspaceFileContent{}, err
+	}
+	content.Text = text
+	content.Binary = binary
+	content.Truncated = truncated
+	return content, nil
 }
 
 func readTextFile(path string, limit int) (string, bool, bool, error) {

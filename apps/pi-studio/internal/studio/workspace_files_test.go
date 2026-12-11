@@ -1,6 +1,8 @@
 package studio
 
 import (
+	"bytes"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,5 +210,117 @@ func TestWriteWorkspaceFileRejectsOversizedText(t *testing.T) {
 	text := strings.Repeat("a", workspaceMaxFileBytes+1)
 	if _, err := service.WriteWorkspaceFile(dir, "notes.md", text, 4, 0); err == nil {
 		t.Fatal("writes text beyond the size limit")
+	}
+}
+
+func TestReadWorkspaceFileReturnsPNGImage(t *testing.T) {
+	service := &Service{}
+	dir := t.TempDir()
+	data := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	if err := os.WriteFile(filepath.Join(dir, "logo.png"), data, 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	content, err := service.ReadWorkspaceFile(dir, "logo.png")
+	if err != nil {
+		t.Fatalf("read file: %v", err)
+	}
+	if content.Image == nil {
+		t.Fatal("png carries no image data")
+	}
+	if content.Image.MIME != "image/png" {
+		t.Fatalf("mime = %q", content.Image.MIME)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(content.Image.Data)
+	if err != nil {
+		t.Fatalf("decode image data: %v", err)
+	}
+	if !bytes.Equal(decoded, data) {
+		t.Fatalf("image bytes = %v, want %v", decoded, data)
+	}
+	if !content.Binary || content.Text != "" || content.Truncated {
+		t.Fatalf("binary = %v, text = %q, truncated = %v", content.Binary, content.Text, content.Truncated)
+	}
+	if content.Size != int64(len(data)) {
+		t.Fatalf("size = %d", content.Size)
+	}
+}
+
+func TestReadWorkspaceFileKeepsSVGAsText(t *testing.T) {
+	service := &Service{}
+	dir := t.TempDir()
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>`
+	if err := os.WriteFile(filepath.Join(dir, "icon.svg"), []byte(svg), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	content, err := service.ReadWorkspaceFile(dir, "icon.svg")
+	if err != nil {
+		t.Fatalf("read file: %v", err)
+	}
+	if content.Image != nil {
+		t.Fatalf("svg carries image data with mime %q", content.Image.MIME)
+	}
+	if content.Text != svg {
+		t.Fatalf("text = %q", content.Text)
+	}
+	if content.Binary || content.Truncated {
+		t.Fatalf("binary = %v, truncated = %v", content.Binary, content.Truncated)
+	}
+}
+
+func TestReadFileContentSkipsImageDataOverLimit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "logo.png")
+	data := []byte("\x89PNG\r\n\x1a\n\x00\x00")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	content, err := readFileContent(path, "logo.png", len(data)-1)
+	if err != nil {
+		t.Fatalf("read file: %v", err)
+	}
+	if content.Image == nil {
+		t.Fatal("an oversize png loses its mime type")
+	}
+	if content.Image.MIME != "image/png" {
+		t.Fatalf("mime = %q", content.Image.MIME)
+	}
+	if content.Image.Data != "" {
+		t.Fatalf("data length = %d, want empty", len(content.Image.Data))
+	}
+	if !content.Binary || content.Text != "" {
+		t.Fatalf("binary = %v, text = %q", content.Binary, content.Text)
+	}
+}
+
+func TestReadExternalFileReturnsImage(t *testing.T) {
+	service := &Service{}
+	path := filepath.Join(t.TempDir(), "PHOTO.JPEG")
+	// The header holds a null byte, which text sniffing would otherwise catch.
+	data := []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F'}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	content, err := service.ReadExternalFile(path)
+	if err != nil {
+		t.Fatalf("read file: %v", err)
+	}
+	if content.Path != path {
+		t.Fatalf("path = %q, want %q", content.Path, path)
+	}
+	if content.Image == nil {
+		t.Fatal("jpeg carries no image data")
+	}
+	if content.Image.MIME != "image/jpeg" {
+		t.Fatalf("mime = %q", content.Image.MIME)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(content.Image.Data)
+	if err != nil {
+		t.Fatalf("decode image data: %v", err)
+	}
+	if !bytes.Equal(decoded, data) {
+		t.Fatalf("image bytes = %v, want %v", decoded, data)
 	}
 }
