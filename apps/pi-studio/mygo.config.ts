@@ -4,7 +4,7 @@ export default defineConfig({
   name: "Pi Studio",
   slug: "pi-studio",
   identifier: "com.github.u5653736047gif.pistudio",
-  version: "0.0.8",
+  version: "0.0.9",
   // Signed updates from GitHub Releases. The repository must be public:
   // installed apps read its releases without a token. The private signing
   // key stays outside the repository, in MYGO_UPDATER_PRIVATE_KEY of CI.
