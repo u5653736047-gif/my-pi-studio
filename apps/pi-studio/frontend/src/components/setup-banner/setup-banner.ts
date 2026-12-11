@@ -1,6 +1,7 @@
 import "./setup-banner.css";
 
 import { requiredElement } from "../../lib/dom";
+import { applyBudouxToHeading } from "../../lib/typography";
 
 export type SetupBannerCallbacks = {
   onConfigure(): void;
@@ -23,6 +24,8 @@ export function createSetupBanner(callbacks: SetupBannerCallbacks): SetupBannerV
     </div>
   `;
 
+  const title = requiredElement<HTMLHeadingElement>(element, ".setup-banner-title");
+  applyBudouxToHeading(title);
   const configureButton = requiredElement<HTMLButtonElement>(element, "[data-setup-banner-configure]");
   const testButton = requiredElement<HTMLButtonElement>(element, "[data-setup-banner-test]");
 

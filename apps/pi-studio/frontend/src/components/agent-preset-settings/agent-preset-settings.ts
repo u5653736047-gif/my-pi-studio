@@ -2,6 +2,7 @@ import "./agent-preset-settings.css";
 
 import { requiredElement } from "../../lib/dom";
 import { errorText } from "../../lib/errors";
+import { setHeadingText } from "../../lib/typography";
 import type { AgentPreset, AgentPresetInput } from "../../models/preset";
 import {
   buildPresetTools,
@@ -231,7 +232,7 @@ export function createAgentPresetSettings(
   function openEditor(preset: AgentPreset | null): void {
     mode = "editor";
     editingId = preset?.id ?? null;
-    editorTitle.textContent = preset ? "编辑预设" : "新建预设";
+    setHeadingText(editorTitle, preset ? "编辑预设" : "新建预设");
     nameInput.value = preset?.name ?? "";
     const split = splitPresetTools(preset ? preset.tools : defaultNewPresetTools);
     selectedBuiltin.clear();

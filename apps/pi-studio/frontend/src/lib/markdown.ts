@@ -1,4 +1,6 @@
 import { marked } from "marked";
+import { joinNonBreakingPairs } from "../state/typography";
+import { applyBudouxToHeading } from "./typography";
 
 export type MarkdownOptions = {
   /** Class of the element the markdown is rendered into. */
@@ -67,13 +69,17 @@ export function renderMarkdown(markdown: string, options: MarkdownOptions): HTML
     const clean = sanitizeNode(child);
     if (clean) container.append(clean);
   }
+  for (const heading of container.querySelectorAll<HTMLElement>("h1, h2, h3")) {
+    applyBudouxToHeading(heading);
+  }
   if (options.copyButtons) addCodeCopyButtons(container);
   return container;
 }
 
-function sanitizeNode(node: Node): Node | null {
+function sanitizeNode(node: Node, inCode = false): Node | null {
   if (node.nodeType === Node.TEXT_NODE) {
-    return document.createTextNode(node.nodeValue ?? "");
+    const raw = node.nodeValue ?? "";
+    return document.createTextNode(inCode ? raw : joinNonBreakingPairs(raw));
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return null;
 
@@ -84,7 +90,7 @@ function sanitizeNode(node: Node): Node | null {
   if (!allowedElements.has(tag)) {
     const fragment = document.createDocumentFragment();
     for (const child of element.childNodes) {
-      const clean = sanitizeNode(child);
+      const clean = sanitizeNode(child, inCode);
       if (clean) fragment.append(clean);
     }
     return fragment;
@@ -99,8 +105,9 @@ function sanitizeNode(node: Node): Node | null {
       clean.setAttribute("rel", "noopener noreferrer");
     }
   }
+  const childInCode = inCode || tag === "code" || tag === "pre";
   for (const child of element.childNodes) {
-    const cleanChild = sanitizeNode(child);
+    const cleanChild = sanitizeNode(child, childInCode);
     if (cleanChild) clean.append(cleanChild);
   }
   return clean;

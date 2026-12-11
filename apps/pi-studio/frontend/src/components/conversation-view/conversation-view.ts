@@ -1749,7 +1749,7 @@ function contentSignature(entries: readonly ConversationEntry[]): string {
 function thinkingMeta(block: ThinkingConversationBlock): string {
   const parts: string[] = [];
   if (block.durationMs !== undefined) parts.push(formatDuration(block.durationMs));
-  if (block.reasoningTokens !== undefined) parts.push(`${formatTokenCount(block.reasoningTokens)} tokens`);
+  if (block.reasoningTokens !== undefined) parts.push(`${formatTokenCount(block.reasoningTokens)}\u00A0tokens`);
   return parts.join(" · ");
 }
 

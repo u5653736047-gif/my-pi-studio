@@ -3,6 +3,7 @@ import "./settings-dialog.css";
 import { requiredElement } from "../../lib/dom";
 import { trapFocus } from "../../lib/focus-trap";
 import type { FocusTrapRelease } from "../../lib/focus-trap";
+import { applyBudouxToHeading, setHeadingText } from "../../lib/typography";
 import type { AuthPrompt, AuthProvider } from "../../models/auth";
 import type { PiSyncInfo, PiSyncOperation, PiSyncSummary } from "../../models/pi-sync";
 import type { TerminalSettings } from "../../models/terminal";
@@ -639,6 +640,11 @@ export function createSettingsDialog(
   renderTabs();
   renderThemeOptions();
   syncTerminalControls();
+  for (const heading of element.querySelectorAll<HTMLElement>(
+    ".settings-dialog-sidebar-title, .settings-dialog-sync-card-title",
+  )) {
+    applyBudouxToHeading(heading);
+  }
 
   function handleTabKeydown(event: KeyboardEvent, current: SettingsTab): void {
     const index = settingsTabs.findIndex((item) => item.id === current);
@@ -706,7 +712,7 @@ export function createSettingsDialog(
   function renderTabs(): void {
     const meta = settingsTabs.find((item) => item.id === activeTab) ?? settingsTabs[0];
     if (meta) {
-      sectionTitle.textContent = meta.title;
+      setHeadingText(sectionTitle, meta.title);
       sectionDesc.textContent = meta.description;
     }
     for (const [id, button] of tabButtons) {
@@ -768,7 +774,7 @@ export function createSettingsDialog(
     const configuredProviders = providers.filter((provider) => Boolean(provider.credentialType));
     configuredSummary.textContent = configuredProviders.length === 0
       ? "还没有已配置的模型服务。"
-      : `已配置 ${configuredProviders.length} 个：${configuredProviders.map((provider) => provider.name).join("、")}`;
+      : `已配置 ${configuredProviders.length}\u00A0个：${configuredProviders.map((provider) => provider.name).join("、")}`;
     const query = filterInput.value.trim().toLowerCase();
     const matched = providers.filter((provider) => {
       if (!query) return true;
@@ -1026,7 +1032,7 @@ export function createSettingsDialog(
       selectTab("models");
       inLoginView = true;
       currentPrompt = null;
-      loginTitle.textContent = `配置 ${providerName}`;
+      setHeadingText(loginTitle, `配置 ${providerName}`);
       setLoginState("waiting");
       renderViews();
     },
@@ -1042,7 +1048,7 @@ export function createSettingsDialog(
         for (const option of prompt.options ?? []) {
           const item = document.createElement("option");
           item.value = option.id;
-          item.textContent = option.description ? `${option.label} — ${option.description}` : option.label;
+          item.textContent = option.description ? `${option.label} —\u00A0${option.description}` : option.label;
           promptSelect.append(item);
         }
       } else {

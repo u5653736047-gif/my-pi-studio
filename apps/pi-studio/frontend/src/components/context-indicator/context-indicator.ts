@@ -95,7 +95,7 @@ export function createContextIndicator(): ContextIndicatorView {
     const cacheHitRate = metrics.cacheHitRatePercent;
     const averageRate = metrics.averageOutputTokensPerSecond;
     cacheValue.textContent = cacheHitRate === null ? "—" : `${formatOneDecimal(cacheHitRate)}%`;
-    rateValue.textContent = averageRate === null ? "—" : `${formatOneDecimal(averageRate)} token/s`;
+    rateValue.textContent = averageRate === null ? "—" : `${formatOneDecimal(averageRate)}\u00A0token/s`;
     tokenCacheRead.textContent = fullTokens(metrics.tokens.cacheRead);
     tokenInput.textContent = fullTokens(metrics.tokens.input);
     tokenOutput.textContent = fullTokens(metrics.tokens.output);
@@ -108,13 +108,13 @@ export function createContextIndicator(): ContextIndicatorView {
 function usageText(metrics: SessionMetrics): string {
   const { tokens, window: contextWindow } = metrics.context;
   if (contextWindow <= 0) return "上下文窗口未知";
-  return `${tokens === null ? "未知" : compactTokens(tokens)} / ${compactTokens(contextWindow)} tokens`;
+  return `${tokens === null ? "未知" : compactTokens(tokens)} / ${compactTokens(contextWindow)}\u00A0tokens`;
 }
 
 function restText(metrics: SessionMetrics): string {
   const { tokens, window: contextWindow } = metrics.context;
   if (tokens === null || contextWindow <= 0) return "";
-  return `剩余 ${compactTokens(Math.max(0, contextWindow - tokens))}`;
+  return `剩余\u00A0${compactTokens(Math.max(0, contextWindow - tokens))}`;
 }
 
 function formatOneDecimal(value: number): string {

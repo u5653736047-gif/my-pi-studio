@@ -2,6 +2,7 @@ import "./confirm-dialog.css";
 
 import { requiredElement } from "../../lib/dom";
 import { trapFocus, type FocusTrapRelease } from "../../lib/focus-trap";
+import { setHeadingText } from "../../lib/typography";
 
 export type ConfirmDialogOptions = {
   title: string;
@@ -96,7 +97,7 @@ export function createConfirmDialog(): ConfirmDialogView {
   function confirm(options: ConfirmDialogOptions): Promise<boolean> {
     settle(false);
     const danger = options.danger === true;
-    title.textContent = options.title;
+    setHeadingText(title, options.title);
     body.textContent = options.body;
     cancelButton.textContent = options.cancelText ?? "取消";
     confirmButton.textContent = options.confirmText ?? "确认";
