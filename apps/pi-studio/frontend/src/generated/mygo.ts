@@ -52,6 +52,17 @@ export interface AuthProviderInfo {
   credentialType?: string;
 }
 
+/**
+ * BrowserPageInfo describes a page the right sidebar's browser shows.
+ * Frameable is false when the site forbids being embedded.
+ */
+export interface BrowserPageInfo {
+  url: string;
+  title: string;
+  frameable: boolean;
+  reason?: string;
+}
+
 export interface ContextFileResource {
   path: string;
   bytes: number;
@@ -72,6 +83,83 @@ export interface ForkSessionInput {
   sessionId: string;
   entryId?: string;
   messageTimestamp?: number;
+}
+
+/** GitCommit is one commit of the history roadmap. */
+export interface GitCommit {
+  hash: string;
+  shortHash: string;
+  parents: string[];
+  author: string;
+  date: string;
+  subject: string;
+  refs?: GitRef[];
+}
+
+/** GitCommitFile is one path a commit touched. */
+export interface GitCommitFile {
+  path: string;
+  original?: string;
+  status: string;
+}
+
+/** GitDiff is the unified diff of one path, either staged or unstaged. */
+export interface GitDiff {
+  path: string;
+  diff: string;
+  truncated: boolean;
+  binary: boolean;
+}
+
+/**
+ * GitFileChange is one path reported by `git status`. IndexStatus is the
+ * staged letter and WorktreeStatus the unstaged letter of porcelain v2;
+ * "." means the side has no change.
+ */
+export interface GitFileChange {
+  path: string;
+  original?: string;
+  indexStatus: string;
+  worktreeStatus: string;
+  staged: boolean;
+  unstaged: boolean;
+  untracked: boolean;
+  unmerged?: boolean;
+  stagedAdded: number;
+  stagedRemoved: number;
+  added: number;
+  removed: number;
+  binary?: boolean;
+}
+
+/** GitHistory is the commit list of a workspace, newest first. */
+export interface GitHistory {
+  repository: boolean;
+  branch?: string;
+  commits: GitCommit[];
+}
+
+/** GitRef is a ref pointing at a commit. Kind is head, branch, remote or tag. */
+export interface GitRef {
+  name: string;
+  kind: string;
+}
+
+/**
+ * GitStatus is the working tree state of a workspace. Repository is false
+ * when the workspace is not inside a Git work tree.
+ */
+export interface GitStatus {
+  repository: boolean;
+  root?: string;
+  branch?: string;
+  detached?: boolean;
+  upstream?: string;
+  ahead: number;
+  behind: number;
+  added: number;
+  removed: number;
+  changes: GitFileChange[];
 }
 
 export interface ModelInfo {
@@ -238,6 +326,29 @@ export interface UpdateStatus {
   lastCheck?: string;
 }
 
+/**
+ * WorkspaceFileContent is the text of one workspace file. Binary files and
+ * files beyond the size limit carry no text.
+ */
+export interface WorkspaceFileContent {
+  path: string;
+  size: number;
+  text: string;
+  binary: boolean;
+  truncated: boolean;
+}
+
+/**
+ * WorkspaceFiles lists the workspace files with paths relative to the
+ * workspace root and "/" as the separator.
+ */
+export interface WorkspaceFiles {
+  root: string;
+  git: boolean;
+  paths: string[];
+  truncated: boolean;
+}
+
 // ---- Services ----
 
 export const Studio = {
@@ -258,6 +369,17 @@ export const Studio = {
   getStudioSettings: bind<[], StudioSettings>("Studio.GetStudioSettings", () => []),
   /** GetUpdateStatus returns the running version and the update preferences. */
   getUpdateStatus: bind<[], UpdateStatus>("Studio.GetUpdateStatus", () => []),
+  /** GitCommitFiles returns the paths one commit touched. */
+  gitCommitFiles: bind<[string, string], GitCommitFile[]>("Studio.GitCommitFiles", (projectPath: string, hash: string) => [projectPath, hash]),
+  /**
+   * GitDiff returns the unified diff of one workspace path. Staged picks the
+   * index against HEAD; otherwise the working tree against the index.
+   */
+  gitDiff: bind<[string, string, boolean], GitDiff>("Studio.GitDiff", (projectPath: string, path: string, staged: boolean) => [projectPath, path, staged]),
+  /** GitHistory returns the commit roadmap of the workspace, newest first. */
+  gitHistory: bind<[string, number], GitHistory>("Studio.GitHistory", (projectPath: string, limit: number) => [projectPath, limit]),
+  /** GitStatus returns the working tree state of the workspace. */
+  gitStatus: bind<[string], GitStatus>("Studio.GitStatus", (projectPath: string) => [projectPath]),
   hasStudioSettings: bind<[], boolean>("Studio.HasStudioSettings", () => []),
   importFromPi: bind<[], PiSyncSummary>("Studio.ImportFromPi", () => []),
   listAgentPresets: bind<[], AgentPreset[]>("Studio.ListAgentPresets", () => []),
@@ -265,11 +387,25 @@ export const Studio = {
   listConfiguredModelProviders: bind<[], ModelProviderInfo[]>("Studio.ListConfiguredModelProviders", () => []),
   listResources: bind<[string, string], ResourceSnapshot>("Studio.ListResources", (sessionID: string, projectPath: string) => [sessionID, projectPath]),
   listSessions: bind<[], SessionInfo[]>("Studio.ListSessions", () => []),
+  /**
+   * ListWorkspaceFiles lists the files of the workspace. In a Git work tree it
+   * lists tracked files and untracked files that are not ignored.
+   */
+  listWorkspaceFiles: bind<[string], WorkspaceFiles>("Studio.ListWorkspaceFiles", (projectPath: string) => [projectPath]),
+  /** OpenExternalURL opens an http or https page with the system browser. */
+  openExternalURL: bind<[string], void>("Studio.OpenExternalURL", (raw: string) => [raw]),
   pickProject: bind<[], string>("Studio.PickProject", () => []),
   pickPromptFiles: bind<[], string[]>("Studio.PickPromptFiles", () => []),
   pickPromptFolders: bind<[], string[]>("Studio.PickPromptFolders", () => []),
   pickTerminalExecutable: bind<[], string>("Studio.PickTerminalExecutable", () => []),
+  /**
+   * ProbeBrowserPage reads the title of a page and whether the site allows
+   * being shown inside the app.
+   */
+  probeBrowserPage: bind<[string], BrowserPageInfo>("Studio.ProbeBrowserPage", (raw: string) => [raw]),
   projectSessions: bind<[string], SessionInfo[]>("Studio.ProjectSessions", (projectPath: string) => [projectPath]),
+  /** ReadWorkspaceFile reads one workspace file as text. */
+  readWorkspaceFile: bind<[string, string], WorkspaceFileContent>("Studio.ReadWorkspaceFile", (projectPath: string, path: string) => [projectPath, path]),
   reloadResources: bind<[string], ResourceSnapshot>("Studio.ReloadResources", (sessionID: string) => [sessionID]),
   removeAuthCredential: bind<[string], void>("Studio.RemoveAuthCredential", (providerID: string) => [providerID]),
   renameSession: bind<[string, string], void>("Studio.RenameSession", (sessionID: string, name: string) => [sessionID, name]),

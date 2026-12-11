@@ -3,7 +3,15 @@ import {
   events,
   type AgentPreset as GeneratedAgentPreset,
   type AgentPresetInput as GeneratedAgentPresetInput,
+  type BrowserPageInfo as GeneratedBrowserPageInfo,
   type CreateSessionInput as GeneratedCreateSessionInput,
+  type GitCommit as GeneratedGitCommit,
+  type GitCommitFile as GeneratedGitCommitFile,
+  type GitDiff as GeneratedGitDiff,
+  type GitFileChange as GeneratedGitFileChange,
+  type GitHistory as GeneratedGitHistory,
+  type GitRef as GeneratedGitRef,
+  type GitStatus as GeneratedGitStatus,
   type ModelProviderInfo as GeneratedModelProviderInfo,
   type ModelSelection as GeneratedModelSelection,
   type PiSyncInfo as GeneratedPiSyncInfo,
@@ -14,6 +22,8 @@ import {
   type StudioSettings as GeneratedStudioSettings,
   type UpdateSettings as GeneratedUpdateSettings,
   type UpdateStatus as GeneratedUpdateStatus,
+  type WorkspaceFileContent as GeneratedWorkspaceFileContent,
+  type WorkspaceFiles as GeneratedWorkspaceFiles,
 } from "../generated/mygo";
 import type { AuthLoginResult, AuthPrompt, AuthProvider } from "../models/auth";
 import type { ModelProvider, ModelSelection } from "../models/model";
@@ -24,6 +34,18 @@ import type {
   ResourceSettings,
   ResourceSnapshot,
 } from "../models/resources";
+import type {
+  BrowserPageInfo,
+  GitCommit,
+  GitCommitFile,
+  GitDiff,
+  GitFileChange,
+  GitHistory,
+  GitRef,
+  GitStatus,
+  WorkspaceFileContent,
+  WorkspaceFiles,
+} from "../models/right-sidebar";
 import type { CreateSessionInput, ForkSessionTarget, Session, SessionEvent } from "../models/session";
 import type { UpdateSettings, UpdateStatus } from "../models/update";
 import {
@@ -81,6 +103,19 @@ export const studioApi = {
   async getUpdateStatus(): Promise<UpdateStatus> {
     return toUpdateStatus(await Studio.getUpdateStatus());
   },
+  async gitCommitFiles(projectPath: string, hash: string): Promise<GitCommitFile[]> {
+    const files = await Studio.gitCommitFiles(projectPath, hash);
+    return files.map(toGitCommitFile);
+  },
+  async gitDiff(projectPath: string, path: string, staged: boolean): Promise<GitDiff> {
+    return toGitDiff(await Studio.gitDiff(projectPath, path, staged));
+  },
+  async gitHistory(projectPath: string, limit: number): Promise<GitHistory> {
+    return toGitHistory(await Studio.gitHistory(projectPath, limit));
+  },
+  async gitStatus(projectPath: string): Promise<GitStatus> {
+    return toGitStatus(await Studio.gitStatus(projectPath));
+  },
   async hasStudioSettings(): Promise<boolean> {
     return Studio.hasStudioSettings();
   },
@@ -106,10 +141,22 @@ export const studioApi = {
     const sessions = await Studio.listSessions();
     return sessions.map(toSession);
   },
+  async listWorkspaceFiles(projectPath: string): Promise<WorkspaceFiles> {
+    return toWorkspaceFiles(await Studio.listWorkspaceFiles(projectPath));
+  },
+  async openExternalURL(raw: string): Promise<void> {
+    await Studio.openExternalURL(raw);
+  },
   pickProject: () => Studio.pickProject(),
   pickPromptFiles: () => Studio.pickPromptFiles(),
   pickPromptFolders: () => Studio.pickPromptFolders(),
   pickTerminalExecutable: () => Studio.pickTerminalExecutable(),
+  async probeBrowserPage(raw: string): Promise<BrowserPageInfo> {
+    return toBrowserPageInfo(await Studio.probeBrowserPage(raw));
+  },
+  async readWorkspaceFile(projectPath: string, path: string): Promise<WorkspaceFileContent> {
+    return toWorkspaceFileContent(await Studio.readWorkspaceFile(projectPath, path));
+  },
   async projectSessions(projectPath: string): Promise<Session[]> {
     const sessions = await Studio.projectSessions(projectPath);
     return sessions.map(toSession);
@@ -417,5 +464,107 @@ function toSessionEvent(event: GeneratedSessionEvent): SessionEvent {
     name: event.name ?? "",
     data: event.data,
     time: event.time ?? "",
+  };
+}
+
+function toGitStatus(status: GeneratedGitStatus): GitStatus {
+  return {
+    repository: status.repository ?? false,
+    root: status.root || undefined,
+    branch: status.branch || undefined,
+    detached: status.detached || undefined,
+    upstream: status.upstream || undefined,
+    ahead: status.ahead ?? 0,
+    behind: status.behind ?? 0,
+    added: status.added ?? 0,
+    removed: status.removed ?? 0,
+    changes: (status.changes ?? []).map(toGitFileChange),
+  };
+}
+
+function toGitFileChange(change: GeneratedGitFileChange): GitFileChange {
+  return {
+    path: change.path ?? "",
+    original: change.original || undefined,
+    indexStatus: change.indexStatus ?? ".",
+    worktreeStatus: change.worktreeStatus ?? ".",
+    staged: change.staged ?? false,
+    unstaged: change.unstaged ?? false,
+    untracked: change.untracked ?? false,
+    unmerged: change.unmerged || undefined,
+    stagedAdded: change.stagedAdded ?? 0,
+    stagedRemoved: change.stagedRemoved ?? 0,
+    added: change.added ?? 0,
+    removed: change.removed ?? 0,
+    binary: change.binary || undefined,
+  };
+}
+
+function toGitDiff(diff: GeneratedGitDiff): GitDiff {
+  return {
+    path: diff.path ?? "",
+    diff: diff.diff ?? "",
+    truncated: diff.truncated ?? false,
+    binary: diff.binary ?? false,
+  };
+}
+
+function toGitHistory(history: GeneratedGitHistory): GitHistory {
+  return {
+    repository: history.repository ?? false,
+    branch: history.branch || undefined,
+    commits: (history.commits ?? []).map(toGitCommit),
+  };
+}
+
+function toGitCommit(commit: GeneratedGitCommit): GitCommit {
+  return {
+    hash: commit.hash ?? "",
+    shortHash: commit.shortHash ?? "",
+    parents: commit.parents ? [...commit.parents] : [],
+    author: commit.author ?? "",
+    date: commit.date ?? "",
+    subject: commit.subject ?? "",
+    refs: commit.refs?.map(toGitRef),
+  };
+}
+
+function toGitRef(ref: GeneratedGitRef): GitRef {
+  return { name: ref.name ?? "", kind: ref.kind ?? "" };
+}
+
+function toGitCommitFile(file: GeneratedGitCommitFile): GitCommitFile {
+  return {
+    path: file.path ?? "",
+    original: file.original || undefined,
+    status: file.status ?? "",
+  };
+}
+
+function toWorkspaceFiles(files: GeneratedWorkspaceFiles): WorkspaceFiles {
+  return {
+    root: files.root ?? "",
+    git: files.git ?? false,
+    paths: files.paths ? [...files.paths] : [],
+    truncated: files.truncated ?? false,
+  };
+}
+
+function toWorkspaceFileContent(content: GeneratedWorkspaceFileContent): WorkspaceFileContent {
+  return {
+    path: content.path ?? "",
+    size: content.size ?? 0,
+    text: content.text ?? "",
+    binary: content.binary ?? false,
+    truncated: content.truncated ?? false,
+  };
+}
+
+function toBrowserPageInfo(info: GeneratedBrowserPageInfo): BrowserPageInfo {
+  return {
+    url: info.url ?? "",
+    title: info.title ?? "",
+    frameable: info.frameable ?? false,
+    reason: info.reason || undefined,
   };
 }
