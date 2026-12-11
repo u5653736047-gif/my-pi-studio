@@ -10,7 +10,7 @@
     "generate": "mygo generate",
     "dev:web": "vite frontend",
     "build:web": "tsc -p frontend --noEmit && vite build frontend",
-    "test:web": "bun frontend/src/state/sessions.test.ts && bun frontend/src/state/attention.test.ts && bun frontend/src/state/conversation.test.ts && bun frontend/src/state/conversation-run.test.ts && bun frontend/src/state/tool-activity.test.ts && bun frontend/src/state/tool-codemode.test.ts && bun frontend/src/state/tool-file-change.test.ts && bun frontend/src/state/tool-display-settings.test.ts && bun frontend/src/state/studio-settings.test.ts && bun frontend/src/state/theme.test.ts && bun frontend/src/state/presets.test.ts && bun frontend/src/state/terminal.test.ts && bun frontend/src/state/prompt-attachments.test.ts && bun frontend/src/state/prompt-references.test.ts && bun frontend/src/state/file-edit.test.ts && bun frontend/src/state/scrollbar.test.ts && bun frontend/src/state/sidebar.test.ts && bun frontend/src/state/slash-commands.test.ts && bun frontend/src/state/right-sidebar.test.ts && bun frontend/src/state/right-sidebar-store.test.ts && bun frontend/src/state/view-overflow.test.ts && bun frontend/src/state/commit-graph.test.ts && bun frontend/src/state/diff.test.ts && bun frontend/src/state/file-tree.test.ts && bun frontend/src/state/code-highlight.test.ts && bun frontend/src/components/icon/icon.test.ts",
+    "test:web": "bun frontend/src/state/sessions.test.ts && bun frontend/src/state/attention.test.ts && bun frontend/src/state/conversation.test.ts && bun frontend/src/state/conversation-run.test.ts && bun frontend/src/state/tool-activity.test.ts && bun frontend/src/state/tool-codemode.test.ts && bun frontend/src/state/tool-file-change.test.ts && bun frontend/src/state/tool-display-settings.test.ts && bun frontend/src/state/studio-settings.test.ts && bun frontend/src/state/theme.test.ts && bun frontend/src/state/presets.test.ts && bun frontend/src/state/terminal.test.ts && bun frontend/src/state/prompt-attachments.test.ts && bun frontend/src/state/prompt-references.test.ts && bun frontend/src/state/file-edit.test.ts && bun frontend/src/state/scrollbar.test.ts && bun frontend/src/state/sidebar.test.ts && bun frontend/src/state/slash-commands.test.ts && bun frontend/src/state/right-sidebar.test.ts && bun frontend/src/state/right-sidebar-store.test.ts && bun frontend/src/state/view-overflow.test.ts && bun frontend/src/state/commit-graph.test.ts && bun frontend/src/state/diff.test.ts && bun frontend/src/state/file-tree.test.ts && bun frontend/src/state/code-highlight.test.ts && bun frontend/src/state/typography.test.ts && bun frontend/src/components/icon/icon.test.ts",
     "typecheck": "tsc -p frontend --noEmit"
   },
   "dependencies": {
@@ -27,7 +27,11 @@
     "@codemirror/view": "6.44.3",
     "@earendil-works/pi-ai": "1.6.1",
     "@earendil-works/pi-coding-agent": "1.6.1",
+    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "@fontsource-variable/noto-sans-sc": "5.3.1",
     "@lezer/highlight": "1.2.5",
+    "budoux": "0.10.5",
     "highlight.js": "11.11.1",
     "kubai-icons": "0.17.0",
     "marked": "18.0.11",
