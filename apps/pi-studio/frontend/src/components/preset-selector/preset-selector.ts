@@ -41,10 +41,9 @@ export function createPresetSelector(callbacks: PresetSelectorCallbacks): Preset
   element.className = "preset-selector";
   element.hidden = true;
   element.innerHTML = `
-    <button class="button subtle preset-selector-trigger" type="button" data-preset-trigger aria-haspopup="menu" aria-expanded="false">
+    <button class="preset-selector-trigger" type="button" data-preset-trigger aria-haspopup="menu" aria-expanded="false">
       <span class="preset-selector-trigger-icon" aria-hidden="true"></span>
       <span class="preset-selector-trigger-label" data-preset-trigger-label>默认工具</span>
-      <span class="preset-selector-trigger-chevron" aria-hidden="true"></span>
     </button>
     <div class="preset-selector-menu" data-preset-menu data-dropdown-menu role="menu" aria-label="Agent 预设选择器">
       <div class="preset-selector-menu-clip" data-dropdown-clip>
@@ -71,7 +70,6 @@ export function createPresetSelector(callbacks: PresetSelectorCallbacks): Preset
   const manageButton = requiredElement<HTMLButtonElement>(element, "[data-preset-manage]");
 
   requiredElement(element, ".preset-selector-trigger-icon").append(createAgentPresetIcon());
-  requiredElement(element, ".preset-selector-trigger-chevron").append(createIcon("chevron-down"));
 
   let state = initialState;
   let open = false;

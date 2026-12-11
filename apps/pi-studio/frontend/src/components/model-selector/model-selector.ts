@@ -64,9 +64,8 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
   const element = document.createElement("div");
   element.className = "model-selector";
   element.innerHTML = `
-    <button class="button subtle model-selector-trigger" type="button" data-model-trigger aria-haspopup="menu" aria-expanded="false">
+    <button class="model-selector-trigger" type="button" data-model-trigger aria-haspopup="menu" aria-expanded="false">
       <span class="model-selector-trigger-label" data-model-trigger-label>选择模型</span>
-      <span class="model-selector-trigger-chevron" aria-hidden="true"></span>
     </button>
     <div class="model-selector-menu" data-model-menu data-dropdown-menu role="menu" aria-label="模型选择器">
       <div class="model-selector-menu-clip" data-dropdown-clip>
@@ -100,7 +99,6 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
   const items = requiredElement<HTMLDivElement>(element, "[data-model-items]");
   const transitionLayer = requiredElement<HTMLDivElement>(element, "[data-model-transition-layer]");
 
-  requiredElement(element, ".model-selector-trigger-chevron").append(createIcon("chevron-down"));
   backButton.append(createIcon("chevron-left"));
 
   let state = initialState;
@@ -458,7 +456,7 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     const model = findModel(selection.providerId, selection.modelId);
     const modelName = model?.name || selection.modelId;
     const levelLabel = thinkingLevelLabel(selection.thinkingLevel);
-    triggerLabel.textContent = `${modelName} · ${levelLabel}`;
+    triggerLabel.textContent = `${modelName} ${levelLabel}`;
     trigger.title = `${provider?.name ?? selection.providerId} / ${modelName} / ${levelLabel}`;
   }
 

@@ -8,10 +8,34 @@
   display: none;
 }
 
+/* 触发器和模型选择器同一套规则，无边框，不显示折叠箭头 */
 .preset-selector-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   max-width: 170px;
-  min-height: 30px;
-  padding: 0 12px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 620;
+  white-space: nowrap;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.preset-selector-trigger:not(:disabled):hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.preset-selector-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .preset-selector-trigger-icon {
@@ -22,26 +46,14 @@
 
 .preset-selector-trigger-icon svg {
   display: block;
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
 }
 
 .preset-selector-trigger-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.preset-selector-trigger-chevron {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: var(--muted);
-}
-
-.preset-selector-trigger-chevron svg {
-  display: block;
-  width: 12px;
-  height: 12px;
 }
 
 .preset-selector-menu {
