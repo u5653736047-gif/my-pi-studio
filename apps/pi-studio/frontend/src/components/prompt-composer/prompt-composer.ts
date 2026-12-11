@@ -39,6 +39,10 @@ export type PromptComposerView = {
   clearError(): void;
   showError(text: string): void;
   focusInput(): void;
+  /** Adds attachments that are already known, such as files picked in the right sidebar. */
+  addPathAttachments(attachments: PromptAttachment[]): void;
+  /** Replaces the input text and focuses the input. */
+  setMessage(text: string): void;
 };
 
 export type PromptComposerOptions = {
@@ -590,6 +594,19 @@ export function createPromptComposer(
     clearError: clearLocalError,
     showError: setLocalError,
     focusInput() {
+      input.focus();
+    },
+    addPathAttachments(attachments) {
+      if (attachments.length === 0) return;
+      addAttachments(currentDraftKey || "welcome", attachments);
+      input.focus();
+    },
+    setMessage(text) {
+      input.value = text;
+      saveCurrentDraft();
+      resizeInput();
+      updateSendButton();
+      closeSlashMenu();
       input.focus();
     },
   };

@@ -1,4 +1,15 @@
 import { createIcon as createKubaiIcon, type KubaiIconData } from "kubai-icons";
+import arrowLeft from "kubai-icons/line/icons/arrow-left";
+import arrowRight from "kubai-icons/line/icons/arrow-right";
+import externalLink from "kubai-icons/line/icons/external-link";
+import fileCode from "kubai-icons/line/icons/file-code";
+import fileSearch from "kubai-icons/line/icons/file-search";
+import gitBranch from "kubai-icons/line/icons/git-branch";
+import globe from "kubai-icons/line/icons/globe";
+import home from "kubai-icons/line/icons/home";
+import lock from "kubai-icons/line/icons/lock";
+import paperclip from "kubai-icons/line/icons/paperclip";
+import rotateCw from "kubai-icons/line/icons/rotate-cw";
 import bot from "kubai-icons/line/icons/bot";
 import check from "kubai-icons/line/icons/check";
 import chevronDown from "kubai-icons/line/icons/chevron-down";
@@ -66,6 +77,8 @@ const wrench: KubaiIconData = {
 };
 
 const icons = {
+  "arrow-left": arrowLeft,
+  "arrow-right": arrowRight,
   bot,
   check,
   "chevron-down": chevronDown,
@@ -73,23 +86,32 @@ const icons = {
   "chevron-right": chevronRight,
   code,
   cpu,
+  "external-link": externalLink,
   file,
+  "file-code": fileCode,
   "file-diff": fileDiff,
   "file-plus": filePlus,
+  "file-search": fileSearch,
   "file-text": fileText,
   folder,
   "folder-open": folderOpen,
   "folder-search": folderSearch,
+  "git-branch": gitBranch,
   "git-fork": gitFork,
+  globe,
+  home,
   "list-tree": listTree,
+  lock,
   "message-square-text": messageSquareText,
   moon,
   "more-horizontal": moreHorizontal,
   palette,
+  paperclip,
   pencil,
   "panel-left-close": panelLeftClose,
   "panel-left-open": panelLeftOpen,
   plus,
+  "rotate-cw": rotateCw,
   search,
   settings,
   sparkles,

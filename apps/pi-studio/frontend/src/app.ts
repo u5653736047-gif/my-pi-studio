@@ -10,6 +10,7 @@ import {
 import { createModelSelector } from "./components/model-selector/model-selector";
 import { createPresetSelector } from "./components/preset-selector/preset-selector";
 import { createPromptComposer } from "./components/prompt-composer/prompt-composer";
+import { createRightSidebar } from "./components/right-sidebar/right-sidebar";
 import {
   createResourceSettings,
   resourceSettingsState,
@@ -47,6 +48,13 @@ import {
   resolveSessionPresetName,
 } from "./state/presets";
 import { composePromptMessage, createPromptAttachment } from "./state/prompt-attachments";
+import {
+  gitChangeCount,
+  parseStoredRightSidebar,
+  rightSidebarAvailableWidth,
+  rightSidebarStorageKey,
+} from "./state/right-sidebar";
+import { RightSidebarStore } from "./state/right-sidebar-store";
 import { isActive, listWorkspaceOptions, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
 import { availableSlashCommands, type AppSlashCommandId, type SlashCommandSkill } from "./state/slash-commands";
 import {
@@ -342,8 +350,13 @@ export async function startApp(root: HTMLElement): Promise<void> {
     },
   });
   let navigationRail!: NavigationRailView;
+  const rightSidebarStore = new RightSidebarStore(
+    studioApi,
+    parseStoredRightSidebar(readStorageValue(rightSidebarStorageKey)),
+  );
   topNavigation = createTopNavigation({
     onToggleSessions: () => sessionList.toggleCollapsed(),
+    onTogglePanelView: (view) => rightSidebarStore.toggleView(view),
   });
   topNavigation.setSessionsExpanded(!sessionList.isCollapsed());
   navigationRail = createNavigationRail({
@@ -362,6 +375,71 @@ export async function startApp(root: HTMLElement): Promise<void> {
   workspace.className = "workspace";
   workspace.append(conversationView.element, setupBanner.element, composer.element);
   body.append(navigationRail.element, sessionList.element, workspace);
+
+  const rightSidebar = createRightSidebar({
+    onGitMode: (mode) => rightSidebarStore.setGitMode(mode),
+    onToggleGroup: (group) => rightSidebarStore.toggleGroup(group),
+    onToggleChange: (id) => rightSidebarStore.toggleChange(id),
+    onToggleCommit: (hash) => rightSidebarStore.toggleCommit(hash),
+    onRefresh: () => refreshRightSidebar(),
+    onAskPiCommit: () => composer.setMessage("提交这些变更"),
+    onAttachFile: (path) => attachWorkspaceFile(path),
+    onOpenFile: (path) => rightSidebarStore.openFile(path),
+    onFileQuery: (query) => rightSidebarStore.setFileQuery(query),
+    onToggleFolder: (path) => rightSidebarStore.toggleFolder(path),
+    onShowTree: () => rightSidebarStore.showTree(),
+    onShowFile: (path) => rightSidebarStore.showFile(path),
+    onCloseFileTab: (path) => rightSidebarStore.closeFileTab(path),
+    onReloadFile: (path) => rightSidebarStore.reloadFile(path),
+    onNewPage: () => rightSidebarStore.newPage(),
+    onShowHome: () => rightSidebarStore.showHome(),
+    onShowPage: (id) => rightSidebarStore.showPage(id),
+    onClosePage: (id) => rightSidebarStore.closePage(id),
+    onStepPage: (delta) => rightSidebarStore.stepPage(delta),
+    onReloadPage: () => rightSidebarStore.reloadPage(),
+    onNavigate: (address) => {
+      rightSidebarStore.navigate(address);
+    },
+    onOpenUrl: (url) => rightSidebarStore.openUrl(url),
+    onPageLoaded: (id, href) => rightSidebarStore.reportPageLoaded(id, href),
+    onOpenExternal: (url) => {
+      void studioApi.openExternalURL(url).catch((cause) => {
+        console.warn("在系统浏览器中打开失败", cause);
+      });
+    },
+    onWidth: (width) => rightSidebarStore.setWidth(width),
+    onCollapse: () => rightSidebarStore.close(),
+    resolvePath: (relative) => rightSidebarStore.workspaceFilePath(relative),
+  }, {
+    width: () => rightSidebarStore.displayedWidth(),
+    measureAvailable: () => rightSidebarAvailableWidth(workspace.clientWidth, rightSidebar.element.offsetWidth),
+  });
+  body.append(rightSidebar.element);
+  rightSidebarStore.subscribe(() => {
+    rightSidebar.render(rightSidebarStore.snapshot());
+    scheduleRender();
+  });
+  const rightSidebarObserver = new ResizeObserver(() => {
+    rightSidebarStore.setAvailableWidth(
+      rightSidebarAvailableWidth(workspace.clientWidth, rightSidebar.element.offsetWidth),
+    );
+  });
+  rightSidebarObserver.observe(workspace);
+
+  function refreshRightSidebar(): void {
+    rightSidebarStore.refresh();
+    for (const path of rightSidebarStore.snapshot().files.tabs) rightSidebarStore.reloadFile(path);
+  }
+
+  function attachWorkspaceFile(relative: string): void {
+    const attachment = createPromptAttachment("file", rightSidebarStore.workspaceFilePath(relative));
+    if (!attachment) {
+      composer.showError("无法把这个文件添加到输入区");
+      return;
+    }
+    composer.addPathAttachments([attachment]);
+  }
+
   shell.append(topNavigation.element, body);
   root.append(shell, settingsDialog.element, confirmDialog.element);
 
@@ -387,6 +465,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
     const selected = store.selected;
     const mode: WorkspaceMode = draft ? "draft" : selected ? "conversation" : "no-session";
     workspace.dataset.mode = mode;
+    const projectPath = draft?.projectPath ?? selected?.projectPath ?? "";
+    rightSidebarStore.setProjectPath(projectPath);
+    const sidebar = rightSidebarStore.snapshot();
+    const panelEnabled = projectPath.length > 0;
+    const changeCount = gitChangeCount(sidebar.git.status);
     sessionList.render(store.list(), store.selectedId, (session) =>
       attentionStore.attentionFor(session, session.id === store.selectedId),
     );
@@ -394,6 +477,14 @@ export async function startApp(root: HTMLElement): Promise<void> {
     topNavigation.render({
       session: selected,
       presetName: selected ? resolveSessionPresetName(selected, agentPresets) : "",
+      panel: {
+        view: sidebar.view,
+        open: sidebar.open && sidebar.fits,
+        enabled: panelEnabled,
+        disabledReason: panelEnabled ? "" : "选择工作区后才能打开面板",
+        changeCount,
+        hasChanges: changeCount > 0,
+      },
     });
     conversationView.render({
       session: selected,
@@ -1175,8 +1266,13 @@ export async function startApp(root: HTMLElement): Promise<void> {
     attentionStore.subscribe(scheduleRender);
     conversationStore.subscribe(scheduleRender);
     onSessionChanged((info) => {
+      const previous = store.list().find((item) => item.id === info.id);
       store.upsert(info);
       if (info.id === store.selectedId) attentionStore.markViewed(info.id);
+      // Pi may have changed the workspace while it was running.
+      if (info.id === store.selectedId && previous && isActive(previous.state) && !isActive(info.state)) {
+        refreshRightSidebar();
+      }
     });
     onSessionEvent((event) => conversationStore.ingest(event));
     onAuthPrompt((prompt) => {
