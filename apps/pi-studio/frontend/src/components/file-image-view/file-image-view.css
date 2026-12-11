@@ -1,0 +1,82 @@
+.file-image-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.file-image-view[hidden] {
+  display: none;
+}
+
+.file-image-view-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.file-image-view-button {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xsmall);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+}
+
+.file-image-view-button:hover {
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  color: var(--text);
+}
+
+.file-image-view-zoom {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.file-image-view-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.file-image-view-viewport.file-image-view-panning {
+  cursor: grabbing;
+}
+
+.file-image-view-image {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.file-image-view-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 12px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.file-image-view-message[hidden] {
+  display: none;
+}

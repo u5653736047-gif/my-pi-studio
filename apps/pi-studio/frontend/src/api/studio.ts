@@ -45,6 +45,7 @@ import type {
   GitRef,
   GitStatus,
   WorkspaceFileContent,
+  WorkspaceImage,
   WorkspaceFiles,
   WorkspaceFileWrite,
 } from "../models/right-sidebar";
@@ -575,7 +576,14 @@ function toWorkspaceFileContent(content: GeneratedWorkspaceFileContent): Workspa
     binary: content.binary ?? false,
     truncated: content.truncated ?? false,
     modTime: content.modTime ?? 0,
+    image: toWorkspaceImage(content),
   };
+}
+
+function toWorkspaceImage(content: GeneratedWorkspaceFileContent): WorkspaceImage | undefined {
+  const image = content.image;
+  if (!image) return undefined;
+  return { mime: image.mime ?? "", data: image.data ?? "" };
 }
 
 function toWorkspaceFileWrite(result: GeneratedWorkspaceFileWrite): WorkspaceFileWrite {

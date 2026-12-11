@@ -15,11 +15,14 @@ import { tags } from "@lezer/highlight";
 
 import { errorText } from "../../lib/errors";
 import { renderMarkdown } from "../../lib/markdown";
+import type { WorkspaceFileContent } from "../../models/right-sidebar";
 import { detectCodeLanguage, highlightCodeLines } from "../../state/code-highlight";
 import { detectLineEnding, toDiskText, toDocumentText, type LineEnding } from "../../state/file-edit";
 import { buildFileTree, flattenFiles, type FileTreeNode, type FlatFile } from "../../state/file-tree";
+import { imageDataUrl, isSvgPath, svgDataUrl } from "../../state/image-view";
 import { gitChangeLetters, isAbsoluteFileKey, workspaceFileIcon } from "../../state/right-sidebar";
 import type { FileContentState, RightSidebarState } from "../../state/right-sidebar-store";
+import { createFileImageView, type FileImageView } from "../file-image-view/file-image-view";
 import { createIcon, type IconName } from "../icon/icon";
 import { createEmptyState, createIconButton, createStatusBadge } from "../right-sidebar/right-sidebar-parts";
 
@@ -60,6 +63,28 @@ const maxSearchResults = 200;
 /** Markdown files can show a rendered preview next to the source. */
 function isMarkdownPath(path: string): boolean {
   return /\.(md|markdown)$/i.test(path);
+}
+
+/** What a picture tab renders: a source, or a note when there is no picture. */
+type ImageMount = { src: string } | { message: string };
+
+/** Raster pictures arrive as base64. SVG files are drawn from their text, and
+ * only while the tab does not show the source. */
+function imageMountFor(path: string, file: WorkspaceFileContent, preview: string[]): ImageMount | null {
+  if (file.image) {
+    return file.image.data ? { src: imageDataUrl(file.image) } : { message: "图片过大，无法预览。" };
+  }
+  if (file.binary || file.truncated || file.text.length === 0) return null;
+  if (!isSvgPath(path) || preview.includes(path)) return null;
+  return { src: svgDataUrl(file.text) };
+}
+
+/** The toggle offers what the tab does not show now. A markdown preview entry
+ * means rendered text, an SVG preview entry means the source. */
+function previewToggle(path: string, previewOn: boolean): { icon: IconName; label: string } {
+  const svg = isSvgPath(path);
+  if (previewOn === svg) return { icon: "eye", label: svg ? "预览图片" : "预览" };
+  return { icon: "code", label: "查看源码" };
 }
 
 /** Reuses the token colors of the read-only code view. */
@@ -155,6 +180,18 @@ type FileEditor = {
   headerKey: string;
 };
 
+/** One picture tab. Its viewer outlives renders, so a zoom or a pan survives a
+ * git refresh or a tab switch. */
+type ImageFile = {
+  path: string;
+  wrapper: HTMLElement;
+  header: HTMLElement;
+  message: HTMLElement;
+  view: FileImageView | null;
+  source: string;
+  headerKey: string;
+};
+
 export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): RightSidebarFilesView {
   const element = document.createElement("div");
   element.className = "right-sidebar-view";
@@ -196,6 +233,7 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
   let flat: FlatFile[] = [];
 
   const editors = new Map<string, FileEditor>();
+  const imageFiles = new Map<string, ImageFile>();
 
   function treeFor(paths: string[]): FileTreeNode[] {
     if (treeSource !== paths) {
@@ -411,6 +449,69 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     return wrapper;
   }
 
+  function createImageFile(path: string): ImageFile {
+    const wrapper = document.createElement("div");
+    wrapper.className = "right-sidebar-files-file";
+    const header = createFileHeader(path);
+    const message = createNote("");
+    message.hidden = true;
+    wrapper.append(header, message);
+    return { path, wrapper, header, message, view: null, source: "", headerKey: "" };
+  }
+
+  function drawImageHeader(entry: ImageFile, state: RightSidebarState): void {
+    const letter = gitChangeLetters(state.git.status).get(entry.path) ?? "";
+    const key = `${entry.path}|${letter}`;
+    if (key === entry.headerKey) return;
+    entry.headerKey = key;
+
+    const header = entry.header;
+    header.replaceChildren();
+    const pathText = document.createElement("span");
+    pathText.className = "right-sidebar-files-file-path";
+    pathText.textContent = entry.path;
+    pathText.title = callbacks.resolvePath(entry.path);
+    header.append(pathText);
+    const badge = createStatusBadge(letter);
+    if (badge) header.append(badge);
+    // A picture tab exists only while the picture shows, so the toggle always
+    // offers the source.
+    if (isSvgPath(entry.path)) {
+      header.append(createIconButton("code", "查看源码", () => callbacks.onTogglePreview(entry.path)));
+    }
+    header.append(
+      createIconButton("paperclip", "添加到输入区", () => callbacks.onAttachFile(entry.path)),
+      createIconButton("sync", "重新读取文件", () => callbacks.onReloadFile(entry.path)),
+    );
+  }
+
+  function buildImageFile(path: string, state: RightSidebarState, mount: ImageMount): HTMLElement {
+    let entry = imageFiles.get(path);
+    if (!entry) {
+      entry = createImageFile(path);
+      imageFiles.set(path, entry);
+    }
+    drawImageHeader(entry, state);
+
+    if (!("src" in mount)) {
+      if (entry.view) entry.view.element.hidden = true;
+      entry.message.textContent = mount.message;
+      entry.message.hidden = false;
+      return entry.wrapper;
+    }
+    if (!entry.view) {
+      entry.view = createFileImageView({ src: mount.src, alt: path });
+      entry.source = mount.src;
+      entry.wrapper.insertBefore(entry.view.element, entry.message);
+    } else if (entry.source !== mount.src) {
+      entry.source = mount.src;
+      entry.view.setSource(mount.src);
+    }
+    entry.view.element.hidden = false;
+    entry.message.hidden = true;
+    return entry.wrapper;
+  }
+
   function createEditor(path: string, text: string, editable: boolean): FileEditor {
     const wrapper = document.createElement("div");
     wrapper.className = "right-sidebar-files-file";
@@ -517,8 +618,10 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     const file = content?.content ?? null;
     const dirty = files.dirty.includes(editor.path);
     const locked = files.locked.includes(editor.path);
-    const previewOn = files.preview.includes(editor.path) && isMarkdownPath(editor.path);
-    const quoteAllowed = !!file && !file.truncated && !previewOn;
+    const previewOn =
+      files.preview.includes(editor.path) && (isMarkdownPath(editor.path) || isSvgPath(editor.path));
+    // Only a markdown preview hides the editor text; SVG source keeps it.
+    const quoteAllowed = !!file && !file.truncated && !(previewOn && isMarkdownPath(editor.path));
     const key = [
       editor.path,
       gitChangeLetters(state.git.status).get(editor.path) ?? "",
@@ -551,12 +654,9 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     const badge = createStatusBadge(gitChangeLetters(state.git.status).get(editor.path) ?? "");
     if (badge) header.append(badge);
 
-    if (file && isMarkdownPath(editor.path) && !file.binary) {
-      const preview = createIconButton(
-        previewOn ? "code" : "eye",
-        previewOn ? "查看源码" : "预览",
-        () => callbacks.onTogglePreview(editor.path),
-      );
+    if (file && !file.binary && (isMarkdownPath(editor.path) || isSvgPath(editor.path))) {
+      const toggle = previewToggle(editor.path, previewOn);
+      const preview = createIconButton(toggle.icon, toggle.label, () => callbacks.onTogglePreview(editor.path));
       preview.setAttribute("aria-pressed", String(previewOn));
       header.append(preview);
     }
@@ -685,7 +785,10 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
   function buildFile(path: string, state: RightSidebarState): HTMLElement {
     const content = state.files.contents[path];
     const file = content?.content ?? null;
-    if (!file || file.binary || file.truncated) return buildStaticFile(path, state);
+    if (!file) return buildStaticFile(path, state);
+    const mount = imageMountFor(path, file, state.files.preview);
+    if (mount) return buildImageFile(path, state, mount);
+    if (file.binary || file.truncated) return buildStaticFile(path, state);
 
     let editor = editors.get(path);
     if (!editor) {
@@ -697,11 +800,17 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     return editor.wrapper;
   }
 
-  function dropClosedEditors(state: RightSidebarState): void {
+  function dropClosedFiles(state: RightSidebarState): void {
+    const tabs = state.files.tabs;
     for (const [path, editor] of editors) {
-      if (state.files.tabs.includes(path)) continue;
+      if (tabs.includes(path)) continue;
       editor.view.destroy();
       editors.delete(path);
+    }
+    for (const [path, entry] of imageFiles) {
+      if (tabs.includes(path)) continue;
+      entry.view?.destroy();
+      imageFiles.delete(path);
     }
   }
 
@@ -715,7 +824,7 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     lastProjectPath = state.projectPath;
     lastActiveFile = files.activeFile;
 
-    dropClosedEditors(state);
+    dropClosedFiles(state);
 
     if (input.value !== files.query) input.value = files.query;
     toolbar.hidden = files.activeFile !== null;
