@@ -35,6 +35,9 @@ type WorkspaceFileContent struct {
 	Text      string `json:"text"`
 	Binary    bool   `json:"binary"`
 	Truncated bool   `json:"truncated"`
+	// ModTime is the modification time in Unix milliseconds. A write passes
+	// it back to detect a file that changed on disk in the meantime.
+	ModTime int64 `json:"modTime"`
 }
 
 var workspaceIgnoredDirs = map[string]bool{
@@ -148,6 +151,40 @@ func (s *Service) ReadWorkspaceFile(projectPath, path string) (WorkspaceFileCont
 		Text:      text,
 		Binary:    binary,
 		Truncated: truncated,
+		ModTime:   modTimeMillis(info),
+	}, nil
+}
+
+// ReadExternalFile reads one file the user picked in a system dialog as
+// text. The file may live outside the workspace, so no containment check
+// runs: the user chose it on purpose.
+func (s *Service) ReadExternalFile(path string) (WorkspaceFileContent, error) {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return WorkspaceFileContent{}, errors.New("文件路径无效")
+	}
+	if !filepath.IsAbs(trimmed) {
+		return WorkspaceFileContent{}, errors.New("文件路径必须是绝对路径")
+	}
+	absolute := filepath.Clean(trimmed)
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return WorkspaceFileContent{}, err
+	}
+	if info.IsDir() {
+		return WorkspaceFileContent{}, errors.New("只能查看文件")
+	}
+	text, binary, truncated, err := readTextFile(absolute, workspaceMaxFileBytes)
+	if err != nil {
+		return WorkspaceFileContent{}, err
+	}
+	return WorkspaceFileContent{
+		Path:      absolute,
+		Size:      info.Size(),
+		Text:      text,
+		Binary:    binary,
+		Truncated: truncated,
+		ModTime:   modTimeMillis(info),
 	}, nil
 }
 
@@ -185,6 +222,73 @@ func resolveInsideProject(root, clean string) (string, error) {
 		return "", errors.New("文件不在工作区内")
 	}
 	return absolute, nil
+}
+
+// WorkspaceFileWrite is the result of writing one workspace file. Conflict is
+// true when the file changed on disk after the caller read it; nothing is
+// written in that case.
+type WorkspaceFileWrite struct {
+	Path     string `json:"path"`
+	Size     int64  `json:"size"`
+	ModTime  int64  `json:"modTime"`
+	Conflict bool   `json:"conflict"`
+}
+
+// WriteWorkspaceFile replaces the text of one workspace file. expectedSize and
+// expectedModTime come from the read that filled the editor: a mismatch
+// reports a conflict and leaves the file alone. The bytes are written as
+// given, so the caller keeps the line endings it read.
+func (s *Service) WriteWorkspaceFile(projectPath, path, text string, expectedSize, expectedModTime int64) (WorkspaceFileWrite, error) {
+	dir, err := cleanDirectory(projectPath)
+	if err != nil {
+		return WorkspaceFileWrite{}, err
+	}
+	clean, err := cleanRelativePath(path)
+	if err != nil {
+		return WorkspaceFileWrite{}, err
+	}
+	absolute, err := resolveInsideProject(dir, clean)
+	if err != nil {
+		return WorkspaceFileWrite{}, err
+	}
+	data := []byte(text)
+	if len(data) > workspaceMaxFileBytes {
+		return WorkspaceFileWrite{}, errors.New("文件过大，无法保存")
+	}
+	if bytes.IndexByte(data, 0) >= 0 {
+		return WorkspaceFileWrite{}, errors.New("内容包含空字节，无法保存")
+	}
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return WorkspaceFileWrite{}, err
+	}
+	if info.IsDir() {
+		return WorkspaceFileWrite{}, errors.New("只能保存文件")
+	}
+	if info.Size() > workspaceMaxFileBytes {
+		return WorkspaceFileWrite{}, errors.New("文件过大，无法保存")
+	}
+	current := modTimeMillis(info)
+	if info.Size() != expectedSize || current != expectedModTime {
+		return WorkspaceFileWrite{Path: clean, Size: info.Size(), ModTime: current, Conflict: true}, nil
+	}
+	// Write through a link so the link itself survives the replace.
+	target := absolute
+	if resolved, err := filepath.EvalSymlinks(absolute); err == nil {
+		target = resolved
+	}
+	if err := writeFileAtomic(target, data, info.Mode().Perm()); err != nil {
+		return WorkspaceFileWrite{}, err
+	}
+	written, err := os.Stat(target)
+	if err != nil {
+		return WorkspaceFileWrite{}, err
+	}
+	return WorkspaceFileWrite{Path: clean, Size: written.Size(), ModTime: modTimeMillis(written)}, nil
+}
+
+func modTimeMillis(info os.FileInfo) int64 {
+	return info.ModTime().UnixMilli()
 }
 
 func readTextFile(path string, limit int) (string, bool, bool, error) {

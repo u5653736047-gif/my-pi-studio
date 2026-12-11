@@ -157,6 +157,22 @@ func (s *Service) PickPromptFiles(ctx context.Context) ([]string, error) {
 	return cleanPromptFiles(paths)
 }
 
+// PickWorkspaceFile opens a system dialog that picks one file to show in
+// the workspace panel. An empty path means the user cancelled.
+func (s *Service) PickWorkspaceFile(ctx context.Context) (string, error) {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent: mygo.CallerWindow(ctx),
+		Title:  "选择要查看的文件",
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(paths) == 0 {
+		return "", nil
+	}
+	return paths[0], nil
+}
+
 func (s *Service) PickPromptFolders(ctx context.Context) ([]string, error) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:    mygo.CallerWindow(ctx),

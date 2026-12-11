@@ -78,6 +78,16 @@ export interface WorkspaceFileContent {
   text: string;
   binary: boolean;
   truncated: boolean;
+  /** Modification time in Unix milliseconds. A write passes it back. */
+  modTime?: number;
+}
+
+export interface WorkspaceFileWrite {
+  path: string;
+  size: number;
+  modTime?: number;
+  /** True when the file changed on disk and nothing was written. */
+  conflict: boolean;
 }
 
 export interface BrowserPageInfo {

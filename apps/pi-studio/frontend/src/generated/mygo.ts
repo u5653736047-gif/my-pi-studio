@@ -336,6 +336,23 @@ export interface WorkspaceFileContent {
   text: string;
   binary: boolean;
   truncated: boolean;
+  /**
+   * ModTime is the modification time in Unix milliseconds. A write passes
+   * it back to detect a file that changed on disk in the meantime.
+   */
+  modTime: number;
+}
+
+/**
+ * WorkspaceFileWrite is the result of writing one workspace file. Conflict is
+ * true when the file changed on disk after the caller read it; nothing is
+ * written in that case.
+ */
+export interface WorkspaceFileWrite {
+  path: string;
+  size: number;
+  modTime: number;
+  conflict: boolean;
 }
 
 /**
@@ -399,11 +416,22 @@ export const Studio = {
   pickPromptFolders: bind<[], string[]>("Studio.PickPromptFolders", () => []),
   pickTerminalExecutable: bind<[], string>("Studio.PickTerminalExecutable", () => []),
   /**
+   * PickWorkspaceFile opens a system dialog that picks one file to show in
+   * the workspace panel. An empty path means the user cancelled.
+   */
+  pickWorkspaceFile: bind<[], string>("Studio.PickWorkspaceFile", () => []),
+  /**
    * ProbeBrowserPage reads the title of a page and whether the site allows
    * being shown inside the app.
    */
   probeBrowserPage: bind<[string], BrowserPageInfo>("Studio.ProbeBrowserPage", (raw: string) => [raw]),
   projectSessions: bind<[string], SessionInfo[]>("Studio.ProjectSessions", (projectPath: string) => [projectPath]),
+  /**
+   * ReadExternalFile reads one file the user picked in a system dialog as
+   * text. The file may live outside the workspace, so no containment check
+   * runs: the user chose it on purpose.
+   */
+  readExternalFile: bind<[string], WorkspaceFileContent>("Studio.ReadExternalFile", (path: string) => [path]),
   /** ReadWorkspaceFile reads one workspace file as text. */
   readWorkspaceFile: bind<[string, string], WorkspaceFileContent>("Studio.ReadWorkspaceFile", (projectPath: string, path: string) => [projectPath, path]),
   reloadResources: bind<[string], ResourceSnapshot>("Studio.ReloadResources", (sessionID: string) => [sessionID]),
@@ -427,6 +455,13 @@ export const Studio = {
   updateAgentPreset: bind<[string, AgentPresetInput], AgentPreset>("Studio.UpdateAgentPreset", (id: string, input: AgentPresetInput) => [id, input]),
   /** WarmRuntime 提前启动 SDK 宿主进程。失败在使用时才会暴露。 */
   warmRuntime: bind<[], void>("Studio.WarmRuntime", () => []),
+  /**
+   * WriteWorkspaceFile replaces the text of one workspace file. expectedSize and
+   * expectedModTime come from the read that filled the editor: a mismatch
+   * reports a conflict and leaves the file alone. The bytes are written as
+   * given, so the caller keeps the line endings it read.
+   */
+  writeWorkspaceFile: bind<[string, string, string, number, number], WorkspaceFileWrite>("Studio.WriteWorkspaceFile", (projectPath: string, path: string, text: string, expectedSize: number, expectedModTime: number) => [projectPath, path, text, expectedSize, expectedModTime]),
 } as const;
 
 // ---- Events ----

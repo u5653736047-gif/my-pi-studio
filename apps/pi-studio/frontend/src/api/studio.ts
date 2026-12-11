@@ -24,6 +24,7 @@ import {
   type UpdateStatus as GeneratedUpdateStatus,
   type WorkspaceFileContent as GeneratedWorkspaceFileContent,
   type WorkspaceFiles as GeneratedWorkspaceFiles,
+  type WorkspaceFileWrite as GeneratedWorkspaceFileWrite,
 } from "../generated/mygo";
 import type { AuthLoginResult, AuthPrompt, AuthProvider } from "../models/auth";
 import type { ModelProvider, ModelSelection } from "../models/model";
@@ -45,6 +46,7 @@ import type {
   GitStatus,
   WorkspaceFileContent,
   WorkspaceFiles,
+  WorkspaceFileWrite,
 } from "../models/right-sidebar";
 import type { CreateSessionInput, ForkSessionTarget, Session, SessionEvent } from "../models/session";
 import type { UpdateSettings, UpdateStatus } from "../models/update";
@@ -151,11 +153,26 @@ export const studioApi = {
   pickPromptFiles: () => Studio.pickPromptFiles(),
   pickPromptFolders: () => Studio.pickPromptFolders(),
   pickTerminalExecutable: () => Studio.pickTerminalExecutable(),
+  pickWorkspaceFile: () => Studio.pickWorkspaceFile(),
   async probeBrowserPage(raw: string): Promise<BrowserPageInfo> {
     return toBrowserPageInfo(await Studio.probeBrowserPage(raw));
   },
+  async readExternalFile(path: string): Promise<WorkspaceFileContent> {
+    return toWorkspaceFileContent(await Studio.readExternalFile(path));
+  },
   async readWorkspaceFile(projectPath: string, path: string): Promise<WorkspaceFileContent> {
     return toWorkspaceFileContent(await Studio.readWorkspaceFile(projectPath, path));
+  },
+  async writeWorkspaceFile(
+    projectPath: string,
+    path: string,
+    text: string,
+    expectedSize: number,
+    expectedModTime: number,
+  ): Promise<WorkspaceFileWrite> {
+    return toWorkspaceFileWrite(
+      await Studio.writeWorkspaceFile(projectPath, path, text, expectedSize, expectedModTime),
+    );
   },
   async projectSessions(projectPath: string): Promise<Session[]> {
     const sessions = await Studio.projectSessions(projectPath);
@@ -557,6 +574,16 @@ function toWorkspaceFileContent(content: GeneratedWorkspaceFileContent): Workspa
     text: content.text ?? "",
     binary: content.binary ?? false,
     truncated: content.truncated ?? false,
+    modTime: content.modTime ?? 0,
+  };
+}
+
+function toWorkspaceFileWrite(result: GeneratedWorkspaceFileWrite): WorkspaceFileWrite {
+  return {
+    path: result.path ?? "",
+    size: result.size ?? 0,
+    modTime: result.modTime ?? 0,
+    conflict: result.conflict ?? false,
   };
 }
 
