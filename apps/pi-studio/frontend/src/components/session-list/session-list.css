@@ -84,9 +84,9 @@
 }
 
 .session-list-title {
-  font-size: 15px;
-  font-weight: 680;
-  letter-spacing: -0.01em;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  text-wrap: balance;
 }
 
 .new-session-button {
@@ -111,9 +111,9 @@
   border-radius: var(--radius-xsmall);
   background: color-mix(in srgb, var(--bg-soft) 68%, transparent);
   color: var(--muted);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 560;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
   line-height: 1.4;
 }
 
@@ -132,7 +132,8 @@
   corner-shape: round;
   background: var(--surface-muted);
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0;
 }
 
@@ -174,7 +175,7 @@
   outline: 0;
   background: transparent;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .search-box input::placeholder {
@@ -190,8 +191,8 @@
 
 .session-list-workspace-actions-label {
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 640;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
 }
 
 .session-list {
@@ -207,9 +208,10 @@
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-medium);
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: var(--text-sm);
+  line-height: var(--leading-ui);
   text-align: center;
+  text-wrap: pretty;
 }
 
 .session-list-workspace-group {
@@ -293,8 +295,8 @@
 .session-list-workspace-name {
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
-  font-weight: 640;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -311,8 +313,9 @@
   corner-shape: round;
   background: var(--surface-muted);
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-medium);
   line-height: 1;
 }
 
@@ -470,9 +473,9 @@
 .session-title {
   display: block;
   overflow: hidden;
-  font-size: 13px;
-  font-weight: 610;
-  line-height: 1.35;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -482,7 +485,8 @@
   overflow: hidden;
   margin-top: 1px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -495,7 +499,7 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: left;
   transition:
     background 120ms ease,
@@ -623,7 +627,7 @@
   background: transparent;
   color: var(--text);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.3;
   text-align: left;
 }
@@ -670,7 +674,7 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   outline: none;
 }
 
@@ -684,8 +688,9 @@
 
 .session-list-rename-error {
   color: var(--danger);
-  font-size: 12px;
-  line-height: 1.3;
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  text-wrap: pretty;
 }
 
 .session-list-rename-actions {
@@ -697,5 +702,5 @@
 .session-list-rename-actions .button {
   min-height: 28px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }

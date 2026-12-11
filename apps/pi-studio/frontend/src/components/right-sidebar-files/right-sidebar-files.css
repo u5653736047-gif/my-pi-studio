@@ -9,6 +9,7 @@
   --depth: 0;
   display: flex;
   width: 100%;
+  min-width: 0;
   align-items: center;
   gap: 6px;
   height: 28px;
@@ -18,7 +19,7 @@
   background: transparent;
   color: var(--text);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
   transition: background 120ms ease;
 }
@@ -75,7 +76,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -83,8 +84,9 @@
 .right-sidebar-files-note {
   padding: 8px 10px;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+  text-wrap: pretty;
 }
 
 .right-sidebar-files-file {
@@ -109,8 +111,8 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-soft);
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -120,9 +122,11 @@
   min-height: 0;
   padding: 6px 0 12px;
   overflow: auto;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12.5px;
-  line-height: 1.6;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
 }
 
 .right-sidebar-files-code-line {
@@ -138,6 +142,7 @@
 .right-sidebar-files-code-number {
   padding: 0 10px 0 4px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
   text-align: right;
   user-select: none;
 }
@@ -150,8 +155,15 @@
 .right-sidebar-files-preview {
   padding: 8px 2px 4px;
   color: var(--text);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: var(--text-base);
+  line-height: 1.65;
+}
+
+@container right-sidebar (min-width: 340px) {
+  .right-sidebar-files-preview:lang(zh) p {
+    max-width: 36em;
+    text-align: justify;
+  }
 }
 
 .right-sidebar-files-preview > :first-child {
@@ -170,25 +182,34 @@
   margin: 8px 0;
 }
 
+.right-sidebar-files-preview strong {
+  font-weight: var(--weight-semibold);
+}
+
 .right-sidebar-files-preview h1,
 .right-sidebar-files-preview h2,
 .right-sidebar-files-preview h3,
 .right-sidebar-files-preview h4 {
   margin: 14px 0 7px;
-  line-height: 1.35;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
 }
 
 .right-sidebar-files-preview h1 {
-  font-size: 17px;
+  font-size: var(--text-lg);
 }
 
 .right-sidebar-files-preview h2 {
-  font-size: 15.5px;
+  font-size: var(--text-md);
 }
 
-.right-sidebar-files-preview h3,
+.right-sidebar-files-preview h3 {
+  font-size: var(--text-base);
+}
+
 .right-sidebar-files-preview h4 {
-  font-size: 14px;
+  color: var(--text-soft);
+  font-size: var(--text-base);
 }
 
 .right-sidebar-files-preview ul,
@@ -215,8 +236,8 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-xsmall);
   background: var(--surface-muted);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 0.92em;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
 }
 
 .right-sidebar-files-preview pre {
@@ -227,9 +248,9 @@
   border-radius: var(--radius-small);
   background: var(--surface-muted);
   color: var(--text-soft);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.55;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
   white-space: pre;
 }
 
@@ -260,7 +281,7 @@
   padding: 2px 8px 2px 12px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .right-sidebar-files-status .right-sidebar-files-note {
@@ -287,8 +308,8 @@
   height: 100%;
   background: transparent;
   color: var(--text);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
 }
 
 .right-sidebar-files-editor .cm-editor.cm-focused {
@@ -297,13 +318,14 @@
 
 .right-sidebar-files-editor .cm-scroller {
   overflow: auto;
-  line-height: 1.6;
+  line-height: var(--leading-code);
 }
 
 .right-sidebar-files-editor .cm-gutters {
   border: 0;
   background: transparent;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .right-sidebar-files-editor .cm-activeLine,

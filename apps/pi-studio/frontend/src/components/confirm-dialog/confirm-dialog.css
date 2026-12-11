@@ -33,9 +33,10 @@
 
 .confirm-dialog-title {
   margin: 0;
-  font-size: 19px;
-  font-weight: 720;
-  letter-spacing: -0.02em;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  text-wrap: balance;
 }
 
 .confirm-dialog-close {
@@ -48,7 +49,7 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 21px;
+  font-size: var(--text-xl);
   line-height: 1;
 }
 
@@ -60,9 +61,15 @@
 .confirm-dialog-body {
   margin: 0;
   color: var(--text-soft);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.6;
+  text-wrap: pretty;
   white-space: pre-line;
+}
+
+.confirm-dialog-body:lang(zh) {
+  max-width: 30em;
+  text-align: justify;
 }
 
 .confirm-dialog-footer {

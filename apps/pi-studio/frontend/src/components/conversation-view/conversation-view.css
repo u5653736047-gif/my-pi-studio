@@ -15,13 +15,14 @@
   border-radius: var(--radius-small);
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--text-sm);
+  line-height: var(--leading-ui);
+  text-wrap: pretty;
 }
 
 .conversation-view-recovery-detail {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
 
@@ -104,9 +105,10 @@
   border-radius: var(--radius-xlarge);
   background: color-mix(in srgb, var(--surface) 62%, transparent);
   color: var(--muted);
-  font-size: 14px;
-  line-height: 1.7;
+  font-size: var(--text-base);
+  line-height: var(--leading-prose);
   text-align: center;
+  text-wrap: pretty;
 }
 
 .conversation-view-entry {
@@ -134,16 +136,18 @@
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   box-shadow: var(--shadow-small);
   color: var(--text);
-  font-size: 14px;
-  line-height: 1.65;
+  font-size: var(--text-base);
+  line-height: 1.62;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
   white-space: pre-wrap;
 }
 
 .conversation-view-time {
   padding-right: 4px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .conversation-view-assistant-entry {
@@ -181,7 +185,7 @@
   gap: 8px;
   min-height: 27px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .conversation-view-waiting-dot {
@@ -196,8 +200,8 @@
 .conversation-view-text {
   margin: 8px 0;
   color: var(--text);
-  font-size: 14px;
-  line-height: 1.75;
+  font-size: var(--text-base);
+  line-height: var(--leading-prose);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -234,6 +238,7 @@
   display: inline-flex;
   align-items: center;
   width: fit-content;
+  min-width: 0;
   max-width: 100%;
   min-height: 29px;
   padding: 0 4px 0 0;
@@ -241,7 +246,7 @@
   background: transparent;
   color: var(--text-soft);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
 }
 
@@ -265,7 +270,7 @@
   max-width: 260px;
   margin-left: 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 29px;
   white-space: nowrap;
   pointer-events: none;
@@ -319,21 +324,23 @@
   flex: 0 1 auto;
   min-width: 0;
   margin-right: 4px;
-  font-weight: 630;
+  font-weight: var(--weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: color 120ms ease;
 }
 
 .conversation-view-trace-toggle.tool .conversation-view-trace-label {
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
 }
 
 .conversation-view-trace-toggle.has-file-summary .conversation-view-trace-label {
   margin-right: 6px;
   color: var(--muted);
-  font-weight: 500;
+  font-weight: var(--weight-medium);
 }
 
 .conversation-view-trace-toggle.has-file-summary:hover .conversation-view-trace-label {
@@ -347,8 +354,10 @@
   gap: 6px;
   min-width: 0;
   margin-right: 6px;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
 }
 
 .conversation-view-tool-file-name {
@@ -356,7 +365,7 @@
   flex: 0 1 auto;
   min-width: 0;
   color: var(--accent-strong);
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -367,7 +376,7 @@
   align-items: center;
   gap: 5px;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   white-space: nowrap;
 }
 
@@ -384,7 +393,8 @@
   flex: 0 1 auto;
   min-width: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: color 120ms ease;
@@ -465,9 +475,10 @@
 
 .conversation-view-thinking-body {
   color: var(--text-soft);
-  font-size: 13px;
-  line-height: 1.65;
+  font-size: var(--text-sm);
+  line-height: 1.62;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
   white-space: pre-wrap;
 }
 
@@ -478,9 +489,9 @@
 .conversation-view-tool-section-label {
   margin-bottom: 4px;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.02em;
 }
 
 .conversation-view-tool-code {
@@ -489,10 +500,12 @@
   padding: 0;
   overflow: auto;
   color: var(--text-soft);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.55;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
   overflow-wrap: anywhere;
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
   white-space: pre-wrap;
 }
 
@@ -508,6 +521,7 @@
   display: inline-flex;
   align-items: center;
   width: fit-content;
+  min-width: 0;
   max-width: 100%;
   min-height: 27px;
   padding: 0 4px 0 0;
@@ -515,7 +529,7 @@
   background: transparent;
   color: var(--text-soft);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
 }
 
@@ -546,7 +560,8 @@
 .conversation-view-tool-run-title {
   overflow: hidden;
   min-width: 0;
-  font-weight: 630;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -631,10 +646,12 @@
   overflow: hidden;
   margin: 2px 0 6px;
   color: var(--text-soft);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.45;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+  text-autospace: no-autospace;
   text-overflow: ellipsis;
+  text-spacing-trim: space-all;
   white-space: nowrap;
 }
 
@@ -649,9 +666,11 @@
   max-height: 280px;
   padding: 4px 0;
   overflow: auto;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.55;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
 }
 
 .conversation-view-diff-line {
@@ -672,6 +691,7 @@
 .conversation-view-diff-number {
   padding: 0 8px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
   text-align: right;
   user-select: none;
 }
@@ -700,7 +720,8 @@
 .conversation-view-tool-hint {
   padding: 4px 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
+  text-wrap: pretty;
 }
 
 .conversation-view-codemode {
@@ -783,8 +804,8 @@
 
 .conversation-view-codemode-title {
   color: var(--text-soft);
-  font-size: 11.5px;
-  font-weight: 650;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
 }
 
 .conversation-view-codemode-card.output.error .conversation-view-codemode-title {
@@ -793,7 +814,7 @@
 
 .conversation-view-codemode-count {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -803,9 +824,11 @@
   border-radius: var(--radius-xsmall);
   background: color-mix(in srgb, var(--surface) 82%, transparent);
   color: var(--text-soft);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
   line-height: 1.4;
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
 }
 
 .conversation-view-codemode-chip.options {
@@ -820,7 +843,7 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--text-xs);
   white-space: nowrap;
   transition: color 120ms ease, background 120ms ease;
 }
@@ -833,9 +856,11 @@
 .conversation-view-codemode-code {
   overflow: hidden;
   padding: 6px 0;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.55;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
 }
 
 .conversation-view-codemode-code.expanded {
@@ -913,16 +938,18 @@
   align-items: baseline;
   gap: 6px;
   min-width: 0;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.45;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
 }
 
 .conversation-view-codemode-call-status {
   flex: 0 0 auto;
   width: 12px;
   text-align: center;
-  font-weight: 700;
+  font-weight: var(--weight-semibold);
 }
 
 .conversation-view-codemode-call.ok .conversation-view-codemode-call-status {
@@ -945,7 +972,7 @@
 .conversation-view-codemode-call-name {
   flex: 0 0 auto;
   color: var(--text);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
 }
 
 .conversation-view-codemode-call-args {
@@ -960,7 +987,7 @@
 .conversation-view-codemode-call-meta {
   flex: 0 0 auto;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -968,10 +995,12 @@
 .conversation-view-codemode-call-error {
   margin: 3px 0 0 18px;
   color: var(--danger);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 11.5px;
-  line-height: 1.45;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
   overflow-wrap: anywhere;
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
   white-space: pre-wrap;
 }
 
@@ -980,10 +1009,12 @@
   padding: 8px;
   overflow: auto;
   color: var(--text-soft);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.55;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
   overflow-wrap: anywhere;
+  text-autospace: no-autospace;
+  text-spacing-trim: space-all;
   white-space: pre-wrap;
 }
 
@@ -1004,7 +1035,7 @@
   background: color-mix(in srgb, var(--surface) 44%, var(--surface-muted));
   color: var(--muted);
   cursor: pointer;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   text-align: left;
   transition: color 120ms ease, background 120ms ease;
 }
@@ -1024,9 +1055,11 @@
   padding: 5px 8px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-autospace: no-autospace;
   text-overflow: ellipsis;
+  text-spacing-trim: space-all;
   white-space: nowrap;
 }
 
@@ -1037,8 +1070,10 @@
   border-radius: var(--radius-small);
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .conversation-view-notice {
@@ -1051,9 +1086,10 @@
   corner-shape: round;
   background: color-mix(in srgb, var(--surface) 78%, transparent);
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
   text-align: center;
+  text-wrap: pretty;
 }
 
 .conversation-view-notice.error {
@@ -1076,7 +1112,7 @@
   box-shadow: var(--shadow-small);
   color: var(--text-soft);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--text-xs);
   transition:
     border-color 120ms ease,
     color 120ms ease,
@@ -1113,7 +1149,7 @@
   background: var(--surface);
   color: var(--danger);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .conversation-view-retry-button:hover {
@@ -1123,7 +1159,7 @@
 .conversation-view-turn-status {
   margin-top: 7px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .conversation-view-turn-status.stopped {
@@ -1150,25 +1186,39 @@
   margin: 8px 0;
 }
 
+.conversation-view-markdown:lang(zh) p {
+  max-width: 48em;
+  text-align: justify;
+}
+
+.conversation-view-markdown strong {
+  font-weight: var(--weight-semibold);
+}
+
 .conversation-view-markdown h1,
 .conversation-view-markdown h2,
 .conversation-view-markdown h3,
 .conversation-view-markdown h4 {
   margin: 14px 0 7px;
-  line-height: 1.35;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
 }
 
 .conversation-view-markdown h1 {
-  font-size: 19px;
+  font-size: var(--text-xl);
 }
 
 .conversation-view-markdown h2 {
-  font-size: 17px;
+  font-size: var(--text-lg);
 }
 
-.conversation-view-markdown h3,
+.conversation-view-markdown h3 {
+  font-size: var(--text-md);
+}
+
 .conversation-view-markdown h4 {
-  font-size: 15px;
+  color: var(--text-soft);
+  font-size: var(--text-base);
 }
 
 .conversation-view-markdown ul,
@@ -1195,8 +1245,8 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-xsmall);
   background: var(--surface-muted);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 0.92em;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
 }
 
 .conversation-view-code-block {
@@ -1213,9 +1263,9 @@
   border-radius: var(--radius-large);
   background: color-mix(in srgb, var(--surface-muted) 90%, transparent);
   color: var(--text-soft);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  line-height: var(--leading-code);
   white-space: pre;
 }
 
@@ -1237,7 +1287,7 @@
   background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
   color: var(--muted);
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--text-xs);
   opacity: 0;
   transition:
     opacity 120ms ease,
@@ -1304,6 +1354,12 @@
   }
 }
 
+@media (max-width: 480px) {
+  .conversation-view-markdown:lang(zh) p {
+    text-align: start;
+  }
+}
+
 @media (max-width: 760px) {
   .conversation-view-recovery {
     width: calc(100% - 32px);
@@ -1366,7 +1422,7 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1;
   transition:
     border-color 120ms ease,
@@ -1393,6 +1449,7 @@
 
 .conversation-view-run-footer-time {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   line-height: 24px;
 }

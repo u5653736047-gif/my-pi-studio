@@ -12,17 +12,19 @@
 
 .setup-banner-title {
   margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  text-wrap: balance;
 }
 
 .setup-banner-body {
   max-width: 560px;
   margin: 6px auto 0;
   color: var(--text-soft);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.6;
+  text-wrap: pretty;
 }
 
 .setup-banner-actions {
