@@ -47,7 +47,19 @@
 - `apps/pi-studio/frontend/src/components/model-selector` 保存级联模型选择器。
 - `apps/pi-studio/frontend/src/components/workspace-selector` 保存工作区选择器。
 - `apps/pi-studio/frontend/src/components/context-indicator` 保存上下文占用圆环和浮层。
-- 当前页面使用常驻图标导航栏、可折叠会话面板和输入区。
+- `apps/pi-studio/frontend/src/components/right-sidebar` 保存右侧栏外壳。
+- `apps/pi-studio/frontend/src/components/right-sidebar-git` 保存右侧栏 Git 面板。
+- `apps/pi-studio/frontend/src/components/right-sidebar-files` 保存右侧栏文件面板。
+- `apps/pi-studio/frontend/src/components/right-sidebar-browser` 保存右侧栏浏览器面板。
+- 当前页面使用常驻图标导航栏、可折叠会话面板、输入区和右侧栏。
+- 右侧栏由顶部导航的标签按钮打开。再次点击同一个标签会关闭右侧栏。
+- 右侧栏宽度可以拖拽调整，可用宽度不足时自动收起。
+- 右侧栏的展开状态和宽度保存在本机。
+- 文件面板可以把工作区文件作为附件插入输入区。
+- Git 面板可以把“提交这些变更”写入输入区。
+- Go 后端提供 `GitStatus`、`GitDiff`、`GitHistory` 和 `GitCommitFiles` 四个 Git 接口。
+- Go 后端提供 `ListWorkspaceFiles` 和 `ReadWorkspaceFile` 两个工作区文件接口。
+- Go 后端提供 `OpenExternalURL` 和 `ProbeBrowserPage`，用于系统浏览器和内嵌页面。
 - 输入区是唯一一层卡片。
 - 输入区底栏在模型选择器和发送按钮之间显示不带数字的上下文占用圆环。
 - 圆环悬停或键盘聚焦时，浮层在圆环上方展开，显示上下文占比、缓存命中率、平均速率和 token 明细。
