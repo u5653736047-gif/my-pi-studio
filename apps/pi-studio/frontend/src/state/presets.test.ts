@@ -116,8 +116,13 @@ assertEqual(
 );
 assertEqual(
   resolveSessionPresetName({}, existing),
+  "编码助手",
+  "matches the preset that uses the default tools when tools are absent",
+);
+assertEqual(
+  resolveSessionPresetName({}, [{ ...existing[0]!, tools: ["read", "grep"] }]),
   defaultPresetLabel,
-  "falls back to default preset label when tools are absent",
+  "falls back to default preset label when tools are absent and no preset matches",
 );
 assertEqual(
   resolveSessionPresetName({ tools: ["read", "grep"] }, existing),

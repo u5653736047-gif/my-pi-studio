@@ -908,7 +908,7 @@ func hasStreamingWireEvents(service *Service, sessionID string) bool {
 		case "toolcall_start":
 			id, _ := update["id"].(string)
 			toolName, _ := update["toolName"].(string)
-			sawToolStartMetadata = sawToolStartMetadata || (id != "" && toolName == "ls")
+			sawToolStartMetadata = sawToolStartMetadata || (id != "" && toolName == "bash")
 		}
 	}
 	return sawThinkingDelta && sawThinkingDuration && sawTextDelta && sawToolStartMetadata

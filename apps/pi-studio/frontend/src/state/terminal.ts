@@ -7,7 +7,7 @@ export const defaultTerminalSettings: TerminalSettings = {
 };
 
 export const terminalDefaultToolOptions: readonly { value: TerminalDefaultTool; label: string }[] = [
-  { value: "none", label: "不使用终端工具" },
+  { value: "none", label: "跟随 Pi 默认" },
   { value: "powershell", label: "PowerShell" },
   { value: "bash", label: "Bash" },
 ];

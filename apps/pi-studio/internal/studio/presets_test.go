@@ -179,8 +179,8 @@ func TestLegacyUserDataFallback(t *testing.T) {
 	if len(sessions) != 1 || sessions[0].ID != legacySessionID {
 		t.Fatalf("restored legacy sessions: %+v", sessions)
 	}
-	if !reflect.DeepEqual(sessions[0].Tools, []string{"ls"}) {
-		t.Fatalf("legacy session missing tools should fall back to [ls], got %v", sessions[0].Tools)
+	if !reflect.DeepEqual(sessions[0].Tools, []string{"read", "bash", "edit", "write"}) {
+		t.Fatalf("legacy session missing tools should fall back to Pi defaults, got %v", sessions[0].Tools)
 	}
 	events := service.SessionEvents(legacySessionID)
 	if len(events) != 1 || events[0].Name != "prompt" {

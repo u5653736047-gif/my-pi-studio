@@ -119,7 +119,7 @@ type SessionStatsSnapshot = {
 const FAUX_FINAL_TEXT = "Pi Studio 框架运行成功。";
 const FAUX_THINKING_TEXT = "我需要先查看项目目录。";
 const FAUX_TOKENS_PER_SECOND = 80;
-const DEFAULT_SESSION_TOOLS = ["ls"];
+const DEFAULT_SESSION_TOOLS = ["read", "bash", "edit", "write"];
 const SUPPORTED_TOOLS = new Set([
   "read",
   "bash",

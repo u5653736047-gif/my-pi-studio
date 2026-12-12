@@ -44,8 +44,11 @@ type storedAgentPresets struct {
 	Presets []AgentPreset `json:"presets"`
 }
 
+// defaultAgentTools 是 Pi 自带的默认工具集。
+var defaultAgentTools = []string{"read", "bash", "edit", "write"}
+
 func defaultSessionTools() []string {
-	return []string{"ls"}
+	return cloneStrings(defaultAgentTools)
 }
 
 func normalizeAgentTools(tools []string) ([]string, error) {
@@ -77,13 +80,16 @@ func normalizeSessionTools(tools []string, defaultTool string) ([]string, error)
 }
 
 func defaultSessionToolsFor(defaultTool string) []string {
-	result := make([]string, 0, 2)
-	for _, name := range supportedAgentTools {
-		if name == "ls" || name == defaultTool {
-			result = append(result, name)
+	tools := defaultSessionTools()
+	if defaultTool != TerminalToolPowerShell {
+		return tools
+	}
+	for i, name := range tools {
+		if name == TerminalToolBash {
+			tools[i] = TerminalToolPowerShell
 		}
 	}
-	return result
+	return tools
 }
 
 func normalizePresetName(raw string) (string, error) {

@@ -251,19 +251,19 @@ func TestDefaultSessionToolsFollowTerminalSettings(t *testing.T) {
 	service, tempDir := newValidationService(t)
 
 	first := createTestSession(t, service, makeProject(t, tempDir, "默认项目一"))
-	if !reflect.DeepEqual(first.Tools, []string{"ls"}) {
+	if !reflect.DeepEqual(first.Tools, []string{"read", "bash", "edit", "write"}) {
 		t.Fatalf("default tools without settings: %v", first.Tools)
 	}
 
 	saveTerminalSettingsForTest(t, service, TerminalSettings{DefaultTool: "bash"})
 	second := createTestSession(t, service, makeProject(t, tempDir, "默认项目二"))
-	if !reflect.DeepEqual(second.Tools, []string{"bash", "ls"}) {
+	if !reflect.DeepEqual(second.Tools, []string{"read", "bash", "edit", "write"}) {
 		t.Fatalf("bash default tools: %v", second.Tools)
 	}
 
 	saveTerminalSettingsForTest(t, service, TerminalSettings{DefaultTool: "powershell"})
 	third := createTestSession(t, service, makeProject(t, tempDir, "默认项目三"))
-	if !reflect.DeepEqual(third.Tools, []string{"powershell", "ls"}) {
+	if !reflect.DeepEqual(third.Tools, []string{"read", "powershell", "edit", "write"}) {
 		t.Fatalf("powershell default tools: %v", third.Tools)
 	}
 
@@ -286,10 +286,10 @@ func TestDefaultSessionToolsFollowTerminalSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current := currentSessionTools(service, second.ID); !reflect.DeepEqual(current, []string{"bash", "ls"}) {
+	if current := currentSessionTools(service, second.ID); !reflect.DeepEqual(current, []string{"read", "bash", "edit", "write"}) {
 		t.Fatalf("existing session tools were rewritten: %v", current)
 	}
-	if !reflect.DeepEqual(again.Tools, []string{"ls"}) {
+	if !reflect.DeepEqual(again.Tools, []string{"read", "bash", "edit", "write"}) {
 		t.Fatalf("tools after returning to none: %v", again.Tools)
 	}
 }

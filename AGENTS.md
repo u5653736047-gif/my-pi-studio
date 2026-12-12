@@ -118,6 +118,9 @@
 - 全部会话和凭证操作共享同一个 `~/.pi-studio/agent/auth.json`。
 - 设置对话框的终端页面配置新会话默认终端和 Bash、PowerShell 程序路径。
 - 新会话默认终端只影响使用内置默认工具的新会话。自定义 Agent 预设的工具选择不变。
+- 内置默认工具集是 Pi 的默认工具集：`read`、`bash`、`edit`、`write`。
+- 选择 PowerShell 时，默认工具集用 `powershell` 替换 `bash`。
+- 默认终端设置为“跟随 Pi 默认”时使用 `bash`。
 - 终端程序路径留空时使用 Pi 配置或自动检测。
 - 终端设置作为 `terminal` 对象保存在 `~/.pi-studio/studio-settings.json` 中。
 - 自定义终端路径对之后执行的工具命令生效，包括已经创建的会话。

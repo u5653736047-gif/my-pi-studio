@@ -25,7 +25,9 @@ export const extensionToolOptions: readonly ToolOption[] = [
 ];
 
 export const defaultNewPresetTools: readonly string[] = ["read", "bash", "edit", "write"];
-export const defaultFallbackTools: readonly string[] = ["ls"];
+export const defaultFallbackTools: readonly string[] = ["read", "bash", "edit", "write"];
+// 旧版本的默认工具集，只用于识别旧会话的默认标签。
+const legacyFallbackTools: readonly string[] = ["ls"];
 export const defaultPresetLabel = "默认工具";
 export const customPresetLabel = "自定义预设";
 
@@ -160,7 +162,9 @@ export function resolveSessionPresetName(
     : [...defaultFallbackTools];
   const matched = presets.find((preset) => sameTools(normalizePresetTools(preset.tools), sessionTools));
   if (matched) return matched.name;
-  if (sameTools(sessionTools, defaultFallbackTools)) return defaultPresetLabel;
+  if (sameTools(sessionTools, defaultFallbackTools) || sameTools(sessionTools, legacyFallbackTools)) {
+    return defaultPresetLabel;
+  }
   return customPresetLabel;
 }
 
