@@ -44,7 +44,7 @@
 - `apps/pi-studio/frontend/src/components/navigation-rail` 保存常驻图标导航栏。
 - `apps/pi-studio/frontend/src/components/session-list` 保存可折叠会话面板。
 - `apps/pi-studio/frontend/src/components/settings-dialog` 保存设置对话框。
-- `apps/pi-studio/frontend/src/components/model-selector` 保存级联模型选择器。
+- `apps/pi-studio/frontend/src/components/model-selector` 保存一层浮层的模型选择器。
 - `apps/pi-studio/frontend/src/components/workspace-selector` 保存工作区选择器。
 - `apps/pi-studio/frontend/src/components/context-indicator` 保存上下文占用圆环和浮层。
 - `apps/pi-studio/frontend/src/components/right-sidebar` 保存右侧栏外壳。
@@ -73,6 +73,9 @@
 - Go 后端提供 `ListWorkspaceFiles`、`ReadWorkspaceFile` 和 `WriteWorkspaceFile` 三个工作区文件接口。
 - Go 后端提供 `OpenExternalURL` 和 `ProbeBrowserPage`，用于系统浏览器和内嵌页面。
 - 输入区是唯一一层卡片。
+- 输入区底栏左侧是圆形的附件按钮，右侧是圆形的发送按钮。
+- 输入区聚焦和悬停都不改变描边，也不加光环。
+- Agent 运行时发送按钮原地变成停止按钮，只换图标和提示文字。
 - 输入区底栏在模型选择器和发送按钮之间显示不带数字的上下文占用圆环。
 - 圆环悬停或键盘聚焦时，浮层在圆环上方展开，显示上下文占比、缓存命中率、平均速率和 token 明细。
 - SDK 宿主进程使用 Pi 会话统计发布 `session_stats` 事件。前端只使用每个会话的最新统计快照。
@@ -183,11 +186,12 @@
 - 发送消息时，应用把附件绝对路径和引用片段放在用户消息前。Pi 使用文件工具按需读取路径。
 - 当前页面可以停止运行。
 - 当前页面直接允许在同一项目创建并行会话，不弹出重复会话确认弹窗。
-- 会话输入区在发送按钮旁显示级联模型选择器。
-- 没有已选模型时，模型选择器先显示已配置的模型服务，再显示模型，最后显示思考强度。
-- 有已选模型时，模型选择器默认显示当前模型服务的模型列表。
-- 用户可以从模型列表向上一级切换模型服务。
-- 用户可以从模型列表向下一级切换思考强度。
+- 会话输入区在发送按钮旁显示模型选择器。
+- 模型选择器是一层浮层，上部是模型服务和模型，下部是折叠的思考强度。
+- 浮层默认展开当前模型的模型服务，其他模型服务点一下展开。
+- 浮层只显示模型名称，不显示模型 ID。
+- 浮层右上角的关闭按钮关闭浮层，选择模型不关闭浮层。
+- 思考强度滑块跟手移动，松手吸附到最近一档。每个档位有一条标志线。
 - 工作区、Agent 预设和模型下拉框使用抽屉式展开动画。
 - 应用把模型选择保存为本机默认值，并把该默认值传给新会话。
 - 用户修改模型选择时，应用同时修改当前活动会话的模型。
