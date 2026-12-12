@@ -1,15 +1,14 @@
-/* 输入区是唯一一层卡片 */
+/* 输入区是唯一一层卡片。聚焦不改变描边，也不加光环。 */
 .composer {
   position: relative;
   flex: 0 0 auto;
   width: min(790px, calc(100% - 48px));
   margin: 0 auto 16px;
-  padding: 14px 14px 10px;
+  padding: 14px 14px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 20px;
   background: var(--surface-raised);
   box-shadow: var(--shadow-small);
-  transition: border-color 140ms ease;
 }
 
 .composer-centered {
@@ -28,10 +27,6 @@
   line-height: var(--leading-ui);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.composer:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--line-strong));
 }
 
 .composer-input-wrap {
@@ -187,8 +182,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  margin-top: 8px;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .prompt-composer-attachments {
@@ -329,23 +324,6 @@
   flex: 0 0 auto;
 }
 
-.prompt-composer-attachment-trigger {
-  width: 30px;
-  min-height: 30px;
-  padding: 0;
-  border-radius: var(--radius-small);
-}
-
-.prompt-composer-attachment-trigger-icon {
-  display: inline-flex;
-}
-
-.prompt-composer-attachment-trigger-icon svg {
-  display: block;
-  width: 14px;
-  height: 14px;
-}
-
 .prompt-composer-attachment-menu {
   position: absolute;
   z-index: 30;
@@ -398,19 +376,75 @@
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-left: auto;
 }
 
-.composer-actions .button {
-  min-height: 30px;
-  padding: 0 12px;
-  border-radius: var(--radius-small);
-  font-size: var(--text-sm);
+/* 底栏两个圆形图标按钮：添加附件和发送。运行中发送变成停止。 */
+.composer-round-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-round);
+  corner-shape: round;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease,
+    transform 120ms ease;
 }
 
-.send-button {
-  min-width: 64px;
+.composer-round-button:not(:disabled):active {
+  transform: scale(0.94);
+}
+
+.composer-round-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.composer-button-icon {
+  display: inline-flex;
+}
+
+.composer-button-icon svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
+.composer-attach-button {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.composer-attach-button:not(:disabled):hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.composer-send-button {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+}
+
+.composer-send-button:not(:disabled):hover {
+  background: var(--accent-strong);
+}
+
+.composer-send-button[data-mode="stop"] .composer-button-icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 @media (max-width: 760px) {

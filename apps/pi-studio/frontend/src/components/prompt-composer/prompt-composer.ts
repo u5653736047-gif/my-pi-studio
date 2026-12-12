@@ -14,7 +14,7 @@ import {
   type SlashCommand,
   type SlashCommandQuery,
 } from "../../state/slash-commands";
-import { createIcon } from "../icon/icon";
+import { createIcon, createStopIcon } from "../icon/icon";
 
 export type PromptComposerState = {
   canEdit: boolean;
@@ -91,8 +91,8 @@ export function createPromptComposer(
     <div id="composer-error" class="composer-error hidden" role="alert"></div>
     <div class="composer-footer">
       <div class="prompt-composer-attachment-picker">
-        <button class="button subtle prompt-composer-attachment-trigger" type="button" data-attachment-trigger aria-haspopup="menu" aria-expanded="false" aria-label="添加文件或文件夹" title="添加文件或文件夹">
-          <span class="prompt-composer-attachment-trigger-icon" aria-hidden="true"></span>
+        <button class="composer-round-button composer-attach-button" type="button" data-attachment-trigger aria-haspopup="menu" aria-expanded="false" aria-label="添加文件或文件夹" title="添加文件或文件夹">
+          <span class="composer-button-icon" data-attachment-icon aria-hidden="true"></span>
         </button>
         <div class="prompt-composer-attachment-menu" data-attachment-menu data-dropdown-menu role="menu" aria-label="添加附件" aria-hidden="true" inert>
           <div class="prompt-composer-attachment-menu-clip" data-dropdown-clip>
@@ -110,8 +110,9 @@ export function createPromptComposer(
         </div>
       </div>
       <div class="composer-actions">
-        <button id="stop-button" class="button danger subtle" type="button" disabled hidden>停止</button>
-        <button id="send-button" class="button primary send-button" type="submit" disabled>发送</button>
+        <button id="send-button" class="composer-round-button composer-send-button" type="submit" aria-label="发送" title="发送" disabled>
+          <span class="composer-button-icon" data-send-icon aria-hidden="true"></span>
+        </button>
       </div>
     </div>
   `;
@@ -123,7 +124,7 @@ export function createPromptComposer(
   const referenceList = requiredElement<HTMLDivElement>(element, ".prompt-composer-references");
   const error = requiredElement<HTMLDivElement>(element, "#composer-error");
   const sendButton = requiredElement<HTMLButtonElement>(element, "#send-button");
-  const stopButton = requiredElement<HTMLButtonElement>(element, "#stop-button");
+  const sendIcon = requiredElement<HTMLSpanElement>(element, "[data-send-icon]");
   const attachmentPicker = requiredElement<HTMLDivElement>(element, ".prompt-composer-attachment-picker");
   const attachmentTrigger = requiredElement<HTMLButtonElement>(element, "[data-attachment-trigger]");
   const attachmentMenu = requiredElement<HTMLDivElement>(element, "[data-attachment-menu]");
@@ -136,15 +137,18 @@ export function createPromptComposer(
   if (options.modelSelector) sendButton.before(options.modelSelector);
   if (options.contextIndicator) sendButton.before(options.contextIndicator);
 
-  requiredElement(element, ".prompt-composer-attachment-trigger-icon").append(createIcon("plus"));
+  requiredElement(element, "[data-attachment-icon]").append(createIcon("plus"));
   requiredElement(element, "[data-file-icon]").append(createIcon("file"));
   requiredElement(element, "[data-folder-icon]").append(createIcon("folder"));
+  setSendMode("send");
+  sendButton.disabled = true;
 
   let externalError = "";
   let localError = "";
   let currentDraftKey = "";
   let currentCanEdit = false;
   let currentCanSend = false;
+  let currentCanStop = false;
   let currentSlashCommands: readonly SlashCommand[] = [];
   let attachmentMenuOpen = false;
   let slashMenuState: SlashMenuState = { status: "closed" };
@@ -154,6 +158,10 @@ export function createPromptComposer(
 
   element.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (currentCanStop) {
+      void runAction(callbacks.onStop);
+      return;
+    }
     void send();
   });
 
@@ -203,10 +211,6 @@ export function createPromptComposer(
     if (slashMenuState.status !== "open") return;
     if (event.target instanceof Node && inputWrap.contains(event.target)) return;
     closeSlashMenu();
-  });
-
-  stopButton.addEventListener("click", () => {
-    void runAction(callbacks.onStop);
   });
 
   attachmentTrigger.addEventListener("click", () => {
@@ -459,6 +463,7 @@ export function createPromptComposer(
     externalError = state.error;
     currentCanSend = state.canSend;
     currentCanEdit = state.canEdit;
+    currentCanStop = state.canStop;
     currentSlashCommands = state.slashCommands;
     if (state.draftKey !== currentDraftKey) {
       const previousDraftKey = currentDraftKey;
@@ -496,8 +501,6 @@ export function createPromptComposer(
     attachmentTrigger.disabled = !state.canEdit;
     if (!state.canEdit) closeAttachmentMenu();
     updateSendButton();
-    stopButton.disabled = !state.canStop;
-    stopButton.hidden = !state.canStop;
     renderError();
     if (input.disabled) {
       closeSlashMenu();
@@ -653,8 +656,24 @@ export function createPromptComposer(
   }
 
   function updateSendButton(): void {
+    if (currentCanStop) {
+      setSendMode("stop");
+      return;
+    }
+    setSendMode("send");
     const hasContent = input.value.trim().length > 0 || currentReferences().length > 0;
     sendButton.disabled = !currentCanSend || !hasContent;
+  }
+
+  /** 运行中把发送按钮原地换成停止按钮，外观不变，只换图标和文案。 */
+  function setSendMode(mode: "send" | "stop"): void {
+    if (sendButton.dataset.mode === mode) return;
+    sendButton.dataset.mode = mode;
+    const stopping = mode === "stop";
+    sendIcon.replaceChildren(stopping ? createStopIcon() : createIcon("arrow-up"));
+    sendButton.disabled = false;
+    sendButton.setAttribute("aria-label", stopping ? "停止" : "发送");
+    sendButton.title = stopping ? "停止" : "发送";
   }
 
   function saveCurrentDraft(): void {
