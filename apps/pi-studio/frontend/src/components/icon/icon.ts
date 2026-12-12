@@ -1,6 +1,7 @@
 import { createIcon as createKubaiIcon, type KubaiIconData } from "kubai-icons";
 import arrowLeft from "kubai-icons/line/icons/arrow-left";
 import arrowRight from "kubai-icons/line/icons/arrow-right";
+import arrowUp from "kubai-icons/line/icons/arrow-up";
 import externalLink from "kubai-icons/line/icons/external-link";
 import eye from "kubai-icons/line/icons/eye";
 import fileCode from "kubai-icons/line/icons/file-code";
@@ -82,6 +83,7 @@ const wrench: KubaiIconData = {
 const icons = {
   "arrow-left": arrowLeft,
   "arrow-right": arrowRight,
+  "arrow-up": arrowUp,
   bot,
   check,
   "chevron-down": chevronDown,
@@ -153,6 +155,26 @@ export function createIcon(name: IconName): SVGSVGElement {
   // the pre-rendered markup, which the custom wrench does not carry. Width 2
   // is the line style's regular width, so the output is identical.
   return createKubaiIcon(icons[name], { strokeWidth: 2, trigger: "parent" });
+}
+
+/**
+ * 录音机和录像机上的停止符号。图标库只提供空心的方框，
+ * 这里直接画实心圆角方块，和发送按钮共用按钮外观。
+ */
+export function createStopIcon(): SVGSVGElement {
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(namespace, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const square = document.createElementNS(namespace, "rect");
+  square.setAttribute("x", "5.5");
+  square.setAttribute("y", "5.5");
+  square.setAttribute("width", "13");
+  square.setAttribute("height", "13");
+  square.setAttribute("rx", "3.2");
+  square.setAttribute("fill", "currentColor");
+  svg.append(square);
+  return svg;
 }
 
 export function iconNameForTool(toolName: string): IconName {
