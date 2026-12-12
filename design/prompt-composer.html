@@ -1,0 +1,3377 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pi Studio · 输入区与模型选择器设计稿</title>
+<!--
+  Pi Studio 输入区改版设计稿。
+  单文件，直接打开即可。现有界面沿用产品里的 class 和样式，
+  新增样式使用所在组件的前缀：输入区是 composer-，模型选择器是 model-panel-。
+  顶部深色条和右上角的窗口按钮属于设计稿外层，不是产品界面。
+-->
+<style>
+/* ===== 设计稿外层（不属于产品） ===== */
+/* ===== 设计稿外层（不属于产品） ===== */
+.draft-bar {
+  position: relative;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 32px;
+  padding: 0 12px;
+  overflow-x: auto;
+  background: #121212;
+  color: #9a9a9a;
+  font-size: 12px;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.draft-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.draft-bar-title {
+  color: #e6e6e6;
+  font-weight: 620;
+}
+
+.draft-bar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.draft-bar-label {
+  margin-right: 4px;
+  color: #6f6f6f;
+}
+
+.draft-bar button {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #9a9a9a;
+  font: inherit;
+  cursor: pointer;
+}
+
+.draft-bar button:hover {
+  background: #242424;
+  color: #e6e6e6;
+}
+
+.draft-bar button[aria-pressed="true"] {
+  background: #303030;
+  color: #fff;
+}
+
+.draft-bar-spacer {
+  flex: 1;
+}
+
+.draft-notes {
+  position: fixed;
+  top: 38px;
+  right: 12px;
+  z-index: 60;
+  width: min(480px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border: 1px solid #333;
+  border-radius: 12px;
+  background: #1a1a1a;
+  box-shadow: 0 18px 60px rgb(0 0 0 / 50%);
+  color: #d4d4d4;
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: normal;
+}
+
+.draft-notes h2 {
+  margin: 0 0 8px;
+  color: #fff;
+  font-size: 13px;
+}
+
+.draft-notes ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.draft-notes li + li {
+  margin-top: 6px;
+}
+
+.draft-notes strong {
+  color: #fff;
+  font-weight: 620;
+}
+
+.draft-window-controls {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  height: 100%;
+  pointer-events: none;
+}
+
+.draft-window-controls span {
+  display: grid;
+  width: 46px;
+  place-items: center;
+  color: var(--text-soft);
+}
+
+.draft-window-controls svg {
+  display: block;
+  width: 10px;
+  height: 10px;
+}
+
+/* ===== styles/tokens.css ===== */
+:root {
+  color-scheme: light;
+  font-family:
+    Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system,
+    BlinkMacSystemFont, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  --bg: #f8f8f8;
+  --bg-soft: #f1f1f1;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #f3f3f3;
+  --text: #1c1c1c;
+  --text-soft: #525252;
+  --muted: #737373;
+  --line: #e4e4e4;
+  --line-strong: #d0d0d0;
+  --accent: #262626;
+  --accent-strong: #171717;
+  --accent-contrast: #ffffff;
+  --success: #237a57;
+  --warning: #a15c07;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --running: #2563eb;
+  --backdrop: rgb(15 15 15 / 32%);
+  --shadow-small: 0 1px 2px rgb(0 0 0 / 5%), 0 4px 16px rgb(0 0 0 / 4%);
+  --shadow-large: 0 18px 60px rgb(0 0 0 / 16%);
+  --radius-xsmall: 4px;
+  --radius-small: 8px;
+  --radius-medium: 12px;
+  --radius-large: 16px;
+  --radius-xlarge: 24px;
+  --radius-pill: 999px;
+  --radius-round: 50%;
+  --sidebar-width: 288px;
+  --right-sidebar-width: 360px;
+  --navigation-rail-width: 48px;
+  --top-navigation-height: 40px;
+  --mygo-titlebar-inset-right: 138px;
+  --scrollbar-thumb: color-mix(in srgb, var(--text) 24%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--text) 38%, transparent);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #181818;
+  --bg-soft: #1f1f1f;
+  --surface: #262626;
+  --surface-raised: #2b2b2b;
+  --surface-muted: #1c1c1c;
+  --text: #ececec;
+  --text-soft: #b8b8b8;
+  --muted: #8a8a8a;
+  --line: #2f2f2f;
+  --line-strong: #404040;
+  --accent: #e5e5e5;
+  --accent-strong: #ffffff;
+  --accent-contrast: #171717;
+  --success: #5bbd8a;
+  --warning: #e0a64b;
+  --danger: #ef7d73;
+  --danger-soft: #3a2020;
+  --running: #6ea8fe;
+  --backdrop: rgb(0 0 0 / 52%);
+  --shadow-small: 0 1px 2px rgb(0 0 0 / 24%), 0 4px 16px rgb(0 0 0 / 18%);
+  --shadow-large: 0 18px 64px rgb(0 0 0 / 48%);
+}
+
+/* ===== styles/base.css ===== */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+button {
+  border: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@supports (corner-shape: superellipse(1.25)) {
+  :where(*) {
+    corner-shape: superellipse(1.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ===== styles/scrollbar.css ===== */
+:where(*)::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+:where(*)::-webkit-scrollbar-track,
+:where(*)::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+:where(*)::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  background-clip: padding-box;
+}
+
+.app-scrollbar-vertical::-webkit-scrollbar-thumb:vertical,
+.app-scrollbar-horizontal::-webkit-scrollbar-thumb:horizontal {
+  background-color: var(--scrollbar-thumb);
+}
+
+.app-scrollbar-vertical::-webkit-scrollbar-thumb:vertical:hover,
+.app-scrollbar-horizontal::-webkit-scrollbar-thumb:horizontal:hover {
+  border-width: 1px;
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+:where(*)::-webkit-scrollbar-button {
+  display: none;
+}
+
+/* ===== styles/controls.css ===== */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 620;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease,
+    transform 120ms ease;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.button.primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+}
+
+.button.subtle {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.button.subtle:not(:disabled):hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.button.danger {
+  border-color: color-mix(in srgb, var(--danger) 26%, transparent);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.button-icon {
+  display: inline-flex;
+}
+
+.button-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+/* ===== styles/layout.css ===== */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: calc(100vh - 32px);
+  background: var(--bg);
+}
+
+.app-body {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+.workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.workspace[data-mode="draft"] {
+  justify-content: center;
+}
+
+.workspace[data-mode="draft"] .conversation-view {
+  display: none;
+}
+
+/* ===== components/top-navigation ===== */
+.top-navigation {
+  --app-region: drag;
+  position: relative;
+  display: grid;
+  flex: 0 0 var(--mygo-titlebar-height, var(--top-navigation-height));
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  height: var(--mygo-titlebar-height, var(--top-navigation-height));
+  padding: 0 calc(var(--mygo-titlebar-inset-right, 0px) + 8px) 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-muted);
+  column-gap: 12px;
+  user-select: none;
+}
+
+.top-navigation-leading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+
+.top-navigation-brand {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 620;
+  white-space: nowrap;
+}
+
+.top-navigation-brand-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.top-navigation-brand-name {
+  letter-spacing: 0.01em;
+}
+
+.top-navigation-button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+.top-navigation-button:hover {
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--text);
+}
+
+.top-navigation-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.top-navigation-button svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.top-navigation-trailing {
+  --app-region: no-drag;
+  display: flex;
+  align-items: center;
+}
+
+.top-navigation-session {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  gap: 16px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.top-navigation-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 280px;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-navigation-meta {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.top-navigation-workspace {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  max-width: 220px;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.top-navigation-workspace-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.top-navigation-workspace-icon svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.top-navigation-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-navigation-preset {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  max-width: 150px;
+  color: var(--muted);
+  font-size: 12px;
+  gap: 4px;
+  line-height: 1;
+}
+
+.top-navigation-preset-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.top-navigation-preset-icon svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.top-navigation-preset-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-navigation-state {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--text-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.top-navigation-state.busy {
+  border-color: color-mix(in srgb, var(--running) 28%, transparent);
+  background: color-mix(in srgb, var(--running) 10%, transparent);
+  color: var(--running);
+}
+
+@media (max-width: 980px) {
+  .top-navigation {
+    column-gap: 8px;
+  }
+
+  .top-navigation-title {
+    max-width: 230px;
+  }
+
+  .top-navigation-workspace {
+    max-width: 160px;
+  }
+
+  .top-navigation-preset {
+    max-width: 130px;
+  }
+}
+
+@media (max-width: 900px) {
+  .top-navigation-workspace {
+    max-width: 115px;
+  }
+
+  .top-navigation-preset {
+    max-width: 110px;
+  }
+}
+
+/* ===== components/navigation-rail ===== */
+.navigation-rail {
+  display: flex;
+  flex: 0 0 var(--navigation-rail-width);
+  flex-direction: column;
+  align-items: center;
+  width: var(--navigation-rail-width);
+  min-height: 0;
+  padding: 12px 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.navigation-rail-actions,
+.navigation-rail-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.navigation-rail-footer {
+  margin-top: auto;
+}
+
+.navigation-rail-button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.navigation-rail-button:hover {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--text);
+}
+
+.navigation-rail-button.active {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-small);
+  color: var(--text);
+}
+
+.navigation-rail-button svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+}
+
+/* ===== components/session-list ===== */
+.sidebar {
+  position: relative;
+  display: flex;
+  flex: 0 0 var(--sidebar-width);
+  width: var(--sidebar-width);
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  background: var(--bg-soft);
+  transition:
+    flex-basis 160ms ease,
+    width 160ms ease,
+    border-color 160ms ease;
+}
+
+.sidebar.collapsed {
+  flex-basis: 0;
+  width: 0;
+  border-right-width: 0;
+  border-color: transparent;
+  pointer-events: none;
+}
+
+.session-list-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 7px;
+  cursor: col-resize;
+}
+
+.session-list-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background 140ms ease;
+}
+
+.session-list-resize-handle:hover::after {
+  background: color-mix(in srgb, var(--accent) 34%, transparent);
+}
+
+.sidebar-content {
+  display: flex;
+  flex: 0 0 var(--sidebar-width);
+  flex-direction: column;
+  width: var(--sidebar-width);
+  height: 100%;
+  min-height: 0;
+}
+
+.session-list-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 16px 12px;
+}
+
+.session-list-title {
+  font-size: 15px;
+  font-weight: 680;
+  letter-spacing: -0.01em;
+}
+
+.new-session-button {
+  justify-content: flex-start;
+  width: calc(100% - 32px);
+  min-height: 36px;
+  margin: 0 16px 12px;
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--text);
+}
+
+.new-session-button:hover {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.new-session-button kbd {
+  margin-left: auto;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xsmall);
+  background: color-mix(in srgb, var(--bg-soft) 68%, transparent);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 1.4;
+}
+
+.sidebar-section {
+  padding: 0 16px 12px;
+}
+
+.section-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--muted);
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.search-box:focus-within {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.search-icon {
+  display: inline-flex;
+}
+
+.search-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.search-box input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.search-box input::placeholder {
+  color: var(--muted);
+}
+
+.session-list-workspace-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 8px 16px;
+}
+
+.session-list-workspace-actions-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 640;
+}
+
+.session-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 12px;
+  overflow-y: auto;
+}
+
+.session-list-workspace-group {
+  margin: 2px 0 5px;
+}
+
+.session-list-workspace-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 30px;
+}
+
+.session-list-workspace-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.session-list-workspace-toggle:hover {
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  color: var(--text);
+}
+
+.session-list-workspace-folder {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.session-list-workspace-folder-icon {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  opacity: 0;
+  transform: translateY(3px) scale(0.78) rotate(-8deg);
+  transform-origin: 50% 65%;
+  transition:
+    opacity 150ms ease,
+    transform 220ms cubic-bezier(0.34, 1.2, 0.64, 1);
+}
+
+.session-list-workspace-folder-closed {
+  opacity: 1;
+  transform: translateY(0) scale(1) rotate(0deg);
+}
+
+.session-list-workspace-toggle[aria-expanded="true"] .session-list-workspace-folder-closed {
+  opacity: 0;
+  transform: translateY(-3px) scale(0.78) rotate(8deg);
+}
+
+.session-list-workspace-toggle[aria-expanded="true"] .session-list-workspace-folder-open {
+  opacity: 1;
+  transform: translateY(0) scale(1) rotate(0deg);
+}
+
+.session-list-workspace-folder svg,
+.session-list-workspace-chevron svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.session-list-workspace-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 640;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-list-workspace-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.session-list-workspace-toggle[aria-expanded="true"] .session-list-workspace-chevron {
+  transform: rotate(90deg);
+}
+
+.session-list-workspace-add {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.session-list-workspace-add svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
+.session-list-workspace-add:hover {
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--text);
+}
+
+.session-list-workspace-items-inner {
+  padding: 0 0 4px 16px;
+}
+
+.session-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  margin: 1px 0;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.session-item:hover {
+  background: color-mix(in srgb, var(--surface) 66%, transparent);
+}
+
+.session-item.active {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.session-item-attention,
+.session-status {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-round);
+}
+
+.session-item-attention.attention-unread {
+  background: var(--accent);
+}
+
+.session-status {
+  background: var(--muted);
+}
+
+.session-status.busy {
+  background: var(--running);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--running) 16%, transparent);
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+.session-status.error {
+  background: var(--danger);
+}
+
+.session-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-title {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 610;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-list-item-time {
+  display: block;
+  overflow: hidden;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.58;
+    transform: scale(0.78);
+  }
+}
+
+@media (max-width: 1180px) {
+  :root {
+    --sidebar-width: 262px;
+  }
+}
+
+/* ===== components/conversation-view ===== */
+.conversation-view {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.conversation-view-scroll-area {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.conversation-view-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 24px 20px;
+  scrollbar-width: none;
+}
+
+.conversation-view-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.conversation-view-items {
+  width: min(760px, 100%);
+  margin: 0 auto;
+}
+
+.conversation-view-entry {
+  width: 100%;
+  margin: 16px 0;
+}
+
+.conversation-view-user-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  animation: conversation-view-fade-up 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.conversation-view-user-bubble {
+  max-width: min(680px, 82%);
+  padding: 12px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-large) var(--radius-large) var(--radius-xsmall) var(--radius-large);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  box-shadow: var(--shadow-small);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.conversation-view-time {
+  padding-right: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.conversation-view-assistant-entry {
+  display: grid;
+  grid-template-columns: 31px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.conversation-view-agent-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 3px;
+  padding: 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-small);
+}
+
+.conversation-view-assistant-entry.streaming .conversation-view-agent-marker {
+  border-color: color-mix(in srgb, var(--running) 42%, transparent);
+}
+
+.conversation-view-assistant-body {
+  min-width: 0;
+}
+
+.conversation-view-text {
+  margin: 8px 0;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.conversation-view-final-blocks.leading > .conversation-view-text:first-child {
+  margin-top: 3px;
+}
+
+.conversation-view-stream-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 1.15em;
+  margin-left: 2px;
+  transform: translateY(2px);
+  border-radius: var(--radius-xsmall);
+  background: var(--accent);
+  animation: conversation-view-cursor 760ms steps(2, end) infinite;
+}
+
+.conversation-view-tool {
+  margin: 7px 0;
+}
+
+.conversation-view-process {
+  margin: 0 0 7px;
+}
+
+.conversation-view-trace-toggle {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 29px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+
+.conversation-view-trace-toggle:hover .conversation-view-trace-label {
+  color: var(--accent-strong);
+}
+
+.conversation-view-trace-toggle:hover .conversation-view-trace-chevron {
+  color: var(--text);
+}
+
+.conversation-view-trace-toggle:hover .conversation-view-trace-meta {
+  color: color-mix(in srgb, var(--text) 84%, transparent);
+}
+
+.conversation-view-trace-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  color: var(--accent);
+}
+
+.conversation-view-trace-icon svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.conversation-view-trace-toggle.tool .conversation-view-trace-icon {
+  color: var(--running);
+}
+
+.conversation-view-tool.running .conversation-view-trace-icon {
+  animation: conversation-view-pulse 1.15s ease-in-out infinite;
+}
+
+.conversation-view-trace-label {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: 4px;
+  font-weight: 630;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 120ms ease;
+}
+
+.conversation-view-trace-toggle.tool .conversation-view-trace-label {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.conversation-view-trace-toggle.has-file-summary .conversation-view-trace-label {
+  margin-right: 6px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.conversation-view-tool-file-summary {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-right: 6px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.conversation-view-tool-file-name {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--accent-strong);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-tool-diff-stats {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.conversation-view-tool-diff-added {
+  color: var(--success);
+}
+
+.conversation-view-tool-diff-removed {
+  color: var(--danger);
+}
+
+.conversation-view-trace-meta {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-trace-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-right: 6px;
+  color: var(--muted);
+  transition:
+    transform 240ms cubic-bezier(0.4, 0, 0.2, 1),
+    color 120ms ease;
+}
+
+.conversation-view-trace-chevron svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.conversation-view-trace-toggle[aria-expanded="true"] .conversation-view-trace-chevron {
+  transform: rotate(90deg);
+}
+
+.conversation-view-process-toggle {
+  min-height: 32px;
+}
+
+.conversation-view-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 180ms ease,
+    transform 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.conversation-view-drawer.conversation-view-drawer-expanded {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.conversation-view-drawer-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.conversation-view-drawer-inner {
+  display: flow-root;
+  transform: translateY(-6px);
+  transition: transform 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.conversation-view-drawer.conversation-view-drawer-expanded .conversation-view-drawer-inner {
+  transform: translateY(0);
+}
+
+.conversation-view-process-body {
+  margin: 0;
+  padding: 0;
+}
+
+.conversation-view-tool-run {
+  margin: 7px 0;
+}
+
+.conversation-view-tool-run-toggle {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 27px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+
+.conversation-view-tool-run-toggle:hover {
+  color: var(--text);
+}
+
+.conversation-view-tool-run-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-right: 5px;
+  color: var(--muted);
+  transition: transform 180ms ease, color 120ms ease;
+}
+
+.conversation-view-tool-run-chevron svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.conversation-view-tool-run-toggle[aria-expanded="true"] .conversation-view-tool-run-chevron {
+  transform: rotate(90deg);
+}
+
+.conversation-view-tool-run-title {
+  overflow: hidden;
+  min-width: 0;
+  font-weight: 630;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-view-tool-run-card {
+  overflow: hidden;
+  margin: 2px 0 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-large);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+
+.conversation-view-tool-run-rows > .conversation-view-tool {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.conversation-view-tool-run-rows > .conversation-view-tool:first-child {
+  border-top: 0;
+}
+
+.conversation-view-tool-run-rows .conversation-view-trace-toggle {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+}
+
+.conversation-view-tool-run-rows .conversation-view-trace-icon {
+  justify-content: flex-start;
+  width: 19px;
+}
+
+.conversation-view-tool-run-rows .conversation-view-trace-label {
+  flex: 0 0 auto;
+}
+
+.conversation-view-tool-run-rows .conversation-view-trace-meta {
+  flex: 1 1 auto;
+  text-align: right;
+}
+
+.conversation-view-tool-run-rows .conversation-view-trace-toggle.has-file-summary .conversation-view-trace-meta {
+  flex: 1 0 auto;
+  margin-left: 8px;
+}
+
+.conversation-view-run-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-height: 0;
+  margin-top: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-2px);
+  transition:
+    max-height 160ms ease,
+    margin-top 160ms ease,
+    opacity 140ms ease,
+    transform 160ms ease;
+}
+
+.conversation-view-assistant-entry:hover .conversation-view-run-footer,
+.conversation-view-assistant-entry:focus-within .conversation-view-run-footer {
+  max-height: 30px;
+  margin-top: 2px;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.conversation-view-fork-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    background 120ms ease;
+}
+
+.conversation-view-fork-button:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  color: var(--text);
+}
+
+.conversation-view-fork-button-icon {
+  display: inline-flex;
+}
+
+.conversation-view-fork-button-icon svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.conversation-view-run-footer-time {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 24px;
+}
+
+.conversation-view-markdown p {
+  margin: 8px 0;
+}
+
+.conversation-view-markdown > :first-child {
+  margin-top: 0;
+}
+
+.conversation-view-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.conversation-view-token-keyword {
+  color: var(--accent-strong);
+}
+
+.conversation-view-token-string {
+  color: var(--running);
+}
+
+.conversation-view-token-number {
+  color: var(--warning);
+}
+
+.conversation-view-token-comment {
+  color: var(--muted);
+}
+
+@keyframes conversation-view-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes conversation-view-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.48;
+    transform: scale(0.82);
+  }
+}
+
+@keyframes conversation-view-cursor {
+  0%,
+  45% {
+    opacity: 1;
+  }
+
+  46%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ===== components/prompt-composer（改版） ===== */
+/* 输入区只保留一层描边。聚焦不改变描边，也不加光环。 */
+.composer {
+  position: relative;
+  flex: 0 0 auto;
+  width: min(790px, calc(100% - 48px));
+  margin: 0 auto 16px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-small);
+}
+
+.composer-centered {
+  width: min(720px, calc(100% - 48px));
+  margin-bottom: 0;
+}
+
+.composer-workspace {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 4px;
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-input-wrap {
+  position: relative;
+  padding: 0;
+}
+
+.composer textarea {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  min-height: 48px;
+  padding: 0;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.composer-centered textarea {
+  min-height: 64px;
+}
+
+.composer textarea::placeholder {
+  color: var(--muted);
+}
+
+.composer-error {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
+  border-radius: var(--radius-small);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* 底栏左右两端和输入文字对齐，圆形按钮落在外轮廓的内侧留白上。 */
+.composer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.composer-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* ===== 圆形图标按钮 ===== */
+.composer-round-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-round);
+  corner-shape: round;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+.composer-round-button:not(:disabled):active {
+  transform: scale(0.94);
+}
+
+.composer-round-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.composer-round-button .composer-button-icon {
+  display: inline-flex;
+}
+
+.composer-round-button .composer-button-icon svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
+/* 添加附件：空心圆形按钮 */
+.composer-attach-button {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.composer-attach-button:not(:disabled):hover {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* 发送：实心圆形按钮。运行中换成停止图标，外观不变。 */
+.composer-send-button {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+}
+
+.composer-send-button:not(:disabled):hover {
+  background: var(--accent-strong);
+}
+
+.composer-send-button[data-mode="stop"] .composer-button-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ===== 附件菜单 ===== */
+.prompt-composer-attachment-picker {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.prompt-composer-attachment-menu {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 152px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-large);
+  /* 关闭时整体不可见，遮住 0fr 的内边距 */
+  overflow: hidden;
+  --dropdown-shift: 6px;
+}
+
+.prompt-composer-attachment-menu-inner {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+}
+
+.prompt-composer-attachment-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+
+.prompt-composer-attachment-menu-item:hover {
+  background: var(--surface-muted);
+}
+
+.prompt-composer-attachment-menu-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.prompt-composer-attachment-menu-icon svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+/* ===== 附件与引用标记 ===== */
+.prompt-composer-attachments,
+.prompt-composer-references {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+
+.prompt-composer-attachment-chip,
+.prompt-composer-reference-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 260px;
+  min-height: 24px;
+  gap: 4px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  corner-shape: round;
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.prompt-composer-attachment-chip-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.prompt-composer-attachment-chip-icon svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.prompt-composer-attachment-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prompt-composer-attachment-remove {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: var(--radius-round);
+  corner-shape: round;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.prompt-composer-attachment-remove:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+
+.prompt-composer-attachment-remove svg {
+  display: block;
+  width: 10px;
+  height: 10px;
+}
+
+@media (max-width: 760px) {
+  .composer,
+  .composer-centered {
+    width: calc(100% - 32px);
+  }
+}
+
+/* ===== components/model-selector（触发器） ===== */
+.model-selector {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.model-selector-trigger {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 220px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 620;
+  white-space: nowrap;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.model-selector-trigger:not(:disabled):hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.model-selector-trigger[aria-expanded="true"] {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.model-selector-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.model-selector-trigger-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-selector-trigger-level {
+  margin-left: 6px;
+  color: var(--muted);
+}
+
+/* ===== 新增：一层浮层里的模型选择 ===== */
+.model-panel {
+  position: absolute;
+  z-index: 40;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: grid;
+  width: 320px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-large);
+  --dropdown-shift: 6px;
+}
+
+.model-panel-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.model-panel-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.model-panel-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px 5px 12px;
+}
+
+.model-panel-header strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 620;
+}
+
+/* 右上角关闭浮层，替换原来的当前模型名 */
+.model-panel-close {
+  display: grid;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  corner-shape: round;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.model-panel-close:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.model-panel-close svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+.model-panel-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* 窗口变矮时先压列表高度，浮层始终留在输入区上方 */
+  max-height: clamp(160px, calc(100vh - 420px), 300px);
+  padding: 0 6px 6px;
+  overflow-y: auto;
+}
+
+.model-panel-provider + .model-panel-provider {
+  margin-top: 1px;
+}
+
+.model-panel-provider-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 620;
+  text-align: left;
+}
+
+.model-panel-provider-row:hover {
+  background: var(--surface-muted);
+}
+
+.model-panel-provider-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--muted);
+  transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.model-panel-provider-chevron svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.model-panel-provider[data-expanded="true"] .model-panel-provider-chevron {
+  transform: rotate(90deg);
+}
+
+.model-panel-provider-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-panel-provider-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--accent);
+  opacity: 0;
+}
+
+.model-panel-provider[data-current="true"] .model-panel-provider-mark {
+  opacity: 1;
+}
+
+.model-panel-provider-mark svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.model-panel-models-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 220ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.model-panel-provider[data-expanded="true"] .model-panel-models-wrap {
+  grid-template-rows: 1fr;
+}
+
+.model-panel-models {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.model-panel-model {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 8px 0 29px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+
+.model-panel-model:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.model-panel-model[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 24%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  color: var(--text);
+  font-weight: 620;
+}
+
+.model-panel-model-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-panel-model-check {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--accent);
+  opacity: 0;
+}
+
+.model-panel-model[aria-pressed="true"] .model-panel-model-check {
+  opacity: 1;
+}
+
+.model-panel-model-check svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.model-panel-empty {
+  padding: 4px 8px 10px 29px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 思考强度：默认折叠，展开后是滑块 */
+.model-panel-thinking {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--line);
+  background: var(--surface-muted);
+  border-radius: 0 0 var(--radius-large) var(--radius-large);
+}
+
+.model-panel-thinking-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.model-panel-thinking-toggle:hover {
+  color: var(--text);
+}
+
+.model-panel-thinking-title {
+  flex: 1 1 auto;
+  text-align: left;
+  font-weight: 620;
+}
+
+.model-panel-thinking-value {
+  color: var(--text);
+}
+
+.model-panel-thinking-chevron {
+  display: inline-flex;
+  color: var(--muted);
+  transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.model-panel-thinking-chevron svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+.model-panel-thinking[data-open="true"] .model-panel-thinking-chevron {
+  transform: rotate(180deg);
+}
+
+.model-panel-thinking-body-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 220ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.model-panel-thinking[data-open="true"] .model-panel-thinking-body-wrap {
+  grid-template-rows: 1fr;
+}
+
+.model-panel-thinking-body {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 12px;
+}
+
+.model-panel-thinking[data-open="true"] .model-panel-thinking-body {
+  padding-bottom: 10px;
+}
+
+/* 滑块可以停在两档之间。松手后再吸附到最近一档。 */
+.model-panel-slider {
+  --model-thumb-w: 16px;
+  /* 滑块的宽高比固定为 1:√2 */
+  --model-thumb-h: calc(var(--model-thumb-w) * 1.414);
+  --model-ratio: 0.75;
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 30px;
+  align-items: center;
+  touch-action: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.model-panel-slider:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  outline-offset: 3px;
+  border-radius: var(--radius-small);
+}
+
+.model-panel-slider-track {
+  position: relative;
+  width: 100%;
+  /* 条高比滑块矮 5px，滑块上下各露 2.5px 边 */
+  height: calc(var(--model-thumb-h) - 5px);
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+
+.model-panel-slider-fill {
+  width: calc(
+    var(--model-ratio) * (100% - var(--model-thumb-w)) + var(--model-thumb-w) / 2
+  );
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+/* 档位标志线画在填充之上，被填充盖住也看得见 */
+.model-panel-slider-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.model-panel-slider-ticks span {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--tick-ratio) * (100% - var(--model-thumb-w)) + var(--model-thumb-w) / 2);
+  width: 2px;
+  height: 8px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--muted) 85%, transparent);
+  transform: translate(-50%, -50%);
+}
+
+.model-panel-slider-thumb {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--model-ratio) * (100% - var(--model-thumb-w)));
+  width: var(--model-thumb-w);
+  height: var(--model-thumb-h);
+  border: 1px solid var(--line-strong);
+  border-radius: calc(var(--model-thumb-w) / 2);
+  corner-shape: round;
+  background: var(--surface-raised);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 22%);
+  transform: translateY(-50%);
+  transition: transform 140ms ease;
+}
+
+.model-panel-slider[data-dragging="true"] .model-panel-slider-thumb {
+  transform: translateY(-50%) scale(1.04);
+}
+
+/* 松手吸附和键盘换档走同一段动画 */
+.model-panel-slider[data-snapping="true"] .model-panel-slider-thumb,
+.model-panel-slider[data-snapping="true"] .model-panel-slider-fill {
+  transition:
+    left 260ms cubic-bezier(0.32, 0.72, 0, 1),
+    width 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+/* ===== styles/dropdown.css ===== */
+[data-dropdown-menu] {
+  display: grid;
+  grid-template-rows: 0fr;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(var(--dropdown-shift, 6px));
+  pointer-events: none;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 180ms ease,
+    transform 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+[data-dropdown-menu][data-dropdown-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+[data-dropdown-clip] {
+  min-height: 0;
+  overflow: hidden;
+}
+
+[data-dropdown-inner] {
+  transform: translateY(var(--dropdown-shift, 6px));
+  transition: transform 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+[data-dropdown-menu][data-dropdown-open="true"] [data-dropdown-inner] {
+  transform: translateY(0);
+}
+
+/* ===== components/context-indicator（圆环） ===== */
+.context-indicator-trigger {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  place-items: center;
+  border-radius: var(--radius-small);
+  background: transparent;
+  cursor: default;
+}
+
+.context-indicator-trigger:hover {
+  background: var(--surface);
+}
+
+.context-indicator-ring {
+  display: block;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+}
+
+.context-indicator-ring-track {
+  fill: none;
+  stroke: color-mix(in srgb, var(--line-strong) 85%, transparent);
+  stroke-width: 2.4;
+}
+
+.context-indicator-ring-arc {
+  fill: none;
+  stroke: var(--accent);
+  stroke-dasharray: 100;
+  stroke-dashoffset: 62;
+  stroke-linecap: round;
+  stroke-width: 2.4;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+}
+
+/* ===== components/pi-logo ===== */
+.pi-logo {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ===== 输入区同一行的圆角统一 ===== */
+/* 上下文圆环的悬停底和左右两个圆形按钮同一形状 */
+.context-indicator-trigger {
+  border-radius: var(--radius-round);
+  corner-shape: round;
+}
+
+</style>
+</head>
+<body>
+
+<!-- ===== 设计稿外层：状态切换与设计说明 ===== -->
+<header class="draft-bar">
+  <span class="draft-bar-title">设计稿 · 输入区与模型选择</span>
+  <div class="draft-bar-group" role="group" aria-label="会话状态">
+    <span class="draft-bar-label">会话</span>
+    <button type="button" data-action="draft-session" data-value="session" aria-pressed="true">有会话</button>
+    <button type="button" data-action="draft-session" data-value="draft" aria-pressed="false">草稿</button>
+  </div>
+  <div class="draft-bar-group" role="group" aria-label="Agent 状态">
+    <span class="draft-bar-label">Agent</span>
+    <button type="button" data-action="draft-run" data-value="idle" aria-pressed="true">空闲</button>
+    <button type="button" data-action="draft-run" data-value="running" aria-pressed="false">运行中</button>
+  </div>
+  <div class="draft-bar-group" role="group" aria-label="主题">
+    <span class="draft-bar-label">主题</span>
+    <button type="button" data-action="draft-theme" data-value="light" aria-pressed="true">浅色</button>
+    <button type="button" data-action="draft-theme" data-value="dark" aria-pressed="false">深色</button>
+  </div>
+  <span class="draft-bar-spacer"></span>
+  <button type="button" data-action="draft-notes" aria-expanded="false">设计说明</button>
+</header>
+<div class="draft-notes" id="draft-notes" hidden>
+  <h2>设计说明</h2>
+  <ul>
+    <li><strong>没有聚焦光环。</strong>输入区只有一条描边。聚焦、悬停都不改变描边颜色，也不加外发光。</li>
+    <li><strong>圆形按钮。</strong>添加附件是空心的圆，发送是实心的圆。发送按钮不再有文字，用 <code>arrow-up</code> 图标。</li>
+    <li><strong>底栏对齐。</strong>底栏左右两端和文字列对齐。两个圆按钮的底边距外轮廓 12px，和 20px 圆角保持同一节奏。</li>
+    <li><strong>一个按钮。</strong>红色的“停止”按钮取消。运行中发送按钮原地换成圆形停止图标，外观不变。悬停提示和 aria-label 改成“停止”。</li>
+    <li><strong>一层浮层。</strong>供应商和模型在同一层浮层里。默认展开当前模型的供应商，其他供应商点一下展开。只显示模型名称。</li>
+    <li><strong>关闭按钮。</strong>浮层右上角的叉号关闭浮层。它替换了原来的当前模型名，模型名在输入区的触发按钮上已经可见。</li>
+    <li><strong>思考强度。</strong>浮层底部一行，默认折叠，折叠行右侧显示当前强度。展开后只有滑块，没有档位文字。</li>
+    <li><strong>滑块。</strong>滑块宽高比 1:√2。进度条只比滑块矮 5px，滑块上下各露 2.5px 边。每档一条标志线，画在填充之上，被填充盖住也能看见。滑块跟手移动，松手吸附到最近一档，带一段吸附动画。键盘方向键换档走同一段动画。</li>
+    <li><strong>选择不关闭。</strong>点模型立即生效，浮层不关闭，方便接着调思考强度。Esc、点外部、再点触发按钮都关闭浮层。</li>
+    <li><strong>没做。</strong>模型搜索、收藏、自定义供应商分组。</li>
+  </ul>
+</div>
+
+<!-- ===== 产品界面 ===== -->
+<div class="app-shell">
+  <nav class="top-navigation" aria-label="顶部导航">
+    <div class="top-navigation-leading">
+      <span class="top-navigation-brand" title="Pi Studio">
+        <span class="top-navigation-brand-icon">
+          <svg class="pi-logo" viewBox="0 0 800 800" aria-hidden="true"><path d="M165.29 165.29H517.36V400H400V282.65H165.29Z" fill="#F09082"/><path d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z" fill="#4D9ABF"/><path d="M517.36 400H634.72V634.72H517.36Z" fill="#F1BE58"/></svg>
+        </span>
+        <span class="top-navigation-brand-name">Pi Studio</span>
+      </span>
+      <button class="top-navigation-button" type="button" data-action="toggle-left" aria-label="折叠会话面板" title="折叠会话面板 (Ctrl+B)" data-icon="panel-left-close"></button>
+    </div>
+    <div class="top-navigation-session">
+      <strong class="top-navigation-title" id="top-title">会话面板按工作区分组</strong>
+      <div class="top-navigation-meta" id="top-meta">
+        <span class="top-navigation-workspace">
+          <span class="top-navigation-workspace-icon" data-icon="folder"></span>
+          <span class="top-navigation-path">D:\CODE\my-pi-studio</span>
+        </span>
+        <span class="top-navigation-preset">
+          <span class="top-navigation-preset-icon" data-icon="bot"></span>
+          <span class="top-navigation-preset-name">默认</span>
+        </span>
+        <span class="top-navigation-state busy">运行中</span>
+      </div>
+    </div>
+    <!-- 系统窗口按钮在产品里由系统绘制，这里只占位 -->
+    <div class="draft-window-controls" aria-hidden="true">
+      <span><svg viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1" fill="none"/></svg></span>
+      <span><svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" stroke="currentColor" stroke-width="1" fill="none"/></svg></span>
+      <span><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" stroke-width="1" fill="none"/></svg></span>
+    </div>
+  </nav>
+
+  <div class="app-body">
+    <nav class="navigation-rail" aria-label="主导航">
+      <div class="navigation-rail-actions">
+        <button class="navigation-rail-button active" type="button" data-action="toggle-left" data-rail-action="sessions" aria-label="会话面板" aria-expanded="true" title="会话面板" data-icon="message-square-text"></button>
+      </div>
+      <div class="navigation-rail-footer">
+        <button class="navigation-rail-button" type="button" aria-label="设置" title="设置" data-icon="settings"></button>
+      </div>
+    </nav>
+
+    <aside class="sidebar" id="left-sidebar" aria-label="会话">
+      <div class="sidebar-content">
+        <div class="session-list-header">
+          <strong class="session-list-title">会话</strong>
+          <span class="section-count">6</span>
+        </div>
+        <button class="button new-session-button" type="button">
+          <span class="button-icon" data-icon="plus"></span>
+          <span>新建会话</span>
+          <kbd>Ctrl N</kbd>
+        </button>
+        <div class="sidebar-section">
+          <label class="search-box">
+            <span class="search-icon" data-icon="search"></span>
+            <input type="search" placeholder="搜索会话" aria-label="搜索会话" autocomplete="off" />
+          </label>
+        </div>
+        <div class="session-list-workspace-actions">
+          <span class="session-list-workspace-actions-label">工作区</span>
+          <button class="session-list-workspace-add" type="button" aria-label="添加工作区" title="添加工作区" data-icon="plus"></button>
+        </div>
+        <div class="session-list app-scrollbar-vertical">
+          <div class="session-list-workspace-group">
+            <div class="session-list-workspace-header">
+              <button class="session-list-workspace-toggle" type="button" aria-expanded="true">
+                <span class="session-list-workspace-folder">
+                  <span class="session-list-workspace-folder-icon session-list-workspace-folder-closed" data-icon="folder"></span>
+                  <span class="session-list-workspace-folder-icon session-list-workspace-folder-open" data-icon="folder-open"></span>
+                </span>
+                <span class="session-list-workspace-name">my-pi-studio</span>
+                <span class="session-list-workspace-chevron" data-icon="chevron-right"></span>
+              </button>
+              <button class="session-list-workspace-add" type="button" aria-label="在此工作区新建会话" title="在此工作区新建会话" data-icon="plus"></button>
+            </div>
+            <div class="session-list-workspace-items">
+              <div class="session-list-workspace-items-inner">
+                <button class="session-item active" type="button" data-session-active>
+                  <span class="session-status busy"></span>
+                  <span class="session-main">
+                    <span class="session-title">会话面板按工作区分组</span>
+                    <span class="session-list-item-time">刚刚</span>
+                  </span>
+                </button>
+                <button class="session-item" type="button">
+                  <span class="session-status"></span>
+                  <span class="session-main">
+                    <span class="session-title">修复模型选择器键盘导航</span>
+                    <span class="session-list-item-time">1 小时前</span>
+                  </span>
+                </button>
+                <button class="session-item" type="button">
+                  <span class="session-item-attention attention-unread"></span>
+                  <span class="session-main">
+                    <span class="session-title">更新页面检查更新</span>
+                    <span class="session-list-item-time">昨天</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="session-list-workspace-group">
+            <div class="session-list-workspace-header">
+              <button class="session-list-workspace-toggle" type="button" aria-expanded="false">
+                <span class="session-list-workspace-folder">
+                  <span class="session-list-workspace-folder-icon session-list-workspace-folder-closed" data-icon="folder"></span>
+                  <span class="session-list-workspace-folder-icon session-list-workspace-folder-open" data-icon="folder-open"></span>
+                </span>
+                <span class="session-list-workspace-name">pi-notes</span>
+                <span class="session-list-workspace-chevron" data-icon="chevron-right"></span>
+              </button>
+              <button class="session-list-workspace-add" type="button" aria-label="在此工作区新建会话" title="在此工作区新建会话" data-icon="plus"></button>
+            </div>
+          </div>
+          <div class="session-list-workspace-group">
+            <div class="session-list-workspace-header">
+              <button class="session-list-workspace-toggle" type="button" aria-expanded="true">
+                <span class="session-list-workspace-folder">
+                  <span class="session-list-workspace-folder-icon session-list-workspace-folder-closed" data-icon="folder"></span>
+                  <span class="session-list-workspace-folder-icon session-list-workspace-folder-open" data-icon="folder-open"></span>
+                </span>
+                <span class="session-list-workspace-name">scratch</span>
+                <span class="session-list-workspace-chevron" data-icon="chevron-right"></span>
+              </button>
+              <button class="session-list-workspace-add" type="button" aria-label="在此工作区新建会话" title="在此工作区新建会话" data-icon="plus"></button>
+            </div>
+            <div class="session-list-workspace-items">
+              <div class="session-list-workspace-items-inner">
+                <button class="session-item" type="button">
+                  <span class="session-status"></span>
+                  <span class="session-main">
+                    <span class="session-title">整理 README</span>
+                    <span class="session-list-item-time">3 天前</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="workspace" id="workspace" data-mode="session">
+      <div class="conversation-view">
+        <div class="conversation-view-scroll-area">
+          <div class="conversation-view-scroll">
+            <div class="conversation-view-items">
+
+              <div class="conversation-view-entry conversation-view-user-entry">
+                <div class="conversation-view-user-bubble">把会话面板按工作区分组，折叠状态记住。</div>
+                <span class="conversation-view-time">14:02</span>
+              </div>
+
+              <article class="conversation-view-entry conversation-view-assistant-entry">
+                <div class="conversation-view-agent-marker" aria-hidden="true">
+                  <svg class="pi-logo" viewBox="0 0 800 800"><path d="M165.29 165.29H517.36V400H400V282.65H165.29Z" fill="#F09082"/><path d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z" fill="#4D9ABF"/><path d="M517.36 400H634.72V634.72H517.36Z" fill="#F1BE58"/></svg>
+                </div>
+                <div class="conversation-view-assistant-body">
+                  <section class="conversation-view-process completed">
+                    <button class="conversation-view-trace-toggle conversation-view-process-toggle" type="button" aria-expanded="false">
+                      <span class="conversation-view-trace-icon" data-icon="sparkles"></span>
+                      <span class="conversation-view-trace-label">工作过程</span>
+                      <span class="conversation-view-trace-meta">已完成 · 4 项</span>
+                      <span class="conversation-view-trace-chevron" data-icon="chevron-right"></span>
+                    </button>
+                  </section>
+                  <div class="conversation-view-final-blocks leading">
+                    <div class="conversation-view-text conversation-view-markdown">
+                      <p>会话面板已按工作区分组。每个工作区可以单独折叠，折叠状态保存在本机。</p>
+                      <p>类型检查和 12 个状态测试通过。</p>
+                    </div>
+                  </div>
+                  <div class="conversation-view-run-footer">
+                    <button class="conversation-view-fork-button" type="button" aria-label="从这条回复分叉会话" title="从这条回复分叉会话">
+                      <span class="conversation-view-fork-button-icon" data-icon="git-fork"></span>
+                      <span>分叉</span>
+                    </button>
+                    <span class="conversation-view-run-footer-time">14:03</span>
+                  </div>
+                </div>
+              </article>
+
+              <div class="conversation-view-entry conversation-view-user-entry">
+                <div class="conversation-view-user-bubble">再给空状态加一句提示。</div>
+                <span class="conversation-view-time">14:06</span>
+              </div>
+
+              <article class="conversation-view-entry conversation-view-assistant-entry streaming">
+                <div class="conversation-view-agent-marker" aria-hidden="true">
+                  <svg class="pi-logo" viewBox="0 0 800 800"><path d="M165.29 165.29H517.36V400H400V282.65H165.29Z" fill="#F09082"/><path d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z" fill="#4D9ABF"/><path d="M517.36 400H634.72V634.72H517.36Z" fill="#F1BE58"/></svg>
+                </div>
+                <div class="conversation-view-assistant-body">
+                  <section class="conversation-view-process active">
+                    <button class="conversation-view-trace-toggle conversation-view-process-toggle" type="button" aria-expanded="true">
+                      <span class="conversation-view-trace-icon" data-icon="sparkles"></span>
+                      <span class="conversation-view-trace-label">工作过程</span>
+                      <span class="conversation-view-trace-meta">进行中 · 2 项</span>
+                      <span class="conversation-view-trace-chevron" data-icon="chevron-right"></span>
+                    </button>
+                    <div class="conversation-view-drawer conversation-view-drawer-expanded">
+                      <div class="conversation-view-drawer-clip">
+                        <div class="conversation-view-drawer-inner conversation-view-process-body">
+                          <section class="conversation-view-tool-run active">
+                            <button class="conversation-view-tool-run-toggle" type="button" aria-expanded="true">
+                              <span class="conversation-view-tool-run-chevron" data-icon="chevron-right"></span>
+                              <span class="conversation-view-tool-run-title">2 个工具调用</span>
+                            </button>
+                            <div class="conversation-view-drawer conversation-view-drawer-expanded">
+                              <div class="conversation-view-drawer-clip">
+                                <div class="conversation-view-drawer-inner">
+                                  <div class="conversation-view-tool-run-card">
+                                    <div class="conversation-view-tool-run-rows">
+                                      <div class="conversation-view-tool">
+                                        <button class="conversation-view-trace-toggle tool has-file-summary" type="button" aria-expanded="false">
+                                          <span class="conversation-view-trace-icon" data-icon="file-text"></span>
+                                          <span class="conversation-view-trace-label">read</span>
+                                          <span class="conversation-view-tool-file-summary"><span class="conversation-view-tool-file-name">session-groups.ts</span></span>
+                                          <span class="conversation-view-trace-meta">已完成</span>
+                                          <span class="conversation-view-trace-chevron" data-icon="chevron-right"></span>
+                                        </button>
+                                      </div>
+                                      <div class="conversation-view-tool running">
+                                        <button class="conversation-view-trace-toggle tool has-file-summary" type="button" aria-expanded="false">
+                                          <span class="conversation-view-trace-icon" data-icon="file-diff"></span>
+                                          <span class="conversation-view-trace-label">edit</span>
+                                          <span class="conversation-view-tool-file-summary">
+                                            <span class="conversation-view-tool-file-name">session-groups.ts</span>
+                                            <span class="conversation-view-tool-diff-stats"><span class="conversation-view-tool-diff-added">+1</span><span class="conversation-view-tool-diff-removed">-0</span></span>
+                                          </span>
+                                          <span class="conversation-view-trace-meta">正在运行</span>
+                                          <span class="conversation-view-trace-chevron" data-icon="chevron-right"></span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </section>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                  <div class="conversation-view-final-blocks">
+                    <div class="conversation-view-text">正在给空状态补提示文案<span class="conversation-view-stream-cursor"></span></div>
+                  </div>
+                </div>
+              </article>
+
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <form class="composer" id="composer" onsubmit="return false">
+        <div class="composer-workspace" id="composer-workspace" hidden>D:\CODE\my-pi-studio</div>
+        <div class="prompt-composer-attachments" id="composer-attachments" hidden></div>
+        <div class="composer-input-wrap">
+          <textarea id="prompt-input" rows="2" placeholder="给 Pi 分配一个任务"></textarea>
+        </div>
+        <div class="composer-footer">
+          <div class="prompt-composer-attachment-picker">
+            <button class="composer-round-button composer-attach-button" type="button" id="attach-button" aria-haspopup="menu" aria-expanded="false" aria-label="添加文件或文件夹" title="添加文件或文件夹">
+              <span class="composer-button-icon" data-icon="plus"></span>
+            </button>
+            <div class="prompt-composer-attachment-menu" id="attach-menu" data-dropdown-menu data-dropdown-open="false" aria-hidden="true" inert>
+              <div data-dropdown-clip>
+                <div class="prompt-composer-attachment-menu-inner" data-dropdown-inner role="menu" aria-label="添加附件">
+                  <button class="prompt-composer-attachment-menu-item" type="button" role="menuitem" data-pick="file">
+                    <span class="prompt-composer-attachment-menu-icon" data-icon="file"></span>
+                    <span>添加文件</span>
+                  </button>
+                  <button class="prompt-composer-attachment-menu-item" type="button" role="menuitem" data-pick="folder">
+                    <span class="prompt-composer-attachment-menu-icon" data-icon="folder"></span>
+                    <span>添加文件夹</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="composer-actions">
+            <button class="model-selector-trigger" type="button" id="model-trigger" aria-haspopup="group" aria-expanded="false" aria-label="选择模型">
+              <span class="model-selector-trigger-label" id="model-trigger-label">Sonnet 4.5</span>
+              <span class="model-selector-trigger-level" id="model-trigger-level">高</span>
+            </button>
+            <span class="context-indicator" data-level="normal">
+              <span class="context-indicator-trigger" tabindex="0" role="img" aria-label="上下文占用 38%">
+                <svg class="context-indicator-ring" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle class="context-indicator-ring-track" cx="12" cy="12" r="10" />
+                  <circle class="context-indicator-ring-arc" cx="12" cy="12" r="10" pathLength="100" />
+                </svg>
+              </span>
+            </span>
+            <button class="composer-round-button composer-send-button" type="button" id="send-button" data-mode="send" aria-label="发送" title="发送">
+              <span class="composer-button-icon" id="send-icon"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 一层浮层：供应商、模型、思考强度 -->
+        <div class="model-panel" id="model-panel" data-dropdown-menu data-dropdown-open="false" aria-hidden="true" inert>
+          <div class="model-panel-clip" data-dropdown-clip>
+            <div class="model-panel-inner" data-dropdown-inner role="group" aria-label="选择模型">
+              <div class="model-panel-header">
+                <strong>模型</strong>
+                <button class="model-panel-close" type="button" id="model-panel-close" aria-label="关闭模型选择" title="关闭">
+                  <span data-icon="x"></span>
+                </button>
+              </div>
+              <div class="model-panel-list app-scrollbar-vertical" id="model-panel-list"></div>
+              <div class="model-panel-thinking" id="thinking-section" data-open="false">
+                <button class="model-panel-thinking-toggle" type="button" id="thinking-toggle" aria-expanded="false" aria-controls="thinking-body">
+                  <span class="model-panel-thinking-title">思考强度</span>
+                  <span class="model-panel-thinking-value" id="thinking-value">高</span>
+                  <span class="model-panel-thinking-chevron" data-icon="chevron-down"></span>
+                </button>
+                <div class="model-panel-thinking-body-wrap" id="thinking-body">
+                  <div class="model-panel-thinking-body">
+                    <div class="model-panel-slider" id="thinking-slider" role="slider" tabindex="0" aria-label="思考强度" aria-valuemin="0" aria-valuemax="4" aria-valuenow="3" aria-valuetext="高" data-dragging="false" data-snapping="false">
+                      <div class="model-panel-slider-track">
+                        <div class="model-panel-slider-fill"></div>
+                        <div class="model-panel-slider-ticks" id="thinking-ticks" aria-hidden="true"></div>
+                      </div>
+                      <div class="model-panel-slider-thumb"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </form>
+    </main>
+  </div>
+</div>
+<script>
+(() => {
+  "use strict";
+
+  // 产品实际使用的 kubai-icons 0.17.0，描边宽度 2，outline 变体。
+  const ICONS = {"message-square-text":"<g data-l=\"all\"><g data-l=\"bubble\"><path d=\"M3 11.3C3 8.7 3 7.05 4.025 6.025C5.05 5 6.7 5 9.3 5L14.7 5C17.3 5 18.95 5 19.975 6.025C21 7.05 21 8.7 21 11.3L21 12.7C21 15.3 21 16.95 19.975 17.975C18.95 19 17.3 19 14.7 19L3 19Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"l1\"><path d=\"M8 10L16 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"l2\"><path d=\"M8 14L12 14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","settings":"<g data-l=\"all\"><g data-l=\"gear\"><path d=\"M9.479 5.914C9.336 5.973 9.191 5.833 9.245 5.688L9.898 3.942C9.968 3.756 10.103 3.392 10.386 3.196C10.669 3 11.057 3 11.255 3L12.745 3C12.943 3 13.331 3 13.614 3.196C13.897 3.392 14.032 3.756 14.102 3.942L14.755 5.688C14.809 5.833 14.664 5.973 14.521 5.914L14.521 5.914C14.378 5.855 14.374 5.653 14.515 5.589L16.212 4.816C16.393 4.733 16.745 4.572 17.084 4.634C17.423 4.695 17.697 4.969 17.837 5.11L18.89 6.163C19.031 6.303 19.305 6.577 19.366 6.916C19.428 7.255 19.267 7.607 19.184 7.788L18.411 9.485C18.347 9.626 18.145 9.622 18.086 9.479L18.086 9.479C18.027 9.336 18.167 9.191 18.312 9.245L20.058 9.898C20.244 9.968 20.608 10.103 20.804 10.386C21 10.669 21 11.057 21 11.255L21 12.745C21 12.943 21 13.331 20.804 13.614C20.608 13.897 20.244 14.032 20.058 14.102L18.312 14.755C18.167 14.809 18.027 14.664 18.086 14.521L18.086 14.521C18.145 14.378 18.347 14.374 18.411 14.515L19.184 16.212C19.267 16.393 19.428 16.745 19.366 17.084C19.305 17.423 19.031 17.697 18.89 17.837L17.837 18.89C17.697 19.031 17.423 19.305 17.084 19.366C16.745 19.428 16.393 19.267 16.212 19.184L14.515 18.411C14.374 18.347 14.378 18.145 14.521 18.086L14.521 18.086C14.664 18.027 14.809 18.167 14.755 18.312L14.102 20.058C14.032 20.244 13.897 20.608 13.614 20.804C13.331 21 12.943 21 12.745 21L11.255 21C11.057 21 10.669 21 10.386 20.804C10.103 20.608 9.968 20.244 9.898 20.058L9.245 18.312C9.191 18.167 9.336 18.027 9.479 18.086L9.479 18.086C9.622 18.145 9.626 18.347 9.485 18.411L7.788 19.184C7.607 19.267 7.255 19.428 6.916 19.366C6.577 19.305 6.303 19.031 6.163 18.89L5.11 17.837C4.969 17.697 4.695 17.423 4.634 17.084C4.572 16.745 4.733 16.393 4.816 16.212L5.589 14.515C5.653 14.374 5.855 14.378 5.914 14.521L5.914 14.521C5.973 14.664 5.833 14.809 5.688 14.755L3.942 14.102C3.756 14.032 3.392 13.897 3.196 13.614C3 13.331 3 12.943 3 12.745L3 11.255C3 11.057 3 10.669 3.196 10.386C3.392 10.103 3.756 9.968 3.942 9.898L5.688 9.245C5.833 9.191 5.973 9.336 5.914 9.479L5.914 9.479C5.855 9.622 5.653 9.626 5.589 9.485L4.816 7.788C4.733 7.607 4.572 7.255 4.634 6.916C4.695 6.577 4.969 6.303 5.11 6.163L6.163 5.11C6.303 4.969 6.577 4.695 6.916 4.634C7.255 4.572 7.607 4.733 7.788 4.816L9.485 5.589C9.626 5.653 9.622 5.855 9.479 5.914Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"hole\"><path d=\"M9.375 12A2.625 2.625 0 1 1 14.625 12A2.625 2.625 0 1 1 9.375 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","panel-left-close":"<g data-l=\"all\"><g data-l=\"frame\"><path d=\"M3 10.4C3 8.171 3 6.757 3.879 5.879C4.757 5 6.171 5 8.4 5L15.6 5C17.829 5 19.243 5 20.121 5.879C21 6.757 21 8.171 21 10.4L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"v\"><path d=\"M9 6L9 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"chev\"><path d=\"M16.5 9L13.5 12L16.5 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","panel-left-open":"<g data-l=\"all\"><g data-l=\"frame\"><path d=\"M3 10.4C3 8.171 3 6.757 3.879 5.879C4.757 5 6.171 5 8.4 5L15.6 5C17.829 5 19.243 5 20.121 5.879C21 6.757 21 8.171 21 10.4L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"v\"><path d=\"M9 6L9 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"chev\"><path d=\"M13.5 15L16.5 12L13.5 9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","folder":"<g data-l=\"all\"><g data-l=\"folder\"><path d=\"M3 7.7C3 6.585 3 5.879 3.439 5.439C3.879 5 4.585 5 5.7 5L7.923 5C8.45 5 8.825 5 9.123 5.151C9.422 5.302 9.643 5.605 9.955 6.03L10.915 7.338C11.115 7.611 11.257 7.806 11.449 7.903C11.641 8 11.882 8 12.221 8L16.5 8C18.357 8 19.536 8 20.268 8.732C21 9.464 21 10.643 21 12.5L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"front\"><path d=\"M7.4 12L16.6 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","folder-open":"<g data-l=\"all\"><g data-l=\"folder\"><path d=\"M3 7.7C3 6.585 3 5.879 3.439 5.439C3.879 5 4.585 5 5.7 5L7.923 5C8.45 5 8.825 5 9.123 5.151C9.422 5.302 9.643 5.605 9.955 6.03L10.915 7.338C11.115 7.611 11.257 7.806 11.449 7.903C11.641 8 11.882 8 12.221 8L15.4 8C16.886 8 17.828 8 18.414 8.586C19 9.172 19 10.114 19 11.6L19 12L19.219 12C19.954 12 20.392 12 20.633 12.297C20.873 12.594 20.781 13.023 20.627 13.742L20.034 16.51C19.813 17.538 19.667 18.222 19.185 18.611C18.704 19 18.005 19 16.953 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"front\"><path d=\"M19 12H7.5L6 19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","chevron-right":"<g data-l=\"all\"><g data-l=\"chev\"><path d=\"M9.5 18L15.5 12L9.5 6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","chevron-down":"<g data-l=\"all\"><g data-l=\"chev\"><path d=\"M6 9.5L12 15.5L18 9.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","chevron-left":"<g data-l=\"all\"><g data-l=\"chev\"><path d=\"M14.5 6L8.5 12L14.5 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","chevron-up":"<g data-l=\"all\"><g data-l=\"chev\"><path d=\"M18 14.5L12 8.5L6 14.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","plus":"<g data-l=\"all\"><g data-l=\"plus\"><path d=\"M12 4L12 20M4 12L20 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","search":"<g data-l=\"all\"><g data-l=\"lens\"><path d=\"M4 10A6 6 0 1 1 16 10A6 6 0 1 1 4 10Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"handle\"><path d=\"M14.243 14.243L20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","more-horizontal":"<g data-l=\"all\"><g data-l=\"d0\" data-vc=\"0\"><path d=\"M3 12A2 2 0 1 1 7 12A2 2 0 1 1 3 12Z\" fill=\"currentColor\"/></g><g data-l=\"d1\" data-vc=\"1\"><path d=\"M10 12A2 2 0 1 1 14 12A2 2 0 1 1 10 12Z\" fill=\"currentColor\"/></g><g data-l=\"d2\" data-vc=\"2\"><path d=\"M17 12A2 2 0 1 1 21 12A2 2 0 1 1 17 12Z\" fill=\"currentColor\"/></g></g>","file":"<g data-l=\"all\"><g data-l=\"page\"><path d=\"M5 8.4C5 6.171 5 4.757 5.879 3.879C6.757 3 8.171 3 10.4 3L13.6 3C15.829 3 17.243 3 18.121 3.879C19 4.757 19 6.171 19 8.4L19 15.6C19 17.829 19 19.243 18.121 20.121C17.243 21 15.829 21 13.6 21L10.4 21C8.171 21 6.757 21 5.879 20.121C5 19.243 5 17.829 5 15.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","file-text":"<g data-l=\"all\"><g data-l=\"page\"><path d=\"M5 8.4C5 6.171 5 4.757 5.879 3.879C6.757 3 8.171 3 10.4 3L13.6 3C15.829 3 17.243 3 18.121 3.879C19 4.757 19 6.171 19 8.4L19 15.6C19 17.829 19 19.243 18.121 20.121C17.243 21 15.829 21 13.6 21L10.4 21C8.171 21 6.757 21 5.879 20.121C5 19.243 5 17.829 5 15.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"l1\"><path d=\"M9 8L15 8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"l2\"><path d=\"M9 12L15 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"l3\"><path d=\"M9 16L12.3 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","file-diff":"<g data-l=\"all\"><g data-l=\"page\"><path d=\"M5 8.4C5 6.171 5 4.757 5.879 3.879C6.757 3 8.171 3 10.4 3L13.6 3C15.829 3 17.243 3 18.121 3.879C19 4.757 19 6.171 19 8.4L19 15.6C19 17.829 19 19.243 18.121 20.121C17.243 21 15.829 21 13.6 21L10.4 21C8.171 21 6.757 21 5.879 20.121C5 19.243 5 17.829 5 15.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"plus\"><path d=\"M9 10L15 10M12 7L12 13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"minus\"><path d=\"M9 17L15 17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","file-plus":"<defs><mask id=\"k-file-plus--m0\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M9.85 18A6.15 6.15 0 1 1 22.15 18A6.15 6.15 0 1 1 9.85 18Z\" fill=\"#000\"/></g></mask><mask id=\"k-file-plus--m1\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M9.85 18A6.15 6.15 0 1 1 22.15 18A6.15 6.15 0 1 1 9.85 18Z\" fill=\"#000\"/></g></mask><mask id=\"k-file-plus--m2\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M9.85 18A6.15 6.15 0 1 1 22.15 18A6.15 6.15 0 1 1 9.85 18Z\" fill=\"#000\"/></g></mask></defs><g data-l=\"all\"><g mask=\"url(#k-file-plus--m0)\"><g data-l=\"page\"><path d=\"M5 8.4C5 6.171 5 4.757 5.879 3.879C6.757 3 8.171 3 10.4 3L13.6 3C15.829 3 17.243 3 18.121 3.879C19 4.757 19 6.171 19 8.4L19 15.6C19 17.829 19 19.243 18.121 20.121C17.243 21 15.829 21 13.6 21L10.4 21C8.171 21 6.757 21 5.879 20.121C5 19.243 5 17.829 5 15.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g mask=\"url(#k-file-plus--m1)\"><g data-l=\"l1\"><path d=\"M9 8L15 8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g mask=\"url(#k-file-plus--m2)\"><g data-l=\"l2\"><path d=\"M9 12L15 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g data-l=\"badge\"><path d=\"M16 15L16 21M13 18L19 18\" fill=\"none\" stroke=\"var(--ki-b, currentColor)\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","file-code":"<g data-l=\"all\"><g data-l=\"page\"><path d=\"M5 8.4C5 6.171 5 4.757 5.879 3.879C6.757 3 8.171 3 10.4 3L13.6 3C15.829 3 17.243 3 18.121 3.879C19 4.757 19 6.171 19 8.4L19 15.6C19 17.829 19 19.243 18.121 20.121C17.243 21 15.829 21 13.6 21L10.4 21C8.171 21 6.757 21 5.879 20.121C5 19.243 5 17.829 5 15.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"lt\"><path d=\"M10.25 9L8.5 12L10.25 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"gt\"><path d=\"M13.75 9L15.5 12L13.75 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","terminal":"<g data-l=\"all\"><g data-l=\"window\"><path d=\"M3 10.4C3 8.171 3 6.757 3.879 5.879C4.757 5 6.171 5 8.4 5L15.6 5C17.829 5 19.243 5 20.121 5.879C21 6.757 21 8.171 21 10.4L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"prompt\"><path d=\"M7 9L10 12L7 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"cursor\"><path d=\"M12.5 15L16.5 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","square-terminal":"<g data-l=\"all\"><g data-l=\"window\"><path d=\"M4 9.85C4 7.435 4 5.904 4.952 4.952C5.904 4 7.435 4 9.85 4L14.15 4C16.565 4 18.096 4 19.048 4.952C20 5.904 20 7.435 20 9.85L20 14.15C20 16.565 20 18.096 19.048 19.048C18.096 20 16.565 20 14.15 20L9.85 20C7.435 20 5.904 20 4.952 19.048C4 18.096 4 16.565 4 14.15Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"prompt\"><path d=\"M8 9L11 12L8 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"cursor\"><path d=\"M13.5 15L16 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","text-search":"<g data-l=\"all\"><g data-l=\"rows\"><path d=\"M4 4L20 4M4 11L8 11M4 18L8 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"lens\"><path d=\"M12 15.5A3.5 3.5 0 1 1 19 15.5A3.5 3.5 0 1 1 12 15.5Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"handle\"><path d=\"M17.975 17.975L20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","folder-search":"<defs><mask id=\"k-folder-search--m0\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M11.85 16A6.15 6.15 0 1 1 24.15 16A6.15 6.15 0 1 1 11.85 16Z\" fill=\"#000\"/></g></mask><mask id=\"k-folder-search--m1\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M11.85 16A6.15 6.15 0 1 1 24.15 16A6.15 6.15 0 1 1 11.85 16Z\" fill=\"#000\"/></g></mask></defs><g data-l=\"all\"><g mask=\"url(#k-folder-search--m0)\"><g data-l=\"folder\"><path d=\"M3 7.7C3 6.585 3 5.879 3.439 5.439C3.879 5 4.585 5 5.7 5L7.923 5C8.45 5 8.825 5 9.123 5.151C9.422 5.302 9.643 5.605 9.955 6.03L10.915 7.338C11.115 7.611 11.257 7.806 11.449 7.903C11.641 8 11.882 8 12.221 8L16.5 8C18.357 8 19.536 8 20.268 8.732C21 9.464 21 10.643 21 12.5L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g mask=\"url(#k-folder-search--m1)\"><g data-l=\"front\"><path d=\"M7.4 12L16.6 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g data-l=\"badge\"><path d=\"M15.25 15A1.75 1.75 0 1 1 18.75 15A1.75 1.75 0 1 1 15.25 15ZM18.237 16.237L21 19\" fill=\"none\" stroke=\"var(--ki-b, currentColor)\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","list-tree":"<g data-l=\"all\"><g data-l=\"rows\"><path d=\"M4 4L20 4M13 12L20 12M13 20L20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"tree\"><path d=\"M5 4V10A2 2 0 0 0 7 12H9M5 10V18A2 2 0 0 0 7 20H9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","bot":"<g data-l=\"all\"><g data-l=\"antenna\"><path d=\"M12 4L12 8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"tip\"><path d=\"M10.4 3.6A1.6 1.6 0 1 1 13.6 3.6A1.6 1.6 0 1 1 10.4 3.6Z\" fill=\"currentColor\"/></g><g data-l=\"ears\"><path d=\"M3 14L4 14M20 14L21 14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"head\"><path d=\"M5 14C5 12.171 5 10.757 5.879 9.879C6.757 9 8.171 9 10 9L14 9C15.829 9 17.243 9 18.121 9.879C19 10.757 19 12.171 19 14L19 14C19 15.829 19 17.243 18.121 18.121C17.243 19 15.829 19 14 19L10 19C8.171 19 6.757 19 5.879 18.121C5 17.243 5 15.829 5 14Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"eyes\"><path d=\"M9 13L9 15M15 13L15 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","sparkles":"<g data-l=\"all\"><g data-l=\"big\"><path d=\"M9.441 8.114C10.084 5.831 10.319 5 11 5C11.681 5 11.916 5.831 12.559 8.114L13.154 10.224C13.211 10.424 13.25 10.565 13.343 10.657C13.435 10.75 13.576 10.789 13.776 10.846L15.886 11.441C18.169 12.084 19 12.319 19 13C19 13.681 18.169 13.916 15.886 14.559L13.776 15.154C13.576 15.211 13.435 15.25 13.343 15.343C13.25 15.435 13.211 15.576 13.154 15.776L12.559 17.886C11.916 20.169 11.681 21 11 21C10.319 21 10.084 20.169 9.441 17.886L8.846 15.776C8.789 15.576 8.75 15.435 8.657 15.343C8.565 15.25 8.424 15.211 8.224 15.154L6.114 14.559C3.831 13.916 3 13.681 3 13C3 12.319 3.831 12.084 6.114 11.441L8.224 10.846C8.424 10.789 8.565 10.75 8.657 10.657C8.75 10.565 8.789 10.424 8.846 10.224Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"small\"><path d=\"M18.396 3.148C18.646 2.314 18.739 2 19 2C19.261 2 19.354 2.314 19.604 3.148L19.835 3.923C19.858 4 19.875 4.054 19.91 4.09C19.946 4.125 20 4.142 20.077 4.165L20.852 4.396C21.686 4.646 22 4.739 22 5C22 5.261 21.686 5.354 20.852 5.604L20.077 5.835C20 5.858 19.946 5.875 19.91 5.91C19.875 5.946 19.858 6 19.835 6.077L19.604 6.852C19.354 7.686 19.261 8 19 8C18.739 8 18.646 7.686 18.396 6.852L18.165 6.077C18.142 6 18.125 5.946 18.09 5.91C18.054 5.875 18 5.858 17.923 5.835L17.148 5.604C16.314 5.354 16 5.261 16 5C16 4.739 16.314 4.646 17.148 4.396L17.923 4.165C18 4.142 18.054 4.125 18.09 4.09C18.125 4.054 18.142 4 18.165 3.923Z\" fill=\"currentColor\"/></g></g>","check":"<g data-l=\"all\"><g data-l=\"check\"><path d=\"M4 11.785L9.617 17.402L20 5.998\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","cpu":"<g data-l=\"all\"><g data-l=\"pins\"><path d=\"M9 4L9 6M9 20L9 18M4 9L6 9M20 9L18 9M15 4L15 6M15 20L15 18M4 15L6 15M20 15L18 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"chip\"><path d=\"M6 10.5C6 8.643 6 7.464 6.732 6.732C7.464 6 8.643 6 10.5 6L13.5 6C15.357 6 16.536 6 17.268 6.732C18 7.464 18 8.643 18 10.5L18 13.5C18 15.357 18 16.536 17.268 17.268C16.536 18 15.357 18 13.5 18L10.5 18C8.643 18 7.464 18 6.732 17.268C6 16.536 6 15.357 6 13.5Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"core\"><path d=\"M10 10.9C10 10.528 10 10.293 10.146 10.146C10.293 10 10.528 10 10.9 10L13.1 10C13.472 10 13.707 10 13.854 10.146C14 10.293 14 10.528 14 10.9L14 13.1C14 13.472 14 13.707 13.854 13.854C13.707 14 13.472 14 13.1 14L10.9 14C10.528 14 10.293 14 10.146 13.854C10 13.707 10 13.472 10 13.1Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","code":"<g data-l=\"all\"><g data-l=\"left\"><path d=\"M7.5 7L3 12L7.5 17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"slash\"><path d=\"M13 4L11 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"right\"><path d=\"M16.5 7L21 12L16.5 17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","x":"<g data-l=\"all\"><g data-l=\"x\"><path d=\"M6 6L18 18M18 6L6 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","pencil":"<g data-l=\"all\"><g data-l=\"pencil\"><path d=\"M6.049 20.061C4.584 20.655 3.919 20.925 3.497 20.503C3.075 20.081 3.345 19.416 3.939 17.951L4.621 16.267L16.996 3.893C17.206 3.683 17.806 3.083 18.551 3.083C19.297 3.083 19.897 3.683 20.107 3.893L20.107 3.893C20.317 4.103 20.917 4.703 20.917 5.449C20.917 6.194 20.317 6.794 20.107 7.004L7.733 19.379Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"band\"><path d=\"M15.794 5.095L18.905 8.206\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","trash":"<g data-l=\"all\"><g data-l=\"can\"><path d=\"M6 10V18.75A2.25 2.25 0 0 0 8.25 21H15.75A2.25 2.25 0 0 0 18 18.75V10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"r1\"><path d=\"M10 12.9L10 17.3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"r2\"><path d=\"M14 12.9L14 17.3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"lid\"><path d=\"M9 6V4A1 1 0 0 1 10 3H14A1 1 0 0 1 15 4V6M5 6L19 6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","sun":"<g data-l=\"all\"><g data-l=\"core\"><path d=\"M8.25 12A3.75 3.75 0 1 1 15.75 12A3.75 3.75 0 1 1 8.25 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"rays\"><path d=\"M20.3 12L21 12M17.869 17.869L18.364 18.364M12 20.3L12 21M6.131 17.869L5.636 18.364M3.7 12L3 12M6.131 6.131L5.636 5.636M12 3.7L12 3M17.869 6.131L18.364 5.636\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","moon":"<g data-l=\"all\"><g data-l=\"moon\"><path d=\"M11.56 2.272A9.05 9.05 0 1 0 21.678 12.39A8 8 0 0 1 11.56 2.272Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","panel-right":"<g data-l=\"all\"><g data-l=\"frame\"><path d=\"M3 10.4C3 8.171 3 6.757 3.879 5.879C4.757 5 6.171 5 8.4 5L15.6 5C17.829 5 19.243 5 20.121 5.879C21 6.757 21 8.171 21 10.4L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"v\"><path d=\"M15 6L15 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","panel-right-close":"<g data-l=\"all\"><g data-l=\"frame\"><path d=\"M3 10.4C3 8.171 3 6.757 3.879 5.879C4.757 5 6.171 5 8.4 5L15.6 5C17.829 5 19.243 5 20.121 5.879C21 6.757 21 8.171 21 10.4L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"v\"><path d=\"M15 6L15 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"chev\"><path d=\"M7.5 15L10.5 12L7.5 9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","panel-right-open":"<g data-l=\"all\"><g data-l=\"frame\"><path d=\"M3 10.4C3 8.171 3 6.757 3.879 5.879C4.757 5 6.171 5 8.4 5L15.6 5C17.829 5 19.243 5 20.121 5.879C21 6.757 21 8.171 21 10.4L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"v\"><path d=\"M15 6L15 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"chev\"><path d=\"M10.5 9L7.5 12L10.5 15\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","git-branch":"<g data-l=\"all\"><g data-l=\"main\"><path d=\"M6 4.5L6 16.25\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"branch\"><path d=\"M8.25 18.5A9.75 9.75 0 0 0 18 8.75\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n1\"><path d=\"M15.75 6.5A2.25 2.25 0 1 1 20.25 6.5A2.25 2.25 0 1 1 15.75 6.5Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n2\"><path d=\"M3.75 18.5A2.25 2.25 0 1 1 8.25 18.5A2.25 2.25 0 1 1 3.75 18.5Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","git-fork":"<g data-l=\"all\"><g data-l=\"stem\"><path d=\"M12 16.75L12 13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"fork\"><path d=\"M6 9.25V10A3 3 0 0 0 9 13H15A3 3 0 0 0 18 10V9.25\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n1\"><path d=\"M3.75 7A2.25 2.25 0 1 1 8.25 7A2.25 2.25 0 1 1 3.75 7Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n2\"><path d=\"M15.75 7A2.25 2.25 0 1 1 20.25 7A2.25 2.25 0 1 1 15.75 7Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n3\"><path d=\"M9.75 19A2.25 2.25 0 1 1 14.25 19A2.25 2.25 0 1 1 9.75 19Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","git-commit":"<g data-l=\"all\"><g data-l=\"line\"><path d=\"M3 12L9.75 12M14.25 12L21 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"node\"><path d=\"M9.75 12A2.25 2.25 0 1 1 14.25 12A2.25 2.25 0 1 1 9.75 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","git-compare":"<g data-l=\"all\"><g data-l=\"l1\"><path d=\"M18 15.75V9A3 3 0 0 0 15 6H13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"l2\"><path d=\"M6 8.25V15A3 3 0 0 0 9 18H11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n1\"><path d=\"M3.75 6A2.25 2.25 0 1 1 8.25 6A2.25 2.25 0 1 1 3.75 6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n2\"><path d=\"M15.75 18A2.25 2.25 0 1 1 20.25 18A2.25 2.25 0 1 1 15.75 18Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","git-merge":"<g data-l=\"all\"><g data-l=\"main\"><path d=\"M7 8.25L7 15.75\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"merge\"><path d=\"M16.75 12H10.75L10.75 12A3.75 3.75 0 0 1 7 8.25\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n1\"><path d=\"M4.75 6A2.25 2.25 0 1 1 9.25 6A2.25 2.25 0 1 1 4.75 6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n2\"><path d=\"M4.75 18A2.25 2.25 0 1 1 9.25 18A2.25 2.25 0 1 1 4.75 18Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n3\"><path d=\"M16.75 12A2.25 2.25 0 1 1 21.25 12A2.25 2.25 0 1 1 16.75 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","git-pull-request":"<g data-l=\"all\"><g data-l=\"main\"><path d=\"M6 8.25L6 15.75\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"req\"><path d=\"M18 15.75V9A3 3 0 0 0 15 6H13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n1\"><path d=\"M3.75 6A2.25 2.25 0 1 1 8.25 6A2.25 2.25 0 1 1 3.75 6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n2\"><path d=\"M3.75 18A2.25 2.25 0 1 1 8.25 18A2.25 2.25 0 1 1 3.75 18Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"n3\"><path d=\"M15.75 18A2.25 2.25 0 1 1 20.25 18A2.25 2.25 0 1 1 15.75 18Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","sync":"<g data-l=\"all\"><g data-l=\"arc1\"><path d=\"M4.279 11.325A7.75 7.75 0 0 1 16.445 5.652\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"head1\"><path d=\"M15.297 2.345L16.445 5.652L13.139 6.8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"arc2\"><path d=\"M19.721 12.675A7.75 7.75 0 0 1 7.555 18.348\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"head2\"><path d=\"M8.703 21.655L7.555 18.348L10.861 17.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","rotate-cw":"<g data-l=\"all\"><g data-l=\"arc\"><path d=\"M19.471 13.05A7.75 7.75 0 1 1 16.195 6.027\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"head\"><path d=\"M15.047 2.72L16.195 6.027L12.889 7.175\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","paperclip":"<g data-l=\"all\"><g data-l=\"clip\"><path d=\"M14 8V15A2 2 0 0 1 10 15V7A4 4 0 0 1 18 7V15A6 6 0 0 1 6 15V6.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","arrow-left":"<g data-l=\"all\"><g data-l=\"arrow\"><path d=\"M20.7 12L4.7 12M9.7 17L4.7 12L9.7 7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","arrow-right":"<g data-l=\"all\"><g data-l=\"arrow\"><path d=\"M3.3 12L19.3 12M14.3 7L19.3 12L14.3 17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","arrow-up":"<g data-l=\"all\"><g data-l=\"arrow\"><path d=\"M12 20.7L12 4.7M7 9.7L12 4.7L17 9.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","arrow-down":"<g data-l=\"all\"><g data-l=\"arrow\"><path d=\"M12 3.3L12 19.3M17 14.3L12 19.3L7 14.3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","arrow-up-right":"<g data-l=\"all\"><g data-l=\"arrow\"><path d=\"M5.686 18.314L17 7M9.929 7L17 7L17 14.071\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","home":"<g data-l=\"all\"><g data-l=\"house\"><path d=\"M9.964 5.036C10.804 4.196 11.337 3.663 12 3.663C12.663 3.663 13.196 4.196 14.036 5.036L18.879 9.879C19.556 10.556 20.012 11.012 19.808 11.506C19.603 12 18.959 12 18 12L18 12L18 15.95C18 17.622 18 18.682 17.341 19.341C16.682 20 15.622 20 13.95 20L10.05 20C8.378 20 7.318 20 6.659 19.341C6 18.682 6 17.622 6 15.95L6 12L6 12C5.041 12 4.397 12 4.192 11.506C3.988 11.012 4.444 10.556 5.121 9.879Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"door\"><path d=\"M10 20V17.25A2 2 0 0 1 14 17.25V20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","globe":"<g data-l=\"all\"><g data-l=\"ring\"><path d=\"M3 12A9 9 0 1 1 21 12A9 9 0 1 1 3 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"west\"><path d=\"M12 3A4.6 9 0 0 0 12 21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"east\"><path d=\"M12 3A4.6 9 0 0 1 12 21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"equator\"><path d=\"M3 12L21 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"back\" opacity=\"0\"><path d=\"M12 3A8.993 9 0 0 0 12 21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","external-link":"<g data-l=\"all\"><g data-l=\"box\"><path d=\"M10 7H6.5A2.5 2.5 0 0 0 4 9.5V17.5A2.5 2.5 0 0 0 6.5 20H14.5A2.5 2.5 0 0 0 17 17.5V14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"arrow\"><path d=\"M11 13L20 4M14.343 4L20 4L20 9.657\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","lock":"<g data-l=\"all\"><g data-l=\"shackle\"><path d=\"M8 11V7A4 4 0 0 1 16 7V11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"body\"><path d=\"M5 16C5 14.171 5 12.757 5.879 11.879C6.757 11 8.171 11 10 11L14 11C15.829 11 17.243 11 18.121 11.879C19 12.757 19 14.171 19 16L19 16C19 17.829 19 19.243 18.121 20.121C17.243 21 15.829 21 14 21L10 21C8.171 21 6.757 21 5.879 20.121C5 19.243 5 17.829 5 16Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"hole\"><path d=\"M12 14.9L12 17.175\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","info":"<g data-l=\"all\"><g data-l=\"ring\"><path d=\"M3 12A9 9 0 1 1 21 12A9 9 0 1 1 3 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"dot\"><path d=\"M10.4 7.25A1.6 1.6 0 1 1 13.6 7.25A1.6 1.6 0 1 1 10.4 7.25Z\" fill=\"currentColor\"/></g><g data-l=\"stem\"><path d=\"M12 11.5L12 17.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","circle-dot":"<g data-l=\"all\"><g data-l=\"ring\"><path d=\"M3 12A9 9 0 1 1 21 12A9 9 0 1 1 3 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"dot\"><path d=\"M9 12A3 3 0 1 1 15 12A3 3 0 1 1 9 12Z\" fill=\"currentColor\"/></g></g>","undo":"<g data-l=\"all\"><g data-l=\"arc\"><path d=\"M20.081 16.761A7.75 7.75 0 1 0 4.919 16.761\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"head\"><path d=\"M7.268 14.166L4.919 16.761L2.324 14.413\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","history":"<g data-l=\"all\"><g data-l=\"arc\"><path d=\"M4.764 10.369A7.75 7.75 0 1 1 6.77 17.855\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"head\"><path d=\"M3.518 7.098L4.764 10.369L8.035 9.123\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"min\"><path d=\"M12 12.375L12 8.125\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"hour\"><path d=\"M12 12.375L15.312 14.287\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","file-search":"<g data-l=\"all\"><g data-l=\"page\"><path d=\"M5 8.4C5 6.171 5 4.757 5.879 3.879C6.757 3 8.171 3 10.4 3L13.6 3C15.829 3 17.243 3 18.121 3.879C19 4.757 19 6.171 19 8.4L19 15.6C19 17.829 19 19.243 18.121 20.121C17.243 21 15.829 21 13.6 21L10.4 21C8.171 21 6.757 21 5.879 20.121C5 19.243 5 17.829 5 15.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"lens\"><path d=\"M8.75 11.5A2.75 2.75 0 1 1 14.25 11.5A2.75 2.75 0 1 1 8.75 11.5Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"handle\"><path d=\"M13.445 13.445L15.5 15.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","filter":"<g data-l=\"all\"><g data-l=\"l0\"><path d=\"M4 6L20 6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"l1\"><path d=\"M7.5 13L16.5 13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"l2\"><path d=\"M11 20L13 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","copy":"<defs><mask id=\"k-copy--m0\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"front\"><path d=\"M9 13.05C9 11.378 9 10.318 9.659 9.659C10.318 9 11.378 9 13.05 9L15.95 9C17.622 9 18.682 9 19.341 9.659C20 10.318 20 11.378 20 13.05L20 15.95C20 17.622 20 18.682 19.341 19.341C18.682 20 17.622 20 15.95 20L13.05 20C11.378 20 10.318 20 9.659 19.341C9 18.682 9 17.622 9 15.95Z\" fill=\"#000\" stroke=\"#000\" stroke-width=\"5.5\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></mask></defs><g data-l=\"all\"><g mask=\"url(#k-copy--m0)\"><g data-l=\"back\"><path d=\"M4 8.05C4 6.378 4 5.318 4.659 4.659C5.318 4 6.378 4 8.05 4L10.95 4C12.622 4 13.682 4 14.341 4.659C15 5.318 15 6.378 15 8.05L15 10.95C15 12.622 15 13.682 14.341 14.341C13.682 15 12.622 15 10.95 15L8.05 15C6.378 15 5.318 15 4.659 14.341C4 13.682 4 12.622 4 10.95Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g data-l=\"front\"><path d=\"M9 13.05C9 11.378 9 10.318 9.659 9.659C10.318 9 11.378 9 13.05 9L15.95 9C17.622 9 18.682 9 19.341 9.659C20 10.318 20 11.378 20 13.05L20 15.95C20 17.622 20 18.682 19.341 19.341C18.682 20 17.622 20 15.95 20L13.05 20C11.378 20 10.318 20 9.659 19.341C9 18.682 9 17.622 9 15.95Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","link":"<g data-l=\"all\"><g data-l=\"left\"><path d=\"M10.25 8H7A4 4 0 0 0 7 16H10.25\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"right\"><path d=\"M13.75 8H17A4 4 0 0 1 17 16H13.75\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"bar\"><path d=\"M8 12L16 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","columns-2":"<g data-l=\"all\"><g data-l=\"frame\"><path d=\"M3 10.4C3 8.171 3 6.757 3.879 5.879C4.757 5 6.171 5 8.4 5L15.6 5C17.829 5 19.243 5 20.121 5.879C21 6.757 21 8.171 21 10.4L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"v\"><path d=\"M12 6L12 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","sidebar":"<g data-l=\"all\"><g data-l=\"frame\"><path d=\"M3 10.4C3 8.171 3 6.757 3.879 5.879C4.757 5 6.171 5 8.4 5L15.6 5C17.829 5 19.243 5 20.121 5.879C21 6.757 21 8.171 21 10.4L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"v\"><path d=\"M9 6L9 18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","layout-panel-left":"<g data-l=\"all\"><g data-l=\"t0\"><path d=\"M4 5.8C4 5.057 4 4.586 4.293 4.293C4.586 4 5.057 4 5.8 4L8.2 4C8.943 4 9.414 4 9.707 4.293C10 4.586 10 5.057 10 5.8L10 18.2C10 18.943 10 19.414 9.707 19.707C9.414 20 8.943 20 8.2 20L5.8 20C5.057 20 4.586 20 4.293 19.707C4 19.414 4 18.943 4 18.2Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"t1\"><path d=\"M14 5.8C14 5.057 14 4.586 14.293 4.293C14.586 4 15.057 4 15.8 4L18.2 4C18.943 4 19.414 4 19.707 4.293C20 4.586 20 5.057 20 5.8L20 8.2C20 8.943 20 9.414 19.707 9.707C19.414 10 18.943 10 18.2 10L15.8 10C15.057 10 14.586 10 14.293 9.707C14 9.414 14 8.943 14 8.2Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"t2\"><path d=\"M14 15.8C14 15.057 14 14.586 14.293 14.293C14.586 14 15.057 14 15.8 14L18.2 14C18.943 14 19.414 14 19.707 14.293C20 14.586 20 15.057 20 15.8L20 18.2C20 18.943 20 19.414 19.707 19.707C19.414 20 18.943 20 18.2 20L15.8 20C15.057 20 14.586 20 14.293 19.707C14 19.414 14 18.943 14 18.2Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","square-arrow-up-right":"<g data-l=\"all\"><g data-l=\"encl\"><path d=\"M4 10.3C4 7.7 4 6.05 5.025 5.025C6.05 4 7.7 4 10.3 4L13.7 4C16.3 4 17.95 4 18.975 5.025C20 6.05 20 7.7 20 10.3L20 13.7C20 16.3 20 17.95 18.975 18.975C17.95 20 16.3 20 13.7 20L10.3 20C7.7 20 6.05 20 5.025 18.975C4 17.95 4 16.3 4 13.7Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"arrow\"><path d=\"M7.101 16.899L17 7M9.929 7L17 7L17 14.071\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\" transform=\"translate(12 12) scale(0.5) translate(-12 -12)\"/></g><g data-l=\"head\" opacity=\"0\"><path d=\"M17 7L9.929 7L8.515 8.414L15.586 15.485L17 14.071Z\" fill=\"currentColor\" transform=\"translate(12 12) scale(0.5) translate(-12 -12)\"/></g></g>","file-minus":"<defs><mask id=\"k-file-minus--m0\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M9.85 18A6.15 6.15 0 1 1 22.15 18A6.15 6.15 0 1 1 9.85 18Z\" fill=\"#000\"/></g></mask><mask id=\"k-file-minus--m1\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M9.85 18A6.15 6.15 0 1 1 22.15 18A6.15 6.15 0 1 1 9.85 18Z\" fill=\"#000\"/></g></mask><mask id=\"k-file-minus--m2\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M9.85 18A6.15 6.15 0 1 1 22.15 18A6.15 6.15 0 1 1 9.85 18Z\" fill=\"#000\"/></g></mask></defs><g data-l=\"all\"><g mask=\"url(#k-file-minus--m0)\"><g data-l=\"page\"><path d=\"M5 8.4C5 6.171 5 4.757 5.879 3.879C6.757 3 8.171 3 10.4 3L13.6 3C15.829 3 17.243 3 18.121 3.879C19 4.757 19 6.171 19 8.4L19 15.6C19 17.829 19 19.243 18.121 20.121C17.243 21 15.829 21 13.6 21L10.4 21C8.171 21 6.757 21 5.879 20.121C5 19.243 5 17.829 5 15.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g mask=\"url(#k-file-minus--m1)\"><g data-l=\"l1\"><path d=\"M9 8L15 8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g mask=\"url(#k-file-minus--m2)\"><g data-l=\"l2\"><path d=\"M9 12L15 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g data-l=\"badge\"><path d=\"M13 18L19 18\" fill=\"none\" stroke=\"var(--ki-b, currentColor)\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","file-x":"<defs><mask id=\"k-file-x--m0\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M9.85 18A6.15 6.15 0 1 1 22.15 18A6.15 6.15 0 1 1 9.85 18Z\" fill=\"#000\"/></g></mask><mask id=\"k-file-x--m1\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M9.85 18A6.15 6.15 0 1 1 22.15 18A6.15 6.15 0 1 1 9.85 18Z\" fill=\"#000\"/></g></mask><mask id=\"k-file-x--m2\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M9.85 18A6.15 6.15 0 1 1 22.15 18A6.15 6.15 0 1 1 9.85 18Z\" fill=\"#000\"/></g></mask></defs><g data-l=\"all\"><g mask=\"url(#k-file-x--m0)\"><g data-l=\"page\"><path d=\"M5 8.4C5 6.171 5 4.757 5.879 3.879C6.757 3 8.171 3 10.4 3L13.6 3C15.829 3 17.243 3 18.121 3.879C19 4.757 19 6.171 19 8.4L19 15.6C19 17.829 19 19.243 18.121 20.121C17.243 21 15.829 21 13.6 21L10.4 21C8.171 21 6.757 21 5.879 20.121C5 19.243 5 17.829 5 15.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g mask=\"url(#k-file-x--m1)\"><g data-l=\"l1\"><path d=\"M9 8L15 8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g mask=\"url(#k-file-x--m2)\"><g data-l=\"l2\"><path d=\"M9 12L15 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g data-l=\"badge\"><path d=\"M13.58 15.58L18.42 20.42M18.42 15.58L13.58 20.42\" fill=\"none\" stroke=\"var(--ki-b, currentColor)\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","folder-plus":"<defs><mask id=\"k-folder-plus--m0\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M11.85 16A6.15 6.15 0 1 1 24.15 16A6.15 6.15 0 1 1 11.85 16Z\" fill=\"#000\"/></g></mask><mask id=\"k-folder-plus--m1\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M11.85 16A6.15 6.15 0 1 1 24.15 16A6.15 6.15 0 1 1 11.85 16Z\" fill=\"#000\"/></g></mask></defs><g data-l=\"all\"><g mask=\"url(#k-folder-plus--m0)\"><g data-l=\"folder\"><path d=\"M3 7.7C3 6.585 3 5.879 3.439 5.439C3.879 5 4.585 5 5.7 5L7.923 5C8.45 5 8.825 5 9.123 5.151C9.422 5.302 9.643 5.605 9.955 6.03L10.915 7.338C11.115 7.611 11.257 7.806 11.449 7.903C11.641 8 11.882 8 12.221 8L16.5 8C18.357 8 19.536 8 20.268 8.732C21 9.464 21 10.643 21 12.5L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g mask=\"url(#k-folder-plus--m1)\"><g data-l=\"front\"><path d=\"M7.4 12L16.6 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g data-l=\"badge\"><path d=\"M18 13L18 19M15 16L21 16\" fill=\"none\" stroke=\"var(--ki-b, currentColor)\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","folder-x":"<defs><mask id=\"k-folder-x--m0\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M11.85 16A6.15 6.15 0 1 1 24.15 16A6.15 6.15 0 1 1 11.85 16Z\" fill=\"#000\"/></g></mask><mask id=\"k-folder-x--m1\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"badge\"><path d=\"M11.85 16A6.15 6.15 0 1 1 24.15 16A6.15 6.15 0 1 1 11.85 16Z\" fill=\"#000\"/></g></mask></defs><g data-l=\"all\"><g mask=\"url(#k-folder-x--m0)\"><g data-l=\"folder\"><path d=\"M3 7.7C3 6.585 3 5.879 3.439 5.439C3.879 5 4.585 5 5.7 5L7.923 5C8.45 5 8.825 5 9.123 5.151C9.422 5.302 9.643 5.605 9.955 6.03L10.915 7.338C11.115 7.611 11.257 7.806 11.449 7.903C11.641 8 11.882 8 12.221 8L16.5 8C18.357 8 19.536 8 20.268 8.732C21 9.464 21 10.643 21 12.5L21 13.6C21 15.829 21 17.243 20.121 18.121C19.243 19 17.829 19 15.6 19L8.4 19C6.171 19 4.757 19 3.879 18.121C3 17.243 3 15.829 3 13.6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g mask=\"url(#k-folder-x--m1)\"><g data-l=\"front\"><path d=\"M7.4 12L16.6 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g data-l=\"badge\"><path d=\"M15.58 13.58L20.42 18.42M20.42 13.58L15.58 18.42\" fill=\"none\" stroke=\"var(--ki-b, currentColor)\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","send":"<g data-l=\"all\"><g data-l=\"plane\"><path d=\"M5.84 12.882C3.388 12.146 2.383 11.845 2.346 10.993C2.308 10.141 3.283 9.753 5.661 8.806L16.838 4.356C18.762 3.59 19.644 3.239 20.202 3.798C20.761 4.356 20.41 5.238 19.644 7.162L15.194 18.339C14.247 20.717 13.859 21.692 13.007 21.654C12.155 21.617 11.854 20.612 11.118 18.16L10.039 14.564C9.982 14.373 9.941 14.237 9.852 14.148C9.763 14.059 9.627 14.018 9.436 13.961Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"fold\"><path d=\"M9.9 14.1L16.28 7.72\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","square":"<g data-l=\"all\"><g data-l=\"shape\"><path d=\"M4 10.3C4 7.7 4 6.05 5.025 5.025C6.05 4 7.7 4 10.3 4L13.7 4C16.3 4 17.95 4 18.975 5.025C20 6.05 20 7.7 20 10.3L20 13.7C20 16.3 20 17.95 18.975 18.975C17.95 20 16.3 20 13.7 20L10.3 20C7.7 20 6.05 20 5.025 18.975C4 17.95 4 16.3 4 13.7Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","eye":"<g data-l=\"all\"><g data-l=\"eye\"><path d=\"M3 12A9.75 9.75 0 0 1 21 12A9.75 9.75 0 0 1 3 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"iris\"><path d=\"M9.5 12A2.5 2.5 0 1 1 14.5 12A2.5 2.5 0 1 1 9.5 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","loader-circle":"<g data-l=\"all\"><g data-l=\"arc\"><path d=\"M20.693 9.671A9 9 0 1 1 14.329 3.307\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","circle-check":"<g data-l=\"all\"><g data-l=\"ring\"><path d=\"M3 12A9 9 0 1 1 21 12A9 9 0 1 1 3 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"check\"><path d=\"M7.652 12.385L10.705 15.438L16.348 9.24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","circle-alert":"<g data-l=\"all\"><g data-l=\"ring\"><path d=\"M3 12A9 9 0 1 1 21 12A9 9 0 1 1 3 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"stem\"><path d=\"M12 6.5L12 12.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"dot\"><path d=\"M10.4 16.75A1.6 1.6 0 1 1 13.6 16.75A1.6 1.6 0 1 1 10.4 16.75Z\" fill=\"currentColor\"/></g></g>","triangle-alert":"<g data-l=\"all\"><g data-l=\"tri\"><path d=\"M8.126 7.142C9.725 4.436 10.573 3 12 3C13.427 3 14.275 4.436 15.874 7.142L18.869 12.211C20.525 15.013 21.391 16.478 20.671 17.739C19.952 19 18.25 19 14.995 19L9.005 19C5.75 19 4.048 19 3.329 17.739C2.609 16.478 3.475 15.013 5.131 12.211Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"stem\"><path d=\"M12 7.5L12 10.8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"dot\"><path d=\"M10.4 14.9A1.6 1.6 0 1 1 13.6 14.9A1.6 1.6 0 1 1 10.4 14.9Z\" fill=\"currentColor\"/></g></g>","minus":"<g data-l=\"all\"><g data-l=\"minus\"><path d=\"M4 12L20 12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","pin":"<g data-l=\"all\"><g data-l=\"needle\"><path d=\"M12 17L12 21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"head\"><path d=\"M8 5.25C8 4.321 8 3.732 8.366 3.366C8.732 3 9.321 3 10.25 3L13.75 3C14.679 3 15.268 3 15.634 3.366C16 3.732 16 4.321 16 5.25L16 6C16 6.207 16 6.561 15.78 6.78C15.561 7 15.207 7 15 7L15 7L15 11L18.53 14.53C18.628 14.628 18.817 14.817 18.909 15.038C19 15.258 19 15.525 19 15.664L19 15.664C19 15.943 19 16.414 18.707 16.707C18.414 17 17.943 17 17.664 17L6.336 17C6.057 17 5.586 17 5.293 16.707C5 16.414 5 15.943 5 15.664L5 15.664C5 15.525 5 15.258 5.091 15.038C5.183 14.817 5.372 14.628 5.47 14.53L9 11L9 7L9 7C8.793 7 8.439 7 8.22 6.78C8 6.561 8 6.207 8 6Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","clock":"<g data-l=\"all\"><g data-l=\"face\"><path d=\"M3 12A9 9 0 1 1 21 12A9 9 0 1 1 3 12Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"min\"><path d=\"M12 12L12 7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"hour\"><path d=\"M12 12L15.9 14.25\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>","square-pen":"<defs><mask id=\"k-square-pen--m0\" maskUnits=\"userSpaceOnUse\" x=\"-6\" y=\"-6\" width=\"36\" height=\"36\"><rect x=\"-6\" y=\"-6\" width=\"36\" height=\"36\" fill=\"#fff\"/><g data-l=\"pencil\"><path d=\"M5.687 12.162L23.895 -6.046L30.046 0.105L11.838 18.313Z\" fill=\"#000\"/></g></mask></defs><g data-l=\"all\"><g mask=\"url(#k-square-pen--m0)\"><g data-l=\"box\"><path d=\"M4 10.3C4 7.7 4 6.05 5.025 5.025C6.05 4 7.7 4 10.3 4L13.7 4C16.3 4 17.95 4 18.975 5.025C20 6.05 20 7.7 20 10.3L20 13.7C20 16.3 20 17.95 18.975 18.975C17.95 20 16.3 20 13.7 20L10.3 20C7.7 20 6.05 20 5.025 18.975C4 17.95 4 16.3 4 13.7Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g><g data-l=\"pencil\"><path d=\"M13.723 12.405C12.186 13.063 11.508 13.354 11.077 12.923C10.646 12.492 10.937 11.814 11.595 10.277L11.697 10.04L16.647 5.09C17.272 4.466 18.285 4.466 18.91 5.09L18.91 5.09C19.534 5.715 19.534 6.728 18.91 7.353L13.96 12.303Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g><g data-l=\"band\"><path d=\"M16.223 5.515L18.485 7.777\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\"/></g></g>"};
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+  const icon = (name) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">${ICONS[name] ?? ""}</svg>`;
+  // 录音、录像机的停止符号：实心圆角方块。
+  const stopGlyph = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5.5" y="5.5" width="13" height="13" rx="3.2" fill="currentColor"/></svg>';
+
+  /* ===== 示例数据 ===== */
+
+  const LEVEL_LABEL = {
+    off: "关闭",
+    minimal: "最小",
+    low: "低",
+    medium: "中",
+    high: "高",
+    xhigh: "很高",
+    max: "最大",
+  };
+
+  const PROVIDERS = [
+    {
+      id: "anthropic", name: "Anthropic",
+      models: [
+        { id: "opus-4-5", name: "Opus 4.5", levels: ["off", "low", "medium", "high", "xhigh"] },
+        { id: "sonnet-4-5", name: "Sonnet 4.5", levels: ["off", "low", "medium", "high", "xhigh"] },
+        { id: "haiku-4-5", name: "Haiku 4.5", levels: ["off", "low", "medium", "high"] },
+      ],
+    },
+    {
+      id: "openai", name: "OpenAI",
+      models: [
+        { id: "gpt-5-1", name: "GPT-5.1", levels: ["minimal", "low", "medium", "high"] },
+        { id: "gpt-5-1-mini", name: "GPT-5.1 mini", levels: ["minimal", "low", "medium"] },
+        { id: "gpt-4-1-mini", name: "GPT-4.1 mini", levels: [] },
+      ],
+    },
+    {
+      id: "google", name: "Google",
+      models: [
+        { id: "gemini-3-pro", name: "Gemini 3 Pro", levels: ["off", "low", "medium", "high"] },
+        { id: "gemini-3-flash", name: "Gemini 3 Flash", levels: ["off", "low", "medium"] },
+      ],
+    },
+    {
+      id: "deepseek", name: "DeepSeek",
+      models: [
+        { id: "deepseek-v3-2", name: "DeepSeek V3.2", levels: [] },
+      ],
+    },
+  ];
+
+  const state = {
+    mode: "session",
+    running: false,
+    selection: { providerId: "anthropic", modelId: "sonnet-4-5", level: "high" },
+    expanded: new Set(["anthropic"]),
+    thinkingOpen: false,
+    panelOpen: false,
+    menuOpen: false,
+    attachments: [],
+  };
+
+  const composer = $("#composer");
+  const workspace = $("#workspace");
+  const promptInput = $("#prompt-input");
+  const sendButton = $("#send-button");
+  const sendIcon = $("#send-icon");
+  const attachButton = $("#attach-button");
+  const attachMenu = $("#attach-menu");
+  const attachmentList = $("#composer-attachments");
+  const modelTrigger = $("#model-trigger");
+  const modelTriggerLabel = $("#model-trigger-label");
+  const modelTriggerLevel = $("#model-trigger-level");
+  const panel = $("#model-panel");
+  const panelList = $("#model-panel-list");
+  const panelClose = $("#model-panel-close");
+  const thinkingSection = $("#thinking-section");
+  const thinkingToggle = $("#thinking-toggle");
+  const thinkingValue = $("#thinking-value");
+  const thinkingSlider = $("#thinking-slider");
+  const thinkingThumb = $(".model-panel-slider-thumb", thinkingSlider);
+  const thinkingTicks = $("#thinking-ticks");
+
+  const modelRows = new Map();
+
+  /* ===== 模型浮层 ===== */
+
+  function buildList() {
+    const fragment = document.createDocumentFragment();
+    for (const provider of PROVIDERS) {
+      const section = document.createElement("section");
+      section.className = "model-panel-provider";
+      section.dataset.providerId = provider.id;
+
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "model-panel-provider-row";
+      row.setAttribute("aria-expanded", "false");
+      row.innerHTML = `
+        <span class="model-panel-provider-chevron">${icon("chevron-right")}</span>
+        <span class="model-panel-provider-name">${esc(provider.name)}</span>
+        <span class="model-panel-provider-mark">${icon("check")}</span>
+      `;
+      row.addEventListener("click", () => toggleProvider(provider.id));
+
+      const wrap = document.createElement("div");
+      wrap.className = "model-panel-models-wrap";
+      const models = document.createElement("div");
+      models.className = "model-panel-models";
+
+      for (const model of provider.models) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "model-panel-model";
+        button.dataset.providerId = provider.id;
+        button.dataset.modelId = model.id;
+        button.setAttribute("aria-pressed", "false");
+        button.innerHTML = `
+          <span class="model-panel-model-name">${esc(model.name)}</span>
+          <span class="model-panel-model-check">${icon("check")}</span>
+        `;
+        button.addEventListener("click", () => selectModel(provider.id, model.id));
+        models.append(button);
+        modelRows.set(`${provider.id}/${model.id}`, button);
+      }
+
+      if (provider.models.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "model-panel-empty";
+        empty.textContent = "这个模型服务没有可用模型。";
+        models.append(empty);
+      }
+
+      wrap.append(models);
+      section.append(row, wrap);
+      fragment.append(section);
+    }
+    panelList.replaceChildren(fragment);
+  }
+
+  function findProvider(providerId) {
+    return PROVIDERS.find((provider) => provider.id === providerId);
+  }
+
+  function findModel(providerId, modelId) {
+    return findProvider(providerId)?.models.find((model) => model.id === modelId);
+  }
+
+  function currentModel() {
+    return findModel(state.selection.providerId, state.selection.modelId) ?? PROVIDERS[0].models[0];
+  }
+
+  function currentLevels() {
+    return currentModel().levels;
+  }
+
+  function toggleProvider(providerId) {
+    if (state.expanded.has(providerId)) state.expanded.delete(providerId);
+    else state.expanded.add(providerId);
+    drawProviders();
+  }
+
+  function drawProviders() {
+    for (const section of $$(".model-panel-provider", panelList)) {
+      const expanded = state.expanded.has(section.dataset.providerId);
+      const current = section.dataset.providerId === state.selection.providerId;
+      section.dataset.expanded = expanded ? "true" : "false";
+      section.dataset.current = current ? "true" : "false";
+      const row = $(".model-panel-provider-row", section);
+      row.setAttribute("aria-expanded", expanded ? "true" : "false");
+    }
+  }
+
+  function selectModel(providerId, modelId) {
+    const model = findModel(providerId, modelId);
+    if (!model) return;
+    const levels = model.levels;
+    const level = levels.includes(state.selection.level)
+      ? state.selection.level
+      : (levels.includes("medium") ? "medium" : levels[0] ?? "");
+    state.selection = { providerId, modelId, level };
+    state.expanded.add(providerId);
+    drawSelection();
+  }
+
+  function drawSelection() {
+    const model = currentModel();
+    const provider = findProvider(state.selection.providerId);
+    drawProviders();
+
+    for (const [key, button] of modelRows) {
+      const selected = key === `${state.selection.providerId}/${state.selection.modelId}`;
+      button.setAttribute("aria-pressed", selected ? "true" : "false");
+    }
+
+    modelTriggerLabel.textContent = model.name;
+    modelTriggerLevel.textContent = state.selection.level ? LEVEL_LABEL[state.selection.level] ?? state.selection.level : "";
+    modelTriggerLevel.hidden = model.levels.length === 0;
+    modelTrigger.title = model.levels.length === 0
+      ? `${provider?.name ?? ""} / ${model.name}`
+      : `${provider?.name ?? ""} / ${model.name} / ${LEVEL_LABEL[state.selection.level] ?? state.selection.level}`;
+
+    drawThinking();
+  }
+
+  function levelIndex() {
+    const index = currentLevels().indexOf(state.selection.level);
+    return index < 0 ? 0 : index;
+  }
+
+  function ratioForIndex(index) {
+    const count = currentLevels().length;
+    return count > 1 ? index / (count - 1) : 0.5;
+  }
+
+  function setSliderRatio(ratio) {
+    thinkingSlider.style.setProperty("--model-ratio", String(ratio));
+  }
+
+  function drawThinking() {
+    const levels = currentLevels();
+    const supported = levels.length > 0;
+    thinkingSection.hidden = !supported;
+    if (!supported) return;
+
+    const index = levelIndex();
+    thinkingSlider.dataset.snapping = "false";
+    thinkingSlider.setAttribute("aria-valuemin", "0");
+    thinkingSlider.setAttribute("aria-valuemax", String(levels.length - 1));
+    thinkingSlider.setAttribute("aria-valuenow", String(index));
+    thinkingSlider.setAttribute("aria-valuetext", LEVEL_LABEL[levels[index]] ?? levels[index]);
+    drawTicks(levels.length);
+    setSliderRatio(ratioForIndex(index));
+    drawThinkingLabel(index);
+  }
+
+  let tickCount = -1;
+
+  /** 每个档位一条标志线，位置和滑块中心走同一套换算。 */
+  function drawTicks(count) {
+    if (tickCount === count) return;
+    tickCount = count;
+    thinkingTicks.replaceChildren(...Array.from({ length: count }, (_, index) => {
+      const tick = document.createElement("span");
+      tick.style.setProperty("--tick-ratio", String(count > 1 ? index / (count - 1) : 0.5));
+      return tick;
+    }));
+  }
+
+  /** 拖拽中只改读数，松手才写入选择。 */
+  function drawThinkingLabel(index) {
+    const levels = currentLevels();
+    const label = LEVEL_LABEL[levels[index]] ?? levels[index];
+    thinkingValue.textContent = label;
+    thinkingSlider.setAttribute("aria-valuenow", String(index));
+    thinkingSlider.setAttribute("aria-valuetext", label);
+    return label;
+  }
+
+  function snapSlider() {
+    thinkingSlider.dataset.snapping = "true";
+    setSliderRatio(ratioForIndex(levelIndex()));
+    window.setTimeout(() => {
+      thinkingSlider.dataset.snapping = "false";
+    }, 300);
+  }
+
+  function commitLevel(index) {
+    const levels = currentLevels();
+    const level = levels[index];
+    if (!level) return;
+    state.selection.level = level;
+    const label = drawThinkingLabel(index);
+    modelTriggerLevel.textContent = label;
+    snapSlider();
+  }
+
+  function ratioFromPointer(clientX) {
+    const rect = thinkingSlider.getBoundingClientRect();
+    const thumbWidth = thinkingThumb.getBoundingClientRect().width;
+    const usable = Math.max(1, rect.width - thumbWidth);
+    const ratio = (clientX - rect.left - thumbWidth / 2) / usable;
+    return Math.min(1, Math.max(0, ratio));
+  }
+
+  let dragging = false;
+
+  thinkingSlider.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || currentLevels().length === 0) return;
+    event.preventDefault();
+    thinkingSlider.focus();
+    dragging = true;
+    thinkingSlider.dataset.dragging = "true";
+    thinkingSlider.dataset.snapping = "false";
+    try {
+      thinkingSlider.setPointerCapture(event.pointerId);
+    } catch {
+      // 指针已经释放时无法捕获，继续用滑块上的监听器完成拖拽
+    }
+    moveToPointer(event);
+  });
+
+  thinkingSlider.addEventListener("pointermove", (event) => {
+    if (!dragging) return;
+    moveToPointer(event);
+  });
+
+  function moveToPointer(event) {
+    const levels = currentLevels();
+    const ratio = ratioFromPointer(event.clientX);
+    setSliderRatio(ratio);
+    drawThinkingLabel(Math.round(ratio * (levels.length - 1)));
+  }
+
+  function endDrag(event) {
+    if (!dragging) return;
+    dragging = false;
+    thinkingSlider.dataset.dragging = "false";
+    if (thinkingSlider.hasPointerCapture(event.pointerId)) {
+      thinkingSlider.releasePointerCapture(event.pointerId);
+    }
+    const levels = currentLevels();
+    const ratio = Number(thinkingSlider.style.getPropertyValue("--model-ratio")) || 0;
+    commitLevel(Math.round(ratio * (levels.length - 1)));
+  }
+
+  thinkingSlider.addEventListener("pointerup", endDrag);
+  thinkingSlider.addEventListener("pointercancel", endDrag);
+
+  thinkingSlider.addEventListener("keydown", (event) => {
+    const levels = currentLevels();
+    if (levels.length === 0) return;
+    const index = levelIndex();
+    let next = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowUp") next = Math.min(levels.length - 1, index + 1);
+    if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = Math.max(0, index - 1);
+    if (event.key === "Home") next = 0;
+    if (event.key === "End") next = levels.length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    commitLevel(next);
+  });
+
+  function setPanelOpen(open) {
+    state.panelOpen = open;
+    panel.dataset.dropdownOpen = open ? "true" : "false";
+    panel.setAttribute("aria-hidden", open ? "false" : "true");
+    panel.toggleAttribute("inert", !open);
+    modelTrigger.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      requestAnimationFrame(() => {
+        const selected = $(`.model-panel-model[aria-pressed="true"]`, panelList);
+        (selected ?? $(".model-panel-provider-row", panelList))?.focus();
+      });
+    }
+  }
+
+  function setThinkingOpen(open) {
+    state.thinkingOpen = open;
+    thinkingSection.dataset.open = open ? "true" : "false";
+    thinkingToggle.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  modelTrigger.addEventListener("click", () => setPanelOpen(!state.panelOpen));
+  panelClose.addEventListener("click", () => {
+    setPanelOpen(false);
+    modelTrigger.focus();
+  });
+  thinkingToggle.addEventListener("click", () => setThinkingOpen(!state.thinkingOpen));
+
+  panel.addEventListener("keydown", (event) => {
+    if (event.target === thinkingSlider) return;
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const buttons = $$(".model-panel-provider-row, .model-panel-model", panelList)
+      .filter((button) => button.offsetParent !== null);
+    if (buttons.length === 0) return;
+    event.preventDefault();
+    const current = buttons.indexOf(document.activeElement);
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    const next = current < 0 ? 0 : (current + step + buttons.length) % buttons.length;
+    buttons[next].focus();
+  });
+
+  /* ===== 附件 ===== */
+
+  function setMenuOpen(open) {
+    state.menuOpen = open;
+    attachMenu.dataset.dropdownOpen = open ? "true" : "false";
+    attachMenu.setAttribute("aria-hidden", open ? "false" : "true");
+    attachMenu.toggleAttribute("inert", !open);
+    attachButton.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) requestAnimationFrame(() => $(".prompt-composer-attachment-menu-item", attachMenu)?.focus());
+  }
+
+  attachButton.addEventListener("click", () => setMenuOpen(!state.menuOpen));
+
+  for (const item of $$("[data-pick]", attachMenu)) {
+    item.addEventListener("click", () => {
+      addAttachment(item.dataset.pick === "folder" ? "src/components" : "model-selector.ts");
+      setMenuOpen(false);
+      attachButton.focus();
+    });
+  }
+
+  function addAttachment(name) {
+    if (state.attachments.includes(name)) return;
+    state.attachments.push(name);
+    drawAttachments();
+  }
+
+  function drawAttachments() {
+    attachmentList.hidden = state.attachments.length === 0;
+    attachmentList.replaceChildren(...state.attachments.map((name) => {
+      const chip = document.createElement("span");
+      chip.className = "prompt-composer-attachment-chip";
+      chip.innerHTML = `
+        <span class="prompt-composer-attachment-chip-icon">${icon("file")}</span>
+        <span class="prompt-composer-attachment-chip-name">${esc(name)}</span>
+      `;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "prompt-composer-attachment-remove";
+      remove.setAttribute("aria-label", `移除 ${name}`);
+      remove.innerHTML = icon("x");
+      remove.addEventListener("click", () => {
+        state.attachments = state.attachments.filter((item) => item !== name);
+        drawAttachments();
+      });
+      chip.append(remove);
+      return chip;
+    }));
+  }
+
+  /* ===== 发送与停止 ===== */
+
+  function drawSend() {
+    if (state.running) {
+      sendButton.dataset.mode = "stop";
+      sendButton.disabled = false;
+      sendButton.setAttribute("aria-label", "停止");
+      sendButton.title = "停止";
+      sendIcon.innerHTML = stopGlyph;
+      return;
+    }
+    sendButton.dataset.mode = "send";
+    sendButton.disabled = promptInput.value.trim().length === 0;
+    sendButton.setAttribute("aria-label", "发送");
+    sendButton.title = "发送";
+    sendIcon.innerHTML = icon("arrow-up");
+  }
+
+  function resizeInput() {
+    promptInput.style.height = "auto";
+    promptInput.style.height = `${Math.min(promptInput.scrollHeight, 200)}px`;
+  }
+
+  promptInput.addEventListener("input", () => {
+    resizeInput();
+    drawSend();
+  });
+
+  sendButton.addEventListener("click", () => {
+    if (state.running) {
+      state.running = false;
+      syncRunButtons();
+      drawSend();
+      return;
+    }
+    promptInput.value = "";
+    resizeInput();
+    drawSend();
+    promptInput.focus();
+  });
+
+  /* ===== 设计稿外层 ===== */
+
+  function setPressed(action, value) {
+    for (const button of $$(`[data-action="${action}"]`)) {
+      button.setAttribute("aria-pressed", button.dataset.value === value ? "true" : "false");
+    }
+  }
+
+  function syncRunButtons() {
+    setPressed("draft-run", state.running ? "running" : "idle");
+    const stateChip = $("#top-meta .top-navigation-state");
+    stateChip.textContent = state.running ? "运行中" : "空闲";
+    stateChip.classList.toggle("busy", state.running);
+  }
+
+  function setMode(mode) {
+    state.mode = mode;
+    workspace.dataset.mode = mode;
+    composer.classList.toggle("composer-centered", mode === "draft");
+    $("#composer-workspace").hidden = mode !== "draft";
+    setPressed("draft-session", mode);
+  }
+
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-action]");
+    if (!button) return;
+    switch (button.dataset.action) {
+      case "draft-session":
+        setMode(button.dataset.value);
+        break;
+      case "draft-run":
+        state.running = button.dataset.value === "running";
+        syncRunButtons();
+        drawSend();
+        break;
+      case "draft-theme":
+        document.documentElement.dataset.theme = button.dataset.value;
+        setPressed("draft-theme", button.dataset.value);
+        break;
+      case "draft-notes": {
+        const notes = $("#draft-notes");
+        notes.hidden = !notes.hidden;
+        button.setAttribute("aria-expanded", notes.hidden ? "false" : "true");
+        break;
+      }
+      default:
+        break;
+    }
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    if (state.panelOpen && !panel.contains(target) && !modelTrigger.contains(target)) {
+      setPanelOpen(false);
+    }
+    if (state.menuOpen && !attachMenu.contains(target) && !attachButton.contains(target)) {
+      setMenuOpen(false);
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (state.panelOpen) {
+      setPanelOpen(false);
+      modelTrigger.focus();
+      return;
+    }
+    if (state.menuOpen) {
+      setMenuOpen(false);
+      attachButton.focus();
+    }
+  });
+
+  /* ===== 启动 ===== */
+
+  $$("[data-icon]").forEach((element) => {
+    element.innerHTML = icon(element.dataset.icon);
+  });
+  buildList();
+  drawSelection();
+  drawSend();
+  syncRunButtons();
+  resizeInput();
+})();
+</script>
+</body>
+</html>
