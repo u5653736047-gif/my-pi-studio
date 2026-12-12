@@ -163,7 +163,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
         <div class="conversation-view-scrollbar-thumb"></div>
       </div>
     </div>
-    <button class="conversation-view-bottom-button" type="button" hidden>回到底部</button>
+    <button class="conversation-view-bottom-button" type="button" aria-label="回到底部" title="回到底部" hidden></button>
   `;
 
   const recovery = requiredElement<HTMLDivElement>(element, ".conversation-view-recovery");
@@ -175,6 +175,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   const empty = requiredElement<HTMLDivElement>(element, ".conversation-view-empty");
   const items = requiredElement<HTMLDivElement>(element, ".conversation-view-items");
   const bottomButton = requiredElement<HTMLButtonElement>(element, ".conversation-view-bottom-button");
+  bottomButton.append(createIcon("arrow-down"));
 
   const entryNodes = new Map<string, EntryNode>();
   const runNodes = new Map<string, RunNode>();
@@ -383,7 +384,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     bottomButton.hidden = !visible;
     if (!visible || !currentSessionId) return;
     const unread = unreadSessions.has(currentSessionId);
-    bottomButton.textContent = unread ? "新内容，回到底部 ↓" : "回到底部 ↓";
+    bottomButton.title = unread ? "新内容，回到底部" : "回到底部";
     bottomButton.classList.toggle("unread", unread);
   }
 

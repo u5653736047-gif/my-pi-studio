@@ -1103,8 +1103,12 @@
   right: 34px;
   bottom: 20px;
   z-index: 3;
-  min-height: 32px;
-  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);
   corner-shape: round;
@@ -1112,11 +1116,16 @@
   box-shadow: var(--shadow-small);
   color: var(--text-soft);
   cursor: pointer;
-  font-size: var(--text-xs);
   transition:
     border-color 120ms ease,
     color 120ms ease,
     transform 120ms ease;
+}
+
+.conversation-view-bottom-button svg {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .conversation-view-bottom-button:hover {

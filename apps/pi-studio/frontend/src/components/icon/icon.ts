@@ -1,4 +1,5 @@
 import { createIcon as createKubaiIcon, type KubaiIconData } from "kubai-icons";
+import arrowDown from "kubai-icons/line/icons/arrow-down";
 import arrowLeft from "kubai-icons/line/icons/arrow-left";
 import arrowRight from "kubai-icons/line/icons/arrow-right";
 import arrowUp from "kubai-icons/line/icons/arrow-up";
@@ -81,6 +82,7 @@ const wrench: KubaiIconData = {
 };
 
 const icons = {
+  "arrow-down": arrowDown,
   "arrow-left": arrowLeft,
   "arrow-right": arrowRight,
   "arrow-up": arrowUp,
