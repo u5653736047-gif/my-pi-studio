@@ -1,8 +1,9 @@
 import "./model-selector.css";
 
 import { requiredElement } from "../../lib/dom";
-import { createIcon, type IconName } from "../icon/icon";
+import { clampRatio, levelIndexForRatio, ratioForLevelIndex } from "../../state/thinking-level";
 import type { ModelProvider, ModelSelection, ProviderModel } from "../../models/model";
+import { createIcon } from "../icon/icon";
 
 export type ModelSelectorState = {
   providers: ModelProvider[];
@@ -26,32 +27,6 @@ export type ModelSelectorView = {
   readonly isOpen: boolean;
 };
 
-type SelectorStep =
-  | { type: "providers" }
-  | { type: "models"; providerId: string }
-  | { type: "levels"; providerId: string; modelId: string };
-
-type TransitionTarget =
-  | { type: "header" }
-  | { type: "provider"; providerId: string }
-  | { type: "model"; providerId: string; modelId: string };
-
-type SnapshotBox = {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-};
-
-type ElementSnapshot = {
-  element: HTMLElement;
-  box: SnapshotBox;
-};
-
-type ActiveStepTransition = {
-  cancel(): void;
-};
-
 const initialState: ModelSelectorState = {
   providers: [],
   selection: null,
@@ -60,59 +35,87 @@ const initialState: ModelSelectorState = {
   enabled: true,
 };
 
+/** 吸附动画的时长，和 model-selector.css 里的过渡保持一致。 */
+const snapDuration = 300;
+
 export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSelectorView {
   const element = document.createElement("div");
   element.className = "model-selector";
   element.innerHTML = `
-    <button class="model-selector-trigger" type="button" data-model-trigger aria-haspopup="menu" aria-expanded="false">
+    <button class="model-selector-trigger" type="button" data-model-trigger aria-haspopup="true" aria-expanded="false" aria-label="选择模型">
       <span class="model-selector-trigger-label" data-model-trigger-label>选择模型</span>
+      <span class="model-selector-trigger-level" data-model-trigger-level></span>
     </button>
-    <div class="model-selector-menu" data-model-menu data-dropdown-menu role="menu" aria-label="模型选择器">
+    <div class="model-selector-menu" data-model-menu data-dropdown-menu data-dropdown-open="false" aria-hidden="true" inert>
       <div class="model-selector-menu-clip" data-dropdown-clip>
-        <div class="model-selector-menu-inner" data-dropdown-inner>
+        <div class="model-selector-panel" data-dropdown-inner role="group" aria-label="选择模型">
           <div class="model-selector-header">
-            <button class="model-selector-back" type="button" data-model-back aria-label="返回" hidden></button>
-            <div class="model-selector-heading">
-              <strong data-model-title>模型服务</strong>
-              <span data-model-subtitle>选择已配置的模型服务</span>
-            </div>
+            <strong class="model-selector-title">模型</strong>
+            <button class="model-selector-close" type="button" data-model-close aria-label="关闭模型选择" title="关闭"></button>
           </div>
           <div class="model-selector-error hidden" data-model-error role="alert"></div>
-          <div class="model-selector-list-viewport" data-model-list-viewport>
-            <div class="model-selector-items" data-model-items></div>
+          <div class="model-selector-list app-scrollbar-vertical" data-model-list></div>
+          <div class="model-selector-thinking" data-model-thinking data-open="false">
+            <button class="model-selector-thinking-toggle" type="button" data-thinking-toggle aria-expanded="false">
+              <span class="model-selector-thinking-title">思考强度</span>
+              <span class="model-selector-thinking-value" data-thinking-value></span>
+              <span class="model-selector-thinking-chevron" data-thinking-chevron></span>
+            </button>
+            <div class="model-selector-thinking-body-wrap">
+              <div class="model-selector-thinking-body">
+                <div class="model-selector-slider" data-thinking-slider role="slider" tabindex="0" aria-label="思考强度" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" data-dragging="false" data-snapping="false">
+                  <div class="model-selector-slider-track">
+                    <div class="model-selector-slider-fill"></div>
+                    <div class="model-selector-slider-ticks" data-thinking-ticks aria-hidden="true"></div>
+                  </div>
+                  <div class="model-selector-slider-thumb"></div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
-      <div class="model-selector-transition-layer" data-model-transition-layer aria-hidden="true" inert></div>
     </div>
   `;
 
   const trigger = requiredElement<HTMLButtonElement>(element, "[data-model-trigger]");
   const triggerLabel = requiredElement<HTMLSpanElement>(element, "[data-model-trigger-label]");
+  const triggerLevel = requiredElement<HTMLSpanElement>(element, "[data-model-trigger-level]");
   const menu = requiredElement<HTMLDivElement>(element, "[data-model-menu]");
-  const header = requiredElement<HTMLDivElement>(element, ".model-selector-header");
-  const backButton = requiredElement<HTMLButtonElement>(element, "[data-model-back]");
-  const title = requiredElement<HTMLElement>(element, "[data-model-title]");
-  const subtitle = requiredElement<HTMLSpanElement>(element, "[data-model-subtitle]");
+  const closeButton = requiredElement<HTMLButtonElement>(element, "[data-model-close]");
   const error = requiredElement<HTMLDivElement>(element, "[data-model-error]");
-  const listViewport = requiredElement<HTMLDivElement>(element, "[data-model-list-viewport]");
-  const items = requiredElement<HTMLDivElement>(element, "[data-model-items]");
-  const transitionLayer = requiredElement<HTMLDivElement>(element, "[data-model-transition-layer]");
+  const list = requiredElement<HTMLDivElement>(element, "[data-model-list]");
+  const thinking = requiredElement<HTMLDivElement>(element, "[data-model-thinking]");
+  const thinkingToggle = requiredElement<HTMLButtonElement>(element, "[data-thinking-toggle]");
+  const thinkingValue = requiredElement<HTMLSpanElement>(element, "[data-thinking-value]");
+  const slider = requiredElement<HTMLDivElement>(element, "[data-thinking-slider]");
+  const sliderThumb = requiredElement<HTMLDivElement>(element, ".model-selector-slider-thumb");
+  const ticks = requiredElement<HTMLDivElement>(element, "[data-thinking-ticks]");
 
-  backButton.append(createIcon("chevron-left"));
+  closeButton.append(createIcon("x"));
+  requiredElement(element, "[data-thinking-chevron]").append(createIcon("chevron-down"));
 
   let state = initialState;
   let open = false;
-  let step: SelectorStep = { type: "providers" };
-  let activeTransition: ActiveStepTransition | null = null;
+  let dragging = false;
+  let thinkingOpen = false;
+  let tickCount = -1;
   let lastProviders: ModelProvider[] | null = null;
   let lastRenderKey = "";
+  const expanded = new Set<string>();
 
   trigger.addEventListener("click", () => {
     if (open) close();
     else openMenu();
   });
-  backButton.addEventListener("click", goBack);
+  closeButton.addEventListener("click", () => {
+    close();
+    trigger.focus();
+  });
+  thinkingToggle.addEventListener("click", () => {
+    thinkingOpen = !thinkingOpen;
+    drawThinkingOpen();
+  });
   document.addEventListener("pointerdown", (event) => {
     if (!open) return;
     if (event.target instanceof Node && element.contains(event.target)) return;
@@ -125,7 +128,7 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     trigger.focus();
   });
   menu.addEventListener("keydown", (event) => {
-    if (!open) return;
+    if (!open || event.target === slider) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       moveFocus(event.key === "ArrowDown" ? 1 : -1);
@@ -139,21 +142,17 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     if (event.key === "End") {
       event.preventDefault();
       focusItemAt(itemButtons().length - 1);
-      return;
-    }
-    if (event.key === "ArrowLeft" && step.type !== "providers") {
-      event.preventDefault();
-      goBack();
     }
   });
 
   function openMenu(): void {
     if (!state.enabled) return;
     open = true;
-    step = state.selection
-      ? { type: "models", providerId: state.selection.providerId }
-      : { type: "providers" };
+    thinkingOpen = false;
+    expanded.clear();
+    if (state.selection) expanded.add(state.selection.providerId);
     draw();
+    scheduleFocus();
     callbacks.onOpen();
   }
 
@@ -164,240 +163,13 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
   function close(): void {
     if (!open) return;
     open = false;
+    dragging = false;
+    slider.dataset.dragging = "false";
     draw();
   }
 
-  function goBack(): void {
-    if (step.type === "levels") {
-      navigateToStep(
-        { type: "models", providerId: step.providerId },
-        header,
-        { type: "model", providerId: step.providerId, modelId: step.modelId },
-      );
-      return;
-    }
-    if (step.type === "models") {
-      navigateToStep(
-        { type: "providers" },
-        header,
-        { type: "provider", providerId: step.providerId },
-      );
-    }
-  }
-
-  function navigateToStep(
-    nextStep: SelectorStep,
-    sourceElement: HTMLElement,
-    target: TransitionTarget,
-  ): void {
-    if (activeTransition) return;
-    if (!canAnimateStepTransition()) {
-      step = nextStep;
-      draw();
-      return;
-    }
-
-    const source = snapshotElement(sourceElement);
-    const previousItems = snapshotElement(items);
-    const previousHeader = target.type === "header" ? snapshotElement(header) : null;
-    const previousListHeight = listViewport.getBoundingClientRect().height;
-    step = nextStep;
-    draw({ preserveTransition: true, focus: false });
-    playStepTransition(target, source, previousItems, previousListHeight, previousHeader);
-  }
-
-  function canAnimateStepTransition(): boolean {
-    return !state.loading
-      && state.error.length === 0
-      && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }
-
-  function playStepTransition(
-    target: TransitionTarget,
-    source: ElementSnapshot,
-    previousItems: ElementSnapshot,
-    previousListHeight: number,
-    previousHeader: ElementSnapshot | null,
-  ): void {
-    const targetElement = transitionTargetElement(target);
-    if (!targetElement) {
-      scheduleFocus();
-      return;
-    }
-    const targetSnapshot = snapshotElement(targetElement);
-    const nextListHeight = listViewport.getBoundingClientRect().height;
-    targetElement.classList.add("model-selector-transition-target-hidden");
-
-    prepareTransitionClone(previousItems.element, previousItems.box);
-    previousItems.element.classList.add("model-selector-items-ghost");
-    const clones = [previousItems.element];
-    if (previousHeader) {
-      prepareTransitionClone(previousHeader.element, previousHeader.box);
-      clones.push(previousHeader.element);
-    }
-    prepareTransitionClone(source.element, source.box);
-    prepareTransitionClone(targetSnapshot.element, source.box);
-    targetSnapshot.element.style.opacity = "0";
-    clones.push(source.element, targetSnapshot.element);
-    transitionLayer.replaceChildren(...clones);
-
-    const morphDuration = 240;
-    const pauseDuration = 70;
-    const revealDuration = 240;
-    const revealDelay = morphDuration + pauseDuration;
-    const easing = "cubic-bezier(0.4, 0, 0.2, 1)";
-    const sourceBox = cssBox(source.box);
-    const targetBox = cssBox(targetSnapshot.box);
-    const animations = [
-      previousItems.element.animate([
-        { clipPath: "inset(0 0 0 0)", opacity: 1 },
-        { clipPath: "inset(0 0 100% 0)", opacity: 0.2, offset: 0.75 },
-        { clipPath: "inset(0 0 100% 0)", opacity: 0 },
-      ], {
-        duration: 120,
-        easing: "cubic-bezier(0.4, 0, 0.2, 1)",
-        fill: "forwards",
-      }),
-      listViewport.animate([
-        { height: `${previousListHeight}px` },
-        { height: `${nextListHeight}px` },
-      ], {
-        delay: revealDelay,
-        duration: revealDuration,
-        easing,
-        fill: "both",
-      }),
-      items.animate([
-        { clipPath: "inset(0 0 100% 0)", opacity: 0, transform: "translateY(-12px)" },
-        { clipPath: "inset(0 0 0 0)", opacity: 1, transform: "translateY(0)" },
-      ], {
-        delay: revealDelay,
-        duration: revealDuration,
-        easing,
-        fill: "both",
-      }),
-      source.element.animate([
-        { ...sourceBox },
-        { ...targetBox },
-      ], {
-        duration: morphDuration,
-        easing,
-        fill: "forwards",
-      }),
-      source.element.animate([
-        { opacity: 1 },
-        { opacity: 0 },
-      ], {
-        delay: morphDuration - 70,
-        duration: 40,
-        easing: "linear",
-        fill: "both",
-      }),
-      targetSnapshot.element.animate([
-        { ...sourceBox },
-        { ...targetBox },
-      ], {
-        duration: morphDuration,
-        easing,
-        fill: "forwards",
-      }),
-      targetSnapshot.element.animate([
-        { opacity: 0 },
-        { opacity: 1 },
-      ], {
-        delay: morphDuration - 40,
-        duration: 40,
-        easing: "linear",
-        fill: "both",
-      }),
-    ];
-    if (previousHeader) {
-      animations.push(previousHeader.element.animate([
-        { opacity: 1 },
-        { opacity: 0 },
-      ], {
-        duration: 100,
-        easing: "linear",
-        fill: "both",
-      }));
-    }
-    if (target.type !== "header") {
-      animations.push(header.animate([
-        { opacity: 0 },
-        { opacity: 1 },
-      ], {
-        delay: 110,
-        duration: 110,
-        easing: "linear",
-        fill: "both",
-      }));
-    }
-
-    let cleaned = false;
-    const cleanup = (cancelled: boolean): void => {
-      if (cleaned) return;
-      cleaned = true;
-      for (const animation of animations) animation.cancel();
-      targetElement.classList.remove("model-selector-transition-target-hidden");
-      transitionLayer.replaceChildren();
-      if (activeTransition?.cancel === cancel) activeTransition = null;
-      if (!cancelled) scheduleFocus();
-    };
-    const cancel = (): void => cleanup(true);
-    activeTransition = { cancel };
-    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => cleanup(false));
-  }
-
-  function transitionTargetElement(target: TransitionTarget): HTMLElement | null {
-    if (target.type === "header") return header;
-    const button = itemButtons().find((item) => {
-      if (target.type === "provider") {
-        return item.dataset.providerId === target.providerId && !item.dataset.modelId;
-      }
-      return item.dataset.providerId === target.providerId && item.dataset.modelId === target.modelId;
-    });
-    return button ?? null;
-  }
-
-  function snapshotElement(element: HTMLElement): ElementSnapshot {
-    const layerBox = transitionLayer.getBoundingClientRect();
-    const box = element.getBoundingClientRect();
-    return {
-      element: element.cloneNode(true) as HTMLElement,
-      box: {
-        left: box.left - layerBox.left,
-        top: box.top - layerBox.top,
-        width: box.width,
-        height: box.height,
-      },
-    };
-  }
-
-  function prepareTransitionClone(clone: HTMLElement, box: SnapshotBox): void {
-    clone.classList.add("model-selector-transition-clone");
-    clone.setAttribute("aria-hidden", "true");
-    clone.style.left = `${box.left}px`;
-    clone.style.top = `${box.top}px`;
-    clone.style.width = `${box.width}px`;
-    clone.style.height = `${box.height}px`;
-    clone.style.margin = "0";
-  }
-
-  function cssBox(box: SnapshotBox): Record<string, string> {
-    return {
-      left: `${box.left}px`,
-      top: `${box.top}px`,
-      width: `${box.width}px`,
-      height: `${box.height}px`,
-    };
-  }
-
-  function cancelStepTransition(): void {
-    activeTransition?.cancel();
-  }
-
   function itemButtons(): HTMLButtonElement[] {
-    return Array.from(items.querySelectorAll<HTMLButtonElement>("button"));
+    return [...list.querySelectorAll<HTMLButtonElement>("button")];
   }
 
   function focusItemAt(index: number): void {
@@ -418,8 +190,8 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     requestAnimationFrame(() => {
       if (!open) return;
       const buttons = itemButtons();
-      const active = buttons.find((button) => button.classList.contains("active"));
-      (active ?? buttons[0])?.focus();
+      const selected = buttons.find((button) => button.dataset.modelId !== undefined && button.getAttribute("aria-pressed") === "true");
+      (selected ?? buttons[0])?.focus();
     });
   }
 
@@ -446,77 +218,56 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
   function renderTrigger(): void {
     trigger.disabled = !state.enabled;
     trigger.setAttribute("aria-expanded", open ? "true" : "false");
-    const selection = state.selection;
-    if (!selection) {
+    const model = findModel(state.selection?.providerId, state.selection?.modelId);
+    const levels = model?.thinkingLevels ?? [];
+    const level = state.selection?.thinkingLevel ?? "";
+    if (!state.selection) {
       triggerLabel.textContent = state.loading && state.providers.length === 0 ? "加载模型…" : "选择模型";
+      triggerLevel.textContent = "";
+      triggerLevel.hidden = true;
       trigger.title = "选择模型";
       return;
     }
-    const provider = findProvider(selection.providerId);
-    const model = findModel(selection.providerId, selection.modelId);
-    const modelName = model?.name || selection.modelId;
-    const levelLabel = thinkingLevelLabel(selection.thinkingLevel);
-    triggerLabel.textContent = `${modelName} ${levelLabel}`;
-    trigger.title = `${provider?.name ?? selection.providerId} / ${modelName} / ${levelLabel}`;
+    const provider = findProvider(state.selection.providerId);
+    const modelName = model?.name || state.selection.modelId;
+    const levelLabel = levels.length > 0 ? thinkingLevelLabel(level) : "";
+    triggerLabel.textContent = modelName;
+    triggerLevel.textContent = levelLabel;
+    triggerLevel.hidden = levelLabel.length === 0;
+    trigger.title = levelLabel.length > 0
+      ? `${provider?.name ?? state.selection.providerId} / ${modelName} / ${levelLabel}`
+      : `${provider?.name ?? state.selection.providerId} / ${modelName}`;
   }
 
-  function draw(options: { preserveTransition?: boolean; focus?: boolean } = {}): void {
-    if (!options.preserveTransition) cancelStepTransition();
+  function draw(): void {
     menu.dataset.dropdownOpen = open ? "true" : "false";
     menu.toggleAttribute("inert", !open);
     menu.setAttribute("aria-hidden", open ? "false" : "true");
     trigger.setAttribute("aria-expanded", open ? "true" : "false");
     if (!open) return;
 
-    if (!state.loading && state.providers.length > 0) {
-      if ((step.type === "models" || step.type === "levels") && !findProvider(step.providerId)) {
-        step = { type: "providers" };
-      }
-      if (step.type === "levels" && !findModel(step.providerId, step.modelId)) {
-        step = { type: "models", providerId: step.providerId };
-      }
-    }
-
-    renderHeader();
     error.textContent = state.error;
     error.classList.toggle("hidden", state.error.length === 0);
-    items.replaceChildren();
+    drawList();
+    drawThinking();
+    drawThinkingOpen();
+  }
 
-    if (state.error.length > 0) {
-      items.append(createRetryButton());
-    }
+  function drawList(): void {
+    const focused = document.activeElement instanceof HTMLElement && list.contains(document.activeElement)
+      ? document.activeElement
+      : null;
+    const focusedKey = focused?.dataset.modelId
+      ?? focused?.closest<HTMLElement>(".model-selector-provider")?.dataset.providerId
+      ?? "";
+    list.replaceChildren();
+    if (state.error.length > 0) list.append(createRetryButton());
     if (state.loading && state.providers.length === 0) {
-      items.append(createMessage("正在加载模型服务…"));
-      if (options.focus !== false) scheduleFocus();
+      list.append(createMessage("正在加载模型服务…"));
       return;
     }
-    if (step.type === "providers") drawProviders();
-    if (step.type === "models") drawModels(step.providerId);
-    if (step.type === "levels") drawThinkingLevels(step.providerId, step.modelId);
-    if (options.focus !== false) scheduleFocus();
-  }
-
-  function renderHeader(): void {
-    backButton.hidden = step.type === "providers";
-    if (step.type === "providers") {
-      title.textContent = "模型服务";
-      subtitle.textContent = "选择已配置的模型服务";
-      return;
-    }
-    const provider = findProvider(step.providerId);
-    if (step.type === "models") {
-      title.textContent = provider?.name ?? step.providerId;
-      subtitle.textContent = "选择模型";
-      return;
-    }
-    const model = findModel(step.providerId, step.modelId);
-    title.textContent = model?.name ?? step.modelId;
-    subtitle.textContent = `${provider?.name ?? step.providerId} · 选择思考强度`;
-  }
-
-  function drawProviders(): void {
     if (state.providers.length === 0) {
-      items.append(createMessage("还没有已配置的模型服务。"));
+      list.append(createMessage("还没有已配置的模型服务。"));
       const settings = document.createElement("button");
       settings.type = "button";
       settings.className = "button subtle model-selector-settings";
@@ -525,108 +276,239 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
         close();
         callbacks.onOpenSettings();
       });
-      items.append(settings);
+      list.append(settings);
       return;
     }
-    for (const provider of state.providers) {
-      const button = createItem({
-        title: provider.name,
-        meta: provider.id,
-        trailing: "chevron-right",
-        active: state.selection?.providerId === provider.id,
-      });
-      button.dataset.providerId = provider.id;
-      button.addEventListener("click", () => {
-        navigateToStep(
-          { type: "models", providerId: provider.id },
-          button,
-          { type: "header" },
-        );
-      });
-      items.append(button);
-    }
+    for (const provider of state.providers) list.append(createProviderSection(provider));
+    if (focusedKey.length > 0) restoreListFocus(focusedKey);
   }
 
-  function drawModels(providerId: string): void {
-    const provider = findProvider(providerId);
-    if (!provider) return;
+  /** 列表重建后把焦点放回同一行，键盘操作不会丢位置。 */
+  function restoreListFocus(key: string): void {
+    const escaped = CSS.escape(key);
+    const model = list.querySelector<HTMLElement>(`[data-model-id="${escaped}"]`);
+    if (model) {
+      model.focus();
+      return;
+    }
+    const provider = list.querySelector<HTMLElement>(`.model-selector-provider[data-provider-id="${escaped}"]`);
+    provider?.querySelector<HTMLElement>(".model-selector-provider-row")?.focus();
+  }
+
+  function createProviderSection(provider: ModelProvider): HTMLElement {
+    const section = document.createElement("section");
+    section.className = "model-selector-provider";
+    section.dataset.providerId = provider.id;
+    section.dataset.expanded = expanded.has(provider.id) ? "true" : "false";
+    section.dataset.current = state.selection?.providerId === provider.id ? "true" : "false";
+
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "model-selector-provider-row";
+    row.setAttribute("aria-expanded", expanded.has(provider.id) ? "true" : "false");
+
+    const chevron = document.createElement("span");
+    chevron.className = "model-selector-provider-chevron";
+    chevron.setAttribute("aria-hidden", "true");
+    chevron.append(createIcon("chevron-right"));
+
+    const name = document.createElement("span");
+    name.className = "model-selector-provider-name";
+    name.textContent = provider.name;
+
+    const mark = document.createElement("span");
+    mark.className = "model-selector-provider-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.append(createIcon("check"));
+    row.append(chevron, name, mark);
+    row.addEventListener("click", () => toggleProvider(provider.id, section, row));
+
+    const wrap = document.createElement("div");
+    wrap.className = "model-selector-models-wrap";
+    const models = document.createElement("div");
+    models.className = "model-selector-models";
     if (provider.models.length === 0) {
-      items.append(createMessage("这个模型服务没有可用模型。"));
-      return;
+      const empty = document.createElement("p");
+      empty.className = "model-selector-empty";
+      empty.textContent = "这个模型服务没有可用模型。";
+      models.append(empty);
     }
-    for (const model of provider.models) {
-      const button = createItem({
-        title: model.name,
-        meta: model.id,
-        trailing: "chevron-right",
-        active: state.selection?.providerId === providerId && state.selection.modelId === model.id,
-      });
-      button.dataset.providerId = providerId;
-      button.dataset.modelId = model.id;
-      button.addEventListener("click", () => {
-        navigateToStep(
-          { type: "levels", providerId, modelId: model.id },
-          button,
-          { type: "header" },
-        );
-      });
-      items.append(button);
-    }
+    for (const model of provider.models) models.append(createModelRow(provider, model));
+    wrap.append(models);
+    section.append(row, wrap);
+    return section;
   }
 
-  function drawThinkingLevels(providerId: string, modelId: string): void {
-    const model = findModel(providerId, modelId);
-    if (!model) return;
-    for (const level of model.thinkingLevels) {
-      const current = isCurrentSelection(providerId, modelId, level);
-      const button = createItem({
-        title: thinkingLevelLabel(level),
-        meta: level,
-        trailing: current ? "check" : undefined,
-        active: current,
-        current,
-      });
-      button.addEventListener("click", () => {
-        callbacks.onSelect({ providerId, modelId, thinkingLevel: level });
-        close();
-      });
-      items.append(button);
-    }
-    if (model.thinkingLevels.length === 0) {
-      items.append(createMessage("这个模型没有可选择的思考强度。"));
-    }
-  }
-
-  function createItem(input: {
-    title: string;
-    meta: string;
-    trailing?: IconName;
-    active: boolean;
-    current?: boolean;
-  }): HTMLButtonElement {
+  function createModelRow(provider: ModelProvider, model: ProviderModel): HTMLButtonElement {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = `model-selector-item${input.active ? " active" : ""}`;
-    button.setAttribute("role", "menuitem");
-    if (input.current) button.setAttribute("aria-current", "true");
+    button.className = "model-selector-model";
+    button.dataset.providerId = provider.id;
+    button.dataset.modelId = model.id;
+    button.setAttribute("aria-pressed", isSelected(provider.id, model.id) ? "true" : "false");
 
-    const main = document.createElement("span");
-    main.className = "model-selector-item-main";
-    const titleText = document.createElement("span");
-    titleText.className = "model-selector-item-title";
-    titleText.textContent = input.title;
-    const meta = document.createElement("span");
-    meta.className = "model-selector-item-meta";
-    meta.textContent = input.meta;
-    main.append(titleText, meta);
+    const name = document.createElement("span");
+    name.className = "model-selector-model-name";
+    name.textContent = model.name || model.id;
 
-    const trailing = document.createElement("span");
-    trailing.className = "model-selector-item-trailing";
-    trailing.setAttribute("aria-hidden", "true");
-    if (input.trailing) trailing.append(createIcon(input.trailing));
-    button.append(main, trailing);
+    const check = document.createElement("span");
+    check.className = "model-selector-model-check";
+    check.setAttribute("aria-hidden", "true");
+    check.append(createIcon("check"));
+    button.append(name, check);
+    button.addEventListener("click", () => {
+      selectModel(provider, model);
+    });
     return button;
   }
+
+  function toggleProvider(providerId: string, section: HTMLElement, row: HTMLElement): void {
+    const expandedNow = !expanded.has(providerId);
+    if (expandedNow) expanded.add(providerId);
+    else expanded.delete(providerId);
+    section.dataset.expanded = expandedNow ? "true" : "false";
+    row.setAttribute("aria-expanded", expandedNow ? "true" : "false");
+  }
+
+  function selectModel(provider: ModelProvider, model: ProviderModel): void {
+    const levels = model.thinkingLevels;
+    const current = state.selection?.thinkingLevel ?? "";
+    const thinkingLevel = levels.includes(current)
+      ? current
+      : (levels.includes("medium") ? "medium" : levels[0] ?? "medium");
+    callbacks.onSelect({ providerId: provider.id, modelId: model.id, thinkingLevel });
+  }
+
+  function drawThinking(): void {
+    const model = currentModel();
+    const levels = model?.thinkingLevels ?? [];
+    thinking.hidden = levels.length === 0;
+    if (levels.length === 0) return;
+
+    const index = levelIndex(levels);
+    const label = thinkingLevelLabel(levels[index] ?? "");
+    thinkingValue.textContent = label;
+    slider.setAttribute("aria-valuemin", "0");
+    slider.setAttribute("aria-valuemax", String(levels.length - 1));
+    slider.setAttribute("aria-valuenow", String(index));
+    slider.setAttribute("aria-valuetext", label);
+    drawTicks(levels.length);
+    setSliderRatio(ratioForLevelIndex(index, levels.length));
+  }
+
+  function drawThinkingOpen(): void {
+    thinking.dataset.open = thinkingOpen ? "true" : "false";
+    thinkingToggle.setAttribute("aria-expanded", thinkingOpen ? "true" : "false");
+  }
+
+  /** 每个档位一条标志线，位置和滑块中心走同一套换算。 */
+  function drawTicks(count: number): void {
+    if (tickCount === count) return;
+    tickCount = count;
+    ticks.replaceChildren(...Array.from({ length: count }, (_, index) => {
+      const tick = document.createElement("span");
+      tick.style.setProperty("--tick-ratio", String(ratioForLevelIndex(index, count)));
+      return tick;
+    }));
+  }
+
+  function setSliderRatio(ratio: number): void {
+    slider.style.setProperty("--model-ratio", String(ratio));
+  }
+
+  function sliderRatio(): number {
+    return Number(slider.style.getPropertyValue("--model-ratio")) || 0;
+  }
+
+  function drawThinkingLabel(index: number): void {
+    const levels = currentLevels();
+    const label = thinkingLevelLabel(levels[index] ?? "");
+    thinkingValue.textContent = label;
+    slider.setAttribute("aria-valuenow", String(index));
+    slider.setAttribute("aria-valuetext", label);
+  }
+
+  /** 落到某一档，并播放吸附动画。 */
+  function snapToLevel(index: number): void {
+    slider.dataset.snapping = "true";
+    setSliderRatio(ratioForLevelIndex(index, currentLevels().length));
+    window.setTimeout(() => {
+      slider.dataset.snapping = "false";
+    }, snapDuration);
+  }
+
+  function commitLevel(index: number): void {
+    const levels = currentLevels();
+    const level = levels[index];
+    if (!level || !state.selection) return;
+    drawThinkingLabel(index);
+    snapToLevel(index);
+    if (level === state.selection.thinkingLevel) return;
+    callbacks.onSelect({
+      providerId: state.selection.providerId,
+      modelId: state.selection.modelId,
+      thinkingLevel: level,
+    });
+  }
+
+  function ratioFromPointer(clientX: number): number {
+    const box = slider.getBoundingClientRect();
+    const thumbWidth = sliderThumb.getBoundingClientRect().width;
+    const usable = Math.max(1, box.width - thumbWidth);
+    return clampRatio((clientX - box.left - thumbWidth / 2) / usable);
+  }
+
+  function moveToPointer(event: PointerEvent): void {
+    const levels = currentLevels();
+    const ratio = ratioFromPointer(event.clientX);
+    setSliderRatio(ratio);
+    drawThinkingLabel(levelIndexForRatio(ratio, levels.length));
+  }
+
+  slider.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || currentLevels().length === 0 || !state.selection) return;
+    event.preventDefault();
+    slider.focus();
+    dragging = true;
+    slider.dataset.dragging = "true";
+    slider.dataset.snapping = "false";
+    try {
+      slider.setPointerCapture(event.pointerId);
+    } catch {
+      // 指针已经释放时无法捕获，继续用滑块上的监听器完成拖拽
+    }
+    moveToPointer(event);
+  });
+
+  slider.addEventListener("pointermove", (event) => {
+    if (!dragging) return;
+    moveToPointer(event);
+  });
+
+  const endDrag = (event: PointerEvent): void => {
+    if (!dragging) return;
+    dragging = false;
+    slider.dataset.dragging = "false";
+    if (slider.hasPointerCapture(event.pointerId)) slider.releasePointerCapture(event.pointerId);
+    commitLevel(levelIndexForRatio(sliderRatio(), currentLevels().length));
+  };
+
+  slider.addEventListener("pointerup", endDrag);
+  slider.addEventListener("pointercancel", endDrag);
+
+  slider.addEventListener("keydown", (event) => {
+    const levels = currentLevels();
+    if (levels.length === 0) return;
+    const index = levelIndex(levels);
+    let next: number | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowUp") next = Math.min(levels.length - 1, index + 1);
+    if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = Math.max(0, index - 1);
+    if (event.key === "Home") next = 0;
+    if (event.key === "End") next = levels.length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    commitLevel(next);
+  });
 
   function createRetryButton(): HTMLButtonElement {
     const retry = document.createElement("button");
@@ -646,18 +528,30 @@ export function createModelSelector(callbacks: ModelSelectorCallbacks): ModelSel
     return message;
   }
 
-  function findProvider(providerId: string): ModelProvider | undefined {
+  function findProvider(providerId: string | undefined): ModelProvider | undefined {
     return state.providers.find((provider) => provider.id === providerId);
   }
 
-  function findModel(providerId: string, modelId: string): ProviderModel | undefined {
+  function findModel(providerId: string | undefined, modelId: string | undefined): ProviderModel | undefined {
+    if (!providerId || !modelId) return undefined;
     return findProvider(providerId)?.models.find((model) => model.id === modelId);
   }
 
-  function isCurrentSelection(providerId: string, modelId: string, level: string): boolean {
-    return state.selection?.providerId === providerId
-      && state.selection.modelId === modelId
-      && state.selection.thinkingLevel === level;
+  function currentModel(): ProviderModel | null {
+    return findModel(state.selection?.providerId, state.selection?.modelId) ?? null;
+  }
+
+  function currentLevels(): readonly string[] {
+    return currentModel()?.thinkingLevels ?? [];
+  }
+
+  function levelIndex(levels: readonly string[]): number {
+    const index = levels.indexOf(state.selection?.thinkingLevel ?? "");
+    return index < 0 ? 0 : index;
+  }
+
+  function isSelected(providerId: string, modelId: string): boolean {
+    return state.selection?.providerId === providerId && state.selection.modelId === modelId;
   }
 
   return {
