@@ -31,6 +31,8 @@ state/
 ├── terminal.ts  # 终端设置解析和校验逻辑
 ├── theme.test.ts  # 主题状态逻辑测试
 ├── theme.ts  # 主题状态与解析逻辑
+├── thinking-level.test.ts  # 思考强度滑块换算测试
+├── thinking-level.ts  # 思考强度档位与滑块位置换算逻辑
 ├── tool-activity.test.ts  # 工具活动分组测试
 ├── tool-activity.ts  # 连续工具调用分组逻辑
 ├── tool-codemode.test.ts  # codemode 卡片解析测试
