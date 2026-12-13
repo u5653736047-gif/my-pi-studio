@@ -585,8 +585,19 @@ func forkSessionName(sourceName string) string {
 }
 
 func (s *Service) SendPrompt(sessionID, message string) error {
+	return s.sendPrompt(sessionID, message, nil)
+}
+
+// SendPromptWithImages sends a message that carries images the user pasted.
+// The images are written into the session directory first, so the model and
+// the session transcript can open them again by path.
+func (s *Service) SendPromptWithImages(sessionID, message string, images []PromptImage) error {
+	return s.sendPrompt(sessionID, message, images)
+}
+
+func (s *Service) sendPrompt(sessionID, message string, images []PromptImage) error {
 	message = strings.TrimSpace(message)
-	if message == "" {
+	if message == "" && len(images) == 0 {
 		return errors.New("消息不能为空")
 	}
 
@@ -612,6 +623,7 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 	state.info.LastError = ""
 	state.info.UpdatedAt = time.Now().Format(time.RFC3339)
 	info := cloneSessionInfo(state.info)
+	sessionDir := state.sessionDir
 	s.mu.Unlock()
 	s.emitInfo(info)
 
@@ -625,7 +637,18 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 		return errors.New("会话状态已改变")
 	}
 
-	s.recordEvent(sessionID, "user", "prompt", map[string]any{"text": message})
+	imagePaths, err := writePromptImages(sessionDir, images)
+	if err != nil {
+		s.setSessionError(sessionID, "保存图片失败", err)
+		return err
+	}
+	message = promptImagesAttached(message, imagePaths)
+
+	eventData := map[string]any{"text": message}
+	if len(imagePaths) > 0 {
+		eventData["images"] = imagePaths
+	}
+	s.recordEvent(sessionID, "user", "prompt", eventData)
 	s.mutateSession(sessionID, func(state *sessionState) {
 		state.info.HasUserMessages = true
 	})
@@ -652,13 +675,17 @@ func (s *Service) SendPrompt(sessionID, message string) error {
 	s.mu.Unlock()
 	s.emitInfo(info)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	response, err := host.call(ctx, map[string]any{
+	command := map[string]any{
 		"id":        sessionID + "-prompt-" + fmt.Sprint(time.Now().UnixNano()),
 		"type":      "prompt",
 		"sessionId": sessionID,
 		"message":   message,
-	})
+	}
+	if payload := promptImagePayload(images); len(payload) > 0 {
+		command["images"] = payload
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	response, err := host.call(ctx, command)
 	cancel()
 	if err != nil {
 		s.setSessionError(sessionID, "发送消息失败", err)

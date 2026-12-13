@@ -2,7 +2,9 @@ import "./prompt-composer.css";
 
 import { requiredElement } from "../../lib/dom";
 import { errorText } from "../../lib/errors";
+import { isImageFile, readPromptImage } from "../../lib/paste-image";
 import type { PromptAttachment } from "../../models/prompt-attachment";
+import type { PromptImage } from "../../models/prompt-image";
 import type { PromptReference } from "../../models/prompt-reference";
 import { mergePromptAttachments } from "../../state/prompt-attachments";
 import {
@@ -22,6 +24,13 @@ import {
   type SlashCommandQuery,
 } from "../../state/slash-commands";
 import { createIcon, createStopIcon } from "../icon/icon";
+import {
+  addPromptImage,
+  canAddPromptImage,
+  formatImageSize,
+  maxPromptImages,
+  removePromptImage,
+} from "../../state/prompt-images";
 
 export type PromptComposerState = {
   canEdit: boolean;
@@ -34,7 +43,12 @@ export type PromptComposerState = {
 };
 
 export type PromptComposerCallbacks = {
-  onSend(message: string, attachments: PromptAttachment[], references: PromptReference[]): Promise<boolean>;
+  onSend(
+    message: string,
+    attachments: PromptAttachment[],
+    references: PromptReference[],
+    images: PromptImage[],
+  ): Promise<boolean>;
   onStop(): Promise<void>;
   onPickFiles(): Promise<PromptAttachment[]>;
   onPickFolders(): Promise<PromptAttachment[]>;
@@ -85,6 +99,7 @@ export function createPromptComposer(
   element.className = "composer";
   element.innerHTML = `
     <div class="composer-workspace" hidden></div>
+    <div class="prompt-composer-images" hidden></div>
     <div class="prompt-composer-attachments" hidden></div>
     <div class="prompt-composer-references" hidden></div>
     <div class="composer-input-wrap">
@@ -129,6 +144,7 @@ export function createPromptComposer(
   const input = requiredElement<HTMLTextAreaElement>(element, "#prompt-input");
   const inputWrap = requiredElement<HTMLDivElement>(element, ".composer-input-wrap");
   const workspace = requiredElement<HTMLDivElement>(element, ".composer-workspace");
+  const imageList = requiredElement<HTMLDivElement>(element, ".prompt-composer-images");
   const attachmentList = requiredElement<HTMLDivElement>(element, ".prompt-composer-attachments");
   const referenceList = requiredElement<HTMLDivElement>(element, ".prompt-composer-references");
   const error = requiredElement<HTMLDivElement>(element, "#composer-error");
@@ -164,6 +180,8 @@ export function createPromptComposer(
   const drafts = new Map<string, string>();
   const attachmentDrafts = new Map<string, PromptAttachment[]>();
   const referenceDrafts = new Map<string, PromptReference[]>();
+  const imageDrafts = new Map<string, PromptImage[]>();
+  let renderedImagesKey = "";
 
   element.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -260,18 +278,21 @@ export function createPromptComposer(
     if (!currentCanSend) return;
     const message = input.value.trim();
     const promptReferences = currentReferences();
-    if (!message && promptReferences.length === 0) return;
+    const promptImages = currentImages();
+    if (!message && promptReferences.length === 0 && promptImages.length === 0) return;
     const draftKey = currentDraftKey;
     const promptAttachments = currentAttachments();
     closeSlashMenu();
     try {
-      const sent = await callbacks.onSend(message, promptAttachments, promptReferences);
+      const sent = await callbacks.onSend(message, promptAttachments, promptReferences, promptImages);
       if (sent) {
         input.value = "";
         drafts.delete(draftKey);
         attachmentDrafts.delete(draftKey);
         referenceDrafts.delete(draftKey);
+        imageDrafts.delete(draftKey);
         resizeInput();
+        renderImages();
         renderAttachments();
         renderReferences();
         updateSendButton();
@@ -328,6 +349,91 @@ export function createPromptComposer(
   function currentReferences(): PromptReference[] {
     return referenceDrafts.get(currentDraftKey) ?? [];
   }
+
+  function currentImages(): PromptImage[] {
+    return imageDrafts.get(currentDraftKey) ?? [];
+  }
+
+  function setImages(draftKey: string, images: PromptImage[]): void {
+    if (images.length > 0) imageDrafts.set(draftKey, images);
+    else imageDrafts.delete(draftKey);
+    if (draftKey !== currentDraftKey) return;
+    renderImages();
+    updateSendButton();
+  }
+
+  function removeImage(id: string): void {
+    setImages(currentDraftKey, removePromptImage(currentImages(), id));
+    input.focus();
+  }
+
+  /** Adds every image file of one paste or drop. Text paste continues to work
+   * because the handler returns without preventing the default. */
+  async function addImageFiles(files: readonly File[], draftKey: string): Promise<void> {
+    const images = files.filter(isImageFile);
+    if (images.length === 0) return;
+    if (!currentCanEdit) return;
+    const added: PromptImage[] = [];
+    let failure = "";
+    for (const file of images) {
+      if (!canAddPromptImage([...(imageDrafts.get(draftKey) ?? []), ...added])) {
+        failure = `一条消息最多 ${maxPromptImages} 张图片`;
+        break;
+      }
+      try {
+        added.push(await readPromptImage(file, (imageDrafts.get(draftKey) ?? []).length + added.length + 1));
+      } catch (cause) {
+        failure = errorText(cause);
+      }
+    }
+    if (added.length > 0) {
+      const current = imageDrafts.get(draftKey) ?? [];
+      setImages(draftKey, added.reduce(addPromptImage, current));
+    }
+    setLocalError(failure);
+  }
+
+  /** The image files of one clipboard payload. */
+  function clipboardImageFiles(data: DataTransfer | null): File[] {
+    if (!data) return [];
+    return [...data.files].filter(isImageFile);
+  }
+
+  // A file dropped outside the composer must not replace the app page.
+  document.addEventListener("dragover", (event) => {
+    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+  });
+  document.addEventListener("drop", (event) => {
+    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+  });
+
+  element.addEventListener("paste", (event) => {
+    const files = clipboardImageFiles(event.clipboardData);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void addImageFiles(files, currentDraftKey || "welcome");
+  });
+
+  element.addEventListener("dragover", (event) => {
+    if (!event.dataTransfer) return;
+    const files = [...event.dataTransfer.items].filter((item) => item.kind === "file");
+    if (files.length === 0) return;
+    event.preventDefault();
+    element.classList.add("composer-dropping");
+  });
+
+  element.addEventListener("dragleave", (event) => {
+    if (event.target instanceof Node && element.contains(event.relatedTarget as Node | null)) return;
+    element.classList.remove("composer-dropping");
+  });
+
+  element.addEventListener("drop", (event) => {
+    element.classList.remove("composer-dropping");
+    const files = [...(event.dataTransfer?.files ?? [])].filter(isImageFile);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void addImageFiles(files, currentDraftKey || "welcome");
+  });
 
   function addReferences(draftKey: string, picked: PromptReference[]): boolean {
     const current = referenceDrafts.get(draftKey) ?? [];
@@ -462,6 +568,47 @@ export function createPromptComposer(
     }
   }
 
+  /** Pasted images sit above the attachments, in paste order. A render runs on
+   * every session event, so the strip redraws only when its picture list
+   * changes; a base64 preview is too costly to rebuild per token. */
+  function renderImages(): void {
+    const items = currentImages();
+    const key = `${currentDraftKey}|${items.map((image) => image.id).join(",")}`;
+    if (key === renderedImagesKey) return;
+    renderedImagesKey = key;
+    imageList.hidden = items.length === 0;
+    imageList.replaceChildren();
+    for (const image of items) imageList.append(createImageCard(image));
+  }
+
+  function createImageCard(image: PromptImage): HTMLElement {
+    const card = document.createElement("div");
+    card.className = "prompt-composer-image-card";
+    card.title = `${image.name} · ${image.width}×${image.height} · ${formatImageSize(image.bytes)}`;
+
+    const preview = document.createElement("img");
+    preview.className = "prompt-composer-image-preview";
+    preview.src = `data:${image.mime};base64,${image.data}`;
+    preview.alt = image.name;
+    preview.draggable = false;
+
+    const name = document.createElement("span");
+    name.className = "prompt-composer-image-name";
+    name.textContent = image.name;
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "prompt-composer-image-remove";
+    remove.setAttribute("aria-label", `移除 ${image.name}`);
+    remove.title = "移除";
+    remove.disabled = !currentCanEdit;
+    remove.append(createIcon("x"));
+    remove.addEventListener("click", () => removeImage(image.id));
+
+    card.append(preview, name, remove);
+    return card;
+  }
+
   function createAttachmentChip(attachment: PromptAttachment): HTMLSpanElement {
     const chip = document.createElement("span");
     chip.className = "prompt-composer-attachment-chip";
@@ -541,11 +688,19 @@ export function createPromptComposer(
           referenceDrafts.delete(previousDraftKey);
         }
       }
+      if ((carryWelcomeDraft || carryWorkspaceDraft) && !imageDrafts.has(currentDraftKey)) {
+        const carriedImages = imageDrafts.get(previousDraftKey);
+        if (carriedImages) {
+          imageDrafts.set(currentDraftKey, carriedImages);
+          imageDrafts.delete(previousDraftKey);
+        }
+      }
       resizeInput();
       closeSlashMenu();
     }
     renderAttachments();
     renderReferences();
+    renderImages();
     element.classList.toggle("composer-centered", state.placement === "center");
     workspace.hidden = state.placement !== "center";
     input.disabled = !state.canEdit;
@@ -713,7 +868,9 @@ export function createPromptComposer(
       return;
     }
     setSendMode("send");
-    const hasContent = input.value.trim().length > 0 || currentReferences().length > 0;
+    const hasContent = input.value.trim().length > 0
+      || currentReferences().length > 0
+      || currentImages().length > 0;
     sendButton.disabled = !currentCanSend || !hasContent;
   }
 

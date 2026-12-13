@@ -215,6 +215,16 @@ export interface ProjectTrustInfo {
   matchedPath: string;
 }
 
+/**
+ * PromptImage is one image the user pasted into the composer. Data is the
+ * base64 of the image bytes, without a data URL prefix.
+ */
+export interface PromptImage {
+  name: string;
+  mime: string;
+  data: string;
+}
+
 export interface ResourceDiagnostic {
   type: string;
   message: string;
@@ -457,6 +467,12 @@ export const Studio = {
    */
   saveUpdateSettings: bind<[UpdateSettings], void>("Studio.SaveUpdateSettings", (input: UpdateSettings) => [input]),
   sendPrompt: bind<[string, string], void>("Studio.SendPrompt", (sessionID: string, message: string) => [sessionID, message]),
+  /**
+   * SendPromptWithImages sends a message that carries images the user pasted.
+   * The images are written into the session directory first, so the model and
+   * the session transcript can open them again by path.
+   */
+  sendPromptWithImages: bind<[string, string, PromptImage[]], void>("Studio.SendPromptWithImages", (sessionID: string, message: string, images: PromptImage[]) => [sessionID, message, images]),
   sessionEvents: bind<[string], SessionEvent[]>("Studio.SessionEvents", (sessionID: string) => [sessionID]),
   setProjectTrust: bind<[string, boolean], ProjectTrustInfo>("Studio.SetProjectTrust", (projectPath: string, trusted: boolean) => [projectPath, trusted]),
   setSessionModel: bind<[string, ModelSelection], void>("Studio.SetSessionModel", (sessionID: string, selection: ModelSelection) => [sessionID, selection]),

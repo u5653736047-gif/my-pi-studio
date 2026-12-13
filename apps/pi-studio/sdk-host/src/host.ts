@@ -46,6 +46,7 @@ type Command = {
   modelsPath?: string;
   sessionFile?: string;
   message?: string;
+  images?: PromptImageInput[];
   name?: string;
   providerId?: string;
   modelId?: string;
@@ -66,6 +67,13 @@ type Command = {
   disabledSkills?: string[];
   skillPaths?: string[];
   trusted?: boolean | null;
+};
+
+/** One image the user pasted, as the Go backend stored it. */
+type PromptImageInput = {
+  type?: string;
+  data?: string;
+  mimeType?: string;
 };
 
 type TerminalSettings = {
@@ -969,6 +977,19 @@ async function ensureSession(command: Command) {
   return describeSession(sessionId, hosted, command);
 }
 
+/** Image blocks a prompt carries, or undefined when it carries none. */
+function promptImages(command: Command): { type: "image"; data: string; mimeType: string }[] | undefined {
+  const items = Array.isArray(command.images) ? command.images : [];
+  const images = items
+    .map((item) => ({
+      type: "image" as const,
+      data: String(item?.data ?? "").trim(),
+      mimeType: String(item?.mimeType ?? "").trim().toLowerCase(),
+    }))
+    .filter((item) => item.data.length > 0 && item.mimeType.length > 0);
+  return images.length > 0 ? images : undefined;
+}
+
 async function startPrompt(command: Command) {
   const sessionId = requireSessionId(command);
   const hosted = requireHostedSession(command);
@@ -1004,7 +1025,7 @@ async function startPrompt(command: Command) {
 
   hosted.activePrompt = (async () => {
     try {
-      await hosted.session.prompt(message);
+      await hosted.session.prompt(message, { images: promptImages(command) });
       hostEvent("prompt_done", { success: true }, sessionId);
     } catch (error) {
       hostEvent("prompt_done", {

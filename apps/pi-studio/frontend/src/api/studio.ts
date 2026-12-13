@@ -29,6 +29,7 @@ import {
 import type { AuthLoginResult, AuthPrompt, AuthProvider } from "../models/auth";
 import type { ModelProvider, ModelSelection } from "../models/model";
 import type { PiSyncInfo, PiSyncOptions, PiSyncSummary } from "../models/pi-sync";
+import type { PromptImageInput } from "../models/prompt-image";
 import type { AgentPreset, AgentPresetInput } from "../models/preset";
 import type {
   ProjectTrustInfo,
@@ -197,8 +198,16 @@ export const studioApi = {
   async saveUpdateSettings(settings: UpdateSettings): Promise<void> {
     await Studio.saveUpdateSettings(toGeneratedUpdateSettings(settings));
   },
-  async sendPrompt(sessionID: string, message: string): Promise<void> {
-    await Studio.sendPrompt(sessionID, message);
+  async sendPrompt(sessionID: string, message: string, images: PromptImageInput[] = []): Promise<void> {
+    if (images.length === 0) {
+      await Studio.sendPrompt(sessionID, message);
+      return;
+    }
+    await Studio.sendPromptWithImages(sessionID, message, images.map((image) => ({
+      name: image.name,
+      mime: image.mime,
+      data: image.data,
+    })));
   },
   async setProjectTrust(projectPath: string, trusted: boolean): Promise<ProjectTrustInfo> {
     return Studio.setProjectTrust(projectPath, trusted);

@@ -66,6 +66,8 @@ export type ConversationViewState = {
 export type ConversationViewCallbacks = {
   onRetry?(sessionId: string): void;
   onFork?(sessionId: string, target: ForkSessionTarget): void;
+  /** Returns a data URL for one image the user pasted into a message. */
+  onLoadImage?(path: string): Promise<string>;
 };
 
 export type ConversationView = {
@@ -663,6 +665,9 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     const article = document.createElement("article");
     article.className = "conversation-view-entry conversation-view-user-entry";
 
+    const images = renderUserImages(entry);
+    if (images) article.append(images);
+
     const bubble = document.createElement("div");
     bubble.className = "conversation-view-user-bubble";
     bubble.textContent = entry.text;
@@ -675,6 +680,31 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
     article.append(bubble, time);
     return article;
+  }
+
+  /** The images the user pasted sit above the message text. A path that cannot
+   * be read drops out of the strip instead of leaving a broken box. */
+  function renderUserImages(entry: UserConversationEntry): HTMLElement | null {
+    const paths = entry.images ?? [];
+    if (paths.length === 0 || !callbacks.onLoadImage) return null;
+    const strip = document.createElement("div");
+    strip.className = "conversation-view-user-images";
+    for (const path of paths) {
+      const holder = document.createElement("div");
+      holder.className = "conversation-view-user-image";
+      const image = document.createElement("img");
+      image.alt = "粘贴的图片";
+      image.draggable = false;
+      holder.append(image);
+      strip.append(holder);
+      void callbacks.onLoadImage(path)
+        .then((source) => {
+          if (source) image.src = source;
+          else holder.remove();
+        })
+        .catch(() => holder.remove());
+    }
+    return strip;
   }
 
   function createRunView(initialRun: ConversationRun): RunNode {

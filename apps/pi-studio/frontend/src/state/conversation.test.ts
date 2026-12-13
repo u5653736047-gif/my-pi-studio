@@ -455,4 +455,33 @@ replayedPersisted.replaceEvents("s-test", [
 ]);
 assertEqual(requireAssistant(replayedPersisted).piEntryId, "pi-entry-final", "replaceEvents rebuilds the Pi entry id");
 
+const imageStore = new ConversationStore();
+imageStore.replaceEvents("s-test", [
+  event(1, "user", "prompt", {
+    text: "看一下这张图",
+    images: ["C:" + String.fromCharCode(92) + "data" + String.fromCharCode(92) + "a.png", ""],
+  }),
+]);
+const imageEntry = imageStore.entries("s-test")[0];
+assertEqual(imageEntry?.kind, "user", "keeps the user entry");
+assertEqual(
+  imageEntry?.kind === "user" ? imageEntry.images?.length : -1,
+  1,
+  "keeps the pasted image paths and drops empty ones",
+);
+assertEqual(
+  imageEntry?.kind === "user" ? imageEntry.images?.[0] : "",
+  "C:" + String.fromCharCode(92) + "data" + String.fromCharCode(92) + "a.png",
+  "keeps the image path as it was stored",
+);
+
+const textOnlyStore = new ConversationStore();
+textOnlyStore.replaceEvents("s-test", [event(1, "user", "prompt", { text: "只有文字" })]);
+const textOnlyEntry = textOnlyStore.entries("s-test")[0];
+assertEqual(
+  textOnlyEntry?.kind === "user" ? textOnlyEntry.images : ["wrong"],
+  undefined,
+  "leaves images undefined for a message without pictures",
+);
+
 console.log("conversation state tests passed");

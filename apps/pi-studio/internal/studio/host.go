@@ -119,7 +119,7 @@ func hostProcessEnvironment(extraEnv []string) []string {
 
 func (hp *hostProcess) scanStdout(stdout io.Reader) {
 	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	scanner.Buffer(make([]byte, 64*1024), 64*1024*1024)
 	for scanner.Scan() {
 		raw := scanner.Text()
 		var message wireMessage

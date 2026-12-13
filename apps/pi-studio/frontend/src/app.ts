@@ -36,6 +36,7 @@ import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
 import type { AgentPreset, AgentPresetInput } from "./models/preset";
 import type { PromptAttachment, PromptAttachmentKind } from "./models/prompt-attachment";
+import type { PromptImage } from "./models/prompt-image";
 import type { PromptReference } from "./models/prompt-reference";
 import type { ResourceSnapshot, ProjectTrustInfo } from "./models/resources";
 import type { ForkSessionTarget } from "./models/session";
@@ -53,6 +54,7 @@ import {
 import { detectCodeLanguage } from "./state/code-highlight";
 import { workspaceWriteLocked } from "./state/file-edit";
 import { composePromptMessage, createPromptAttachment } from "./state/prompt-attachments";
+import { promptImagePayload } from "./state/prompt-images";
 import { referenceLabel, selectionToReference } from "./state/prompt-references";
 import {
   gitChangeCount,
@@ -364,6 +366,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
     onFork(sessionId, target) {
       void forkSession(sessionId, target);
     },
+    onLoadImage: loadPastedImage,
   });
   const confirmDialog = createConfirmDialog();
   const setupBanner = createSetupBanner({
@@ -913,15 +916,17 @@ export async function startApp(root: HTMLElement): Promise<void> {
     message: string,
     attachments: PromptAttachment[],
     references: PromptReference[],
+    images: PromptImage[] = [],
   ): Promise<boolean> {
     const prompt = composePromptMessage(message, attachments, references);
     const composed = attachments.length > 0 || references.length > 0;
     const sessionName = message.trim()
-      || (references[0] ? `引用 ${referenceLabel(references[0])}` : "");
+      || (references[0] ? `引用 ${referenceLabel(references[0])}` : "")
+      || (images[0] ? images[0].name : "");
     if (!draft) {
       const sessionId = store.selectedId;
       if (sessionId) {
-        await studioApi.sendPrompt(sessionId, prompt);
+        await studioApi.sendPrompt(sessionId, prompt, promptImagePayload(images));
         return true;
       }
     }
@@ -952,12 +957,27 @@ export async function startApp(root: HTMLElement): Promise<void> {
       draft = null;
       store.upsert(info);
       selectSession(info.id);
-      await studioApi.sendPrompt(info.id, prompt);
+      await studioApi.sendPrompt(info.id, prompt, promptImagePayload(images));
       return true;
     } finally {
       creatingSession = false;
       render();
     }
+  }
+
+  const pastedImageCache = new Map<string, string>();
+
+  /** Reads one image the user pasted so the transcript can show it again. The
+   * session file keeps the bytes, so the path is the only key. */
+  async function loadPastedImage(path: string): Promise<string> {
+    const cached = pastedImageCache.get(path);
+    if (cached) return cached;
+    const file = await studioApi.readExternalFile(path);
+    const image = file.image;
+    if (!image?.data) return "";
+    const source = `data:${image.mime};base64,${image.data}`;
+    pastedImageCache.set(path, source);
+    return source;
   }
 
   async function stopSession(): Promise<void> {

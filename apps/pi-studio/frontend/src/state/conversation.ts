@@ -63,6 +63,8 @@ export type UserConversationEntry = {
   revision: number;
   time: string;
   text: string;
+  /** Absolute paths of the images the user pasted with this message. */
+  images?: string[];
   round?: ConversationRound;
 };
 
@@ -220,6 +222,7 @@ function applyUserEvent(projection: ConversationProjection, event: SessionEvent)
     status: "active",
   };
   projection.activeRound = round;
+  const images = stringArrayField(data, "images");
   projection.entries.push({
     kind: "user",
     id: `user-${event.sequence}`,
@@ -227,6 +230,7 @@ function applyUserEvent(projection: ConversationProjection, event: SessionEvent)
     time: event.time,
     text,
     round,
+    ...(images.length > 0 ? { images } : {}),
   });
 }
 
@@ -1001,6 +1005,12 @@ function asObject(value: unknown): JsonObject | undefined {
 function stringField(object: JsonObject | undefined, key: string): string {
   const value = object?.[key];
   return typeof value === "string" ? value : "";
+}
+
+function stringArrayField(object: JsonObject | undefined, key: string): string[] {
+  const value = object?.[key];
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && item.length > 0);
 }
 
 function booleanField(object: JsonObject | undefined, key: string): boolean {
