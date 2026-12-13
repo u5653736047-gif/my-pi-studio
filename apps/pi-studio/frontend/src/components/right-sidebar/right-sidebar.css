@@ -1,25 +1,37 @@
+/* The panel leaves the flex flow and is positioned from its right edge. Only
+   its left edge moves: the host reserves the panel width, so the conversation
+   area keeps its width while the panel collapses and goes fullscreen. */
 .right-sidebar {
-  position: relative;
+  position: absolute;
   z-index: 3;
-  display: flex;
-  flex: 0 0 var(--right-sidebar-width);
-  width: var(--right-sidebar-width);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: calc(100% - var(--right-sidebar-width));
+  width: auto;
   min-height: 0;
-  clip-path: inset(0 0 0 calc(-1 * var(--right-sidebar-width)));
+  overflow: hidden;
+  transition: left 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.app-body.right-sidebar-open {
+  padding-right: var(--right-sidebar-width);
+}
+
+.right-sidebar.resizing,
 .right-sidebar.resizing .right-sidebar-content {
   transition: none;
 }
 
-.right-sidebar.collapse-preview {
-  flex-basis: 0;
-  width: 0;
-}
-
+/* Taking the box out with an auto edge makes the open and close change
+   non-animatable, so the content slide owns that motion and the left
+   transition only runs for the fullscreen morph. */
+.right-sidebar.collapse-preview,
 .right-sidebar.collapsed {
-  flex-basis: 0;
+  left: auto;
   width: 0;
+  transition: none;
+  overflow: visible;
   pointer-events: none;
 }
 
@@ -34,38 +46,10 @@
 }
 
 /* The fullscreen panel covers the session list and the conversation area and
-   stops at the navigation rail. */
+   stops at the navigation rail. Its right edge does not move. */
 .right-sidebar.fullscreen {
-  position: absolute;
   z-index: 20;
-  top: 0;
-  right: 0;
-  bottom: 0;
   left: var(--navigation-rail-width);
-  flex: none;
-  flex-basis: auto;
-  width: auto;
-  pointer-events: auto;
-  overflow: hidden;
-  clip-path: none;
-  transform: translateX(0);
-  opacity: 1;
-  transition:
-    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 200ms ease;
-}
-
-.right-sidebar.fullscreen-enter,
-.right-sidebar.fullscreen-leave {
-  transform: translateX(100%);
-  opacity: 0;
-}
-
-.right-sidebar.fullscreen .right-sidebar-content {
-  left: 0;
-  width: auto;
-  transform: none;
-  opacity: 1;
 }
 
 .right-sidebar.fullscreen .right-sidebar-resize-handle {
@@ -128,9 +112,10 @@
   top: 0;
   right: 0;
   bottom: 0;
+  left: 0;
   display: flex;
   flex-direction: column;
-  width: var(--right-sidebar-width);
+  width: auto;
   height: 100%;
   min-height: 0;
   overflow: hidden;
@@ -145,6 +130,8 @@
 
 .right-sidebar.collapsed .right-sidebar-content,
 .right-sidebar.collapse-preview .right-sidebar-content {
+  left: auto;
+  width: var(--right-sidebar-width);
   transform: translateX(100%);
   opacity: 0;
 }

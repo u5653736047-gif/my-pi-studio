@@ -23,9 +23,6 @@ import {
 } from "../right-sidebar-info/right-sidebar-info";
 import { createIconButton } from "./right-sidebar-parts";
 
-/** Fallback for the fullscreen slide when no transition event arrives. */
-const fullscreenAnimationTimeout = 400;
-
 export type RightSidebarCallbacks = {
   onGitMode(mode: GitViewMode): void;
   onToggleGroup(group: GitChangeGroupId): void;
@@ -291,13 +288,6 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
   let browserTabsKey = "";
   let resizing = false;
   let fullscreen = false;
-  let leavingFullscreen = false;
-  let leaveTimer = 0;
-
-  function prefersReducedMotion(): boolean {
-    return typeof window.matchMedia === "function"
-      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }
 
   function setFullscreenIcon(active: boolean): void {
     const label = active ? "退出全屏" : "全屏";
@@ -307,13 +297,6 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
     fullscreenButton.setAttribute("aria-pressed", String(active));
   }
 
-  function finishFullscreenLeave(): void {
-    if (!leavingFullscreen) return;
-    leavingFullscreen = false;
-    window.clearTimeout(leaveTimer);
-    element.classList.remove("fullscreen", "fullscreen-leave");
-  }
-
   function enterFullscreen(): void {
     if (fullscreen) return;
     callbacks.onFullscreenChange(true);
@@ -321,14 +304,6 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
 
   function exitFullscreen(): void {
     if (!fullscreen) return;
-    if (prefersReducedMotion()) {
-      callbacks.onFullscreenChange(false);
-      return;
-    }
-    leavingFullscreen = true;
-    element.classList.add("fullscreen-leave");
-    window.clearTimeout(leaveTimer);
-    leaveTimer = window.setTimeout(finishFullscreenLeave, fullscreenAnimationTimeout);
     callbacks.onFullscreenChange(false);
   }
 
@@ -337,26 +312,20 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
     else enterFullscreen();
   }
 
-  /** Keeps the overlay class in step with the store state. */
+  /** Keeps the overlay class in step with the store state. Fullscreen only
+   * moves the left edge; the right edge stays at the window edge. */
   function applyFullscreen(active: boolean): void {
     if (active === fullscreen) return;
     fullscreen = active;
-    if (active) {
-      leavingFullscreen = false;
-      window.clearTimeout(leaveTimer);
-      element.classList.add("fullscreen");
-      element.classList.remove("fullscreen-leave");
-      if (!prefersReducedMotion()) {
-        element.classList.add("fullscreen-enter");
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            element.classList.remove("fullscreen-enter");
-          });
-        });
-      }
-      return;
-    }
-    if (!leavingFullscreen) element.classList.remove("fullscreen", "fullscreen-leave");
+    element.classList.toggle("fullscreen", active);
+  }
+
+  /** The host element reserves the panel width, so the conversation area keeps
+   * its width while the panel slides away, resizes and goes fullscreen. */
+  function reserveSpace(hidden: boolean, width: number): void {
+    const host = element.parentElement ?? element;
+    host.style.setProperty("--right-sidebar-width", `${width}px`);
+    host.classList.toggle("right-sidebar-open", !hidden);
   }
 
   function renderFileTabs(state: RightSidebarState): void {
@@ -435,7 +404,7 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
     element.classList.toggle("collapsed", hidden);
     element.toggleAttribute("inert", hidden);
     element.setAttribute("aria-hidden", String(hidden));
-    if (!resizing) element.style.setProperty("--right-sidebar-width", `${options.width()}px`);
+    if (!resizing) reserveSpace(hidden, options.width());
     applyFullscreen(state.fullscreen);
     setFullscreenIcon(state.fullscreen);
 
@@ -483,9 +452,7 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
       raw = startWidth + startX - move.clientX;
       const collapse = raw <= RIGHT_SIDEBAR_COLLAPSE_THRESHOLD;
       element.classList.toggle("collapse-preview", collapse);
-      if (!collapse) {
-        element.style.setProperty("--right-sidebar-width", `${clampRightSidebarWidth(raw, options.measureAvailable())}px`);
-      }
+      if (!collapse) reserveSpace(false, clampRightSidebarWidth(raw, options.measureAvailable()));
     };
     const onEnd = (): void => {
       handle.removeEventListener("pointermove", onMove);
@@ -507,12 +474,6 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
   });
 
   handle.addEventListener("dblclick", () => callbacks.onWidth(RIGHT_SIDEBAR_DEFAULT_WIDTH));
-
-  element.addEventListener("transitionend", (event) => {
-    if (event.target !== element) return;
-    if (event.propertyName !== "transform") return;
-    finishFullscreenLeave();
-  });
 
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
