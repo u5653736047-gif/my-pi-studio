@@ -7,6 +7,7 @@ import type {
   GitHistory,
   GitStatus,
   GitViewMode,
+  LocalPageInfo,
   RightSidebarView,
   WorkspaceFileContent,
   WorkspaceFiles,
@@ -22,6 +23,9 @@ import {
   closeFileTab,
   createBrowserPage,
   isAbsoluteFileKey,
+  isLocalPageUrl,
+  localPagePath,
+  localPageUrl,
   navigateBrowserPage,
   normalizeBrowserAddress,
   openFileTab,
@@ -30,6 +34,7 @@ import {
   rightSidebarFits,
   rightSidebarStorageKey,
   serializeStoredRightSidebar,
+  splitPath,
   stepBrowserPage,
   workspaceFileKey,
   type BrowserPage,
@@ -58,6 +63,7 @@ export type RightSidebarDataSource = {
   pickWorkspaceFile(): Promise<string>;
   readExternalFile(path: string): Promise<WorkspaceFileContent>;
   probeBrowserPage(url: string): Promise<BrowserPageInfo>;
+  probeLocalPage(projectPath: string, path: string): Promise<LocalPageInfo>;
 };
 
 export type DiffState = {
@@ -83,6 +89,12 @@ export type PageProbeState = {
   title: string;
   frameable: boolean;
   reason: string;
+  /** Loopback address the frame loads, for a workspace file. */
+  src?: string;
+  /** True when a workspace file left the disk. */
+  missing?: boolean;
+  /** Modification time of a workspace file, in Unix milliseconds. */
+  modTime?: number;
 };
 
 export type RightSidebarState = {
@@ -617,7 +629,11 @@ export class RightSidebarStore {
   }
 
   reloadPage(): void {
+    const page = this.activePage();
+    const url = browserPageUrl(page);
     this.patchBrowser({ reloadToken: this.state.browser.reloadToken + 1 });
+    // A workspace file may have changed on disk, so the probe runs again.
+    if (url && isLocalPageUrl(url)) this.ensureProbe(url);
   }
 
   /** Opens a URL in the active page, or in a new page when no page is active. */
@@ -687,6 +703,10 @@ export class RightSidebarStore {
 
   private ensureProbe(url: string): void {
     if (!url) return;
+    if (isLocalPageUrl(url)) {
+      this.ensureLocalPageProbe(url);
+      return;
+    }
     const existing = this.state.browser.probes[url];
     if (existing && !existing.loading && !existing.reason) {
       // Stepping back to a known address must not fall back to the host title.
@@ -707,6 +727,50 @@ export class RightSidebarStore {
         this.patchProbe(url, { loading: false, title: "", frameable: true, reason: errorText(cause) });
       }
     })();
+  }
+
+  /** Resolves one workspace file to the loopback page address and reads its
+   * title. A file that is gone keeps the address but reports itself missing. */
+  private ensureLocalPageProbe(url: string): void {
+    const projectPath = this.state.projectPath;
+    const clean = workspaceFileKey(projectPath, localPagePath(url));
+    if (!projectPath || !clean) {
+      this.patchProbe(url, { loading: false, title: "", frameable: false, reason: "只能打开工作区内的文件" });
+      return;
+    }
+    const token = (this.probeTokens.get(url) ?? 0) + 1;
+    this.probeTokens.set(url, token);
+    this.patchProbe(url, { loading: true, title: "", frameable: false, reason: "" });
+    void (async () => {
+      try {
+        const info = await this.source.probeLocalPage(projectPath, clean);
+        if (token !== this.probeTokens.get(url)) return;
+        this.patchProbe(url, {
+          loading: false,
+          title: info.title || splitPath(clean).name,
+          frameable: info.exists,
+          reason: info.exists ? "" : "文件不存在",
+          src: info.url,
+          missing: !info.exists,
+          modTime: info.modTime,
+        });
+        this.applyPageTitle(url, info.title || splitPath(clean).name);
+      } catch (cause) {
+        if (token !== this.probeTokens.get(url)) return;
+        this.patchProbe(url, { loading: false, title: "", frameable: false, reason: errorText(cause) });
+      }
+    })();
+  }
+
+  /** Opens one workspace file in the browser panel, through the loopback page
+   * service, and shows the panel. */
+  openLocalFile(relativePath: string): void {
+    const projectPath = this.state.projectPath;
+    if (!projectPath) return;
+    const clean = relativePath.replaceAll("\\", "/").replace(/^\/+/, "");
+    if (!clean) return;
+    if (!this.state.open || this.state.view !== "browser") this.toggleView("browser");
+    this.openUrl(localPageUrl(absoluteWorkspacePath(projectPath, clean)));
   }
 
   private applyPageTitle(url: string, title: string): void {

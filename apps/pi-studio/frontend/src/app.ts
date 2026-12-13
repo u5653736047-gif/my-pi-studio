@@ -460,6 +460,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       return !result.conflict;
     },
     onQuoteSelection: (selection) => quoteSelection(selection),
+    onOpenInBrowser: (path) => rightSidebarStore.openLocalFile(path),
     onPickFile: () => void rightSidebarStore.openPickedFile(),
     onNewPage: () => rightSidebarStore.newPage(),
     onShowHome: () => rightSidebarStore.showHome(),

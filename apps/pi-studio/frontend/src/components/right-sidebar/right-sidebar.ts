@@ -64,6 +64,8 @@ export type RightSidebarCallbacks = {
   onFullscreenChange(fullscreen: boolean): void;
   /** Absolute path of a workspace-relative path, used for tooltips. */
   resolvePath(relative: string): string;
+  /** Opens a workspace page in the browser panel. */
+  onOpenInBrowser(path: string): void;
 };
 
 export type RightSidebarOptions = {
@@ -249,6 +251,7 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
     onDirtyChange: callbacks.onDirtyChange,
     onSaveFile: callbacks.onSaveFile,
     onQuoteSelection: callbacks.onQuoteSelection,
+    onOpenInBrowser: callbacks.onOpenInBrowser,
     resolvePath: callbacks.resolvePath,
   });
   const browserView = createRightSidebarBrowser({

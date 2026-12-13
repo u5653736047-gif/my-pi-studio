@@ -2,6 +2,19 @@ export type RightSidebarView = "changes" | "files" | "browser" | "info";
 
 export type GitViewMode = "changes" | "history";
 
+/** One workspace HTML file the browser panel renders through the local page
+ * service. */
+export type LocalPageInfo = {
+  /** Loopback address the frame loads. */
+  url: string;
+  /** Loopback address shared by every file of one workspace. */
+  baseUrl: string;
+  exists: boolean;
+  title: string;
+  /** Modification time in Unix milliseconds. */
+  modTime: number;
+};
+
 export interface GitFileChange {
   path: string;
   original?: string;

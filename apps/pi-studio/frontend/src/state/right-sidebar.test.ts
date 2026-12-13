@@ -12,6 +12,9 @@ import {
   gitStatusClass,
   groupGitChanges,
   isAbsoluteFileKey,
+  isLocalPageUrl,
+  localPagePath,
+  localPageUrl,
   navigateBrowserPage,
   normalizeBrowserAddress,
   openFileTab,
@@ -203,5 +206,16 @@ assertEqual(normalizeBrowserAddress("file:///C:/Windows"), null, "rejects file a
 assertEqual(normalizeBrowserAddress("not a url"), null, "rejects text with spaces");
 assertEqual(normalizeBrowserAddress("word"), null, "rejects a bare word");
 assertEqual(normalizeBrowserAddress(""), null, "rejects an empty address");
+
+assertEqual(localPageUrl("D:\\repo\\docs\\report.html"), "file:///D:/repo/docs/report.html", "builds a file address");
+assertEqual(isLocalPageUrl("file:///D:/repo/a.html"), true, "recognizes a local page address");
+assertEqual(isLocalPageUrl("https://example.com/"), false, "keeps a remote address remote");
+assertEqual(localPagePath("file:///D:/repo/docs/report.html"), "D:\\repo\\docs\\report.html", "reads the path behind a local address");
+assertEqual(localPagePath("https://example.com/"), "", "reads no path from a remote address");
+assertEqual(
+  localPagePath(localPageUrl("D:\\repo\\周报 改动.html")),
+  "D:\\repo\\周报 改动.html",
+  "keeps a path with non ascii characters and a space",
+);
 
 console.log("right sidebar state tests passed");

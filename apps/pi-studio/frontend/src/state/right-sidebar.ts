@@ -294,6 +294,27 @@ export function closeBrowserPage(
   return { pages: next, activeId: next[index]?.id ?? next[index - 1]?.id ?? null };
 }
 
+/** The address the browser panel shows for a workspace file. */
+export function localPageUrl(absolutePath: string): string {
+  const normalized = absolutePath.replaceAll("\\", "/");
+  return `file:///${normalized.replace(/^\/+/, "")}`;
+}
+
+/** True for the address of a workspace file the local page service renders. */
+export function isLocalPageUrl(url: string): boolean {
+  return url.toLowerCase().startsWith("file://");
+}
+
+/** The Windows path behind a local page address, or an empty string. */
+export function localPagePath(url: string): string {
+  if (!isLocalPageUrl(url)) return "";
+  try {
+    return decodeURIComponent(new URL(url).pathname).replace(/^\/+/, "").replace(/\//g, "\\");
+  } catch {
+    return "";
+  }
+}
+
 export function browserHostTitle(url: string): string {
   try {
     return new URL(url).host;

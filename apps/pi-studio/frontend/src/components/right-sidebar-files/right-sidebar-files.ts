@@ -78,6 +78,8 @@ export type RightSidebarFilesCallbacks = {
   /** False when the composer refused the reference. */
   onQuoteSelection(selection: FileSelection): boolean;
   resolvePath(relative: string): string;
+  /** Opens a workspace page in the browser panel. */
+  onOpenInBrowser(path: string): void;
 };
 
 export type RightSidebarFilesView = {
@@ -86,6 +88,11 @@ export type RightSidebarFilesView = {
 };
 
 const maxSearchResults = 200;
+
+/** HTML files can open in the browser panel, which renders them. */
+function isHtmlPath(path: string): boolean {
+  return /\.(html|htm)$/i.test(path);
+}
 
 /** Markdown files can show a rendered preview next to the source. */
 function isMarkdownPath(path: string): boolean {
@@ -1119,6 +1126,7 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
       editor.error,
       editor.hasSelection ? "selection" : "",
       quoteAllowed ? "quote" : "",
+      isHtmlPath(editor.path) ? "browser" : "",
     ].join("|");
     if (key === editor.headerKey) return;
     editor.headerKey = key;
@@ -1145,6 +1153,10 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
       const preview = createIconButton(toggle.icon, toggle.label, () => callbacks.onTogglePreview(editor.path));
       preview.setAttribute("aria-pressed", String(previewOn));
       header.append(preview);
+    }
+
+    if (isHtmlPath(editor.path) && !isAbsoluteFileKey(editor.path)) {
+      header.append(createIconButton("globe", "在浏览器中打开", () => callbacks.onOpenInBrowser(editor.path)));
     }
 
     const quote = createIconButton("message-square-text", "引用选中内容到会话", () => quoteSelection(editor));

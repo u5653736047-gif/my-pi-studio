@@ -8,6 +8,22 @@
   margin: 0 4px;
 }
 
+.right-sidebar-browser-local-badge {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  corner-shape: round;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.right-sidebar-browser-local-badge[hidden] {
+  display: none;
+}
+
 .right-sidebar-browser-message {
   flex: 0 0 auto;
   padding: 0 12px 6px;

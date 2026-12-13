@@ -37,6 +37,9 @@ type Service struct {
 	runtime        *hostProcess
 	settingsLogins map[string]string
 
+	localPagesMu sync.Mutex
+	localPages   *localPageHost
+
 	OnSessionInfo     func(SessionInfo)
 	OnSessionEvent    func(SessionEvent)
 	OnAuthPrompt      func(AuthPromptRequest)

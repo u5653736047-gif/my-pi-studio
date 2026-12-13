@@ -162,6 +162,19 @@ export interface GitStatus {
   changes: GitFileChange[];
 }
 
+/**
+ * LocalPageInfo describes a workspace HTML file the browser panel shows. URL is
+ * the loopback address the frame loads; BaseURL is the same for every file of
+ * the workspace, so the frontend asks for it once per workspace.
+ */
+export interface LocalPageInfo {
+  url: string;
+  baseUrl: string;
+  exists: boolean;
+  title: string;
+  modTime: number;
+}
+
 export interface ModelInfo {
   id: string;
   name: string;
@@ -444,6 +457,11 @@ export const Studio = {
    * being shown inside the app.
    */
   probeBrowserPage: bind<[string], BrowserPageInfo>("Studio.ProbeBrowserPage", (raw: string) => [raw]),
+  /**
+   * ProbeLocalPage resolves one workspace file to the loopback address the
+   * browser panel loads, and reads the page title and modification time.
+   */
+  probeLocalPage: bind<[string, string], LocalPageInfo>("Studio.ProbeLocalPage", (projectPath: string, relativePath: string) => [projectPath, relativePath]),
   projectSessions: bind<[string], SessionInfo[]>("Studio.ProjectSessions", (projectPath: string) => [projectPath]),
   /**
    * ReadExternalFile reads one file the user picked in a system dialog as

@@ -4,6 +4,7 @@ import type {
   GitDiff,
   GitHistory,
   GitStatus,
+  LocalPageInfo,
   WorkspaceFileContent,
   WorkspaceFiles,
   WorkspaceFileWrite,
@@ -44,7 +45,7 @@ function rejectNext<T>(queue: Deferred<T>[], reason: unknown): void {
   next.reject(reason);
 }
 
-type RequestName = "status" | "diff" | "history" | "commitFiles" | "files" | "content" | "external" | "probe" | "pick" | "write";
+type RequestName = "status" | "diff" | "history" | "commitFiles" | "files" | "content" | "external" | "probe" | "local" | "pick" | "write";
 
 class FakeSource implements RightSidebarDataSource {
   readonly status: Deferred<GitStatus>[] = [];
@@ -55,6 +56,7 @@ class FakeSource implements RightSidebarDataSource {
   readonly content: Deferred<WorkspaceFileContent>[] = [];
   readonly external: Deferred<WorkspaceFileContent>[] = [];
   readonly probe: Deferred<BrowserPageInfo>[] = [];
+  readonly local: Deferred<LocalPageInfo>[] = [];
   readonly write: Deferred<WorkspaceFileWrite>[] = [];
   picked = "";
   readonly calls: Record<RequestName, number> = {
@@ -66,6 +68,7 @@ class FakeSource implements RightSidebarDataSource {
     content: 0,
     external: 0,
     probe: 0,
+    local: 0,
     pick: 0,
     write: 0,
   };
@@ -116,6 +119,10 @@ class FakeSource implements RightSidebarDataSource {
 
   probeBrowserPage(): Promise<BrowserPageInfo> {
     return this.take(this.probe, "probe");
+  }
+
+  probeLocalPage(): Promise<LocalPageInfo> {
+    return this.take(this.local, "local");
   }
 }
 
@@ -277,6 +284,44 @@ assertEqual(store.snapshot().browser.pages.length, 2, "adds a page");
 assertEqual(store.snapshot().browser.activePageId, 2, "activates the new page");
 store.closePage(2);
 assertEqual(store.snapshot().browser.activePageId, 1, "falls back to the remaining page");
+
+store.openLocalFile("docs/report.html");
+assertEqual(store.snapshot().view, "browser", "shows the browser panel for a local page");
+assertEqual(store.snapshot().open, true, "opens the panel for a local page");
+assertEqual(
+  store.snapshot().browser.pages.at(-1)?.entries.at(-1),
+  "file:///D:/repo/docs/report.html",
+  "addresses a workspace file with a file url",
+);
+assertEqual(source.calls.local, 1, "asks the local page service for the file");
+resolveNext(source.local, {
+  url: "http://127.0.0.1:9000/token/docs/report.html",
+  baseUrl: "http://127.0.0.1:9000/token/",
+  exists: true,
+  title: "周报",
+  modTime: 5,
+});
+await flush();
+const localProbe = store.snapshot().browser.probes["file:///D:/repo/docs/report.html"];
+assertEqual(localProbe?.src, "http://127.0.0.1:9000/token/docs/report.html", "uses the loopback address in the frame");
+assertEqual(localProbe?.frameable, true, "frames an existing workspace file");
+assertEqual(localProbe?.missing, false, "marks an existing file present");
+assertEqual(store.snapshot().browser.pages.at(-1)?.title, "周报", "uses the page title");
+
+store.reloadPage();
+assertEqual(source.calls.local, 2, "probes a local page again on reload");
+resolveNext(source.local, {
+  url: "http://127.0.0.1:9000/token/docs/report.html",
+  baseUrl: "http://127.0.0.1:9000/token/",
+  exists: false,
+  title: "",
+  modTime: 0,
+});
+await flush();
+const missingProbe = store.snapshot().browser.probes["file:///D:/repo/docs/report.html"];
+assertEqual(missingProbe?.missing, true, "marks a file that left the disk");
+assertEqual(missingProbe?.frameable, false, "stops framing a missing file");
+assertEqual(missingProbe?.title, "report.html", "falls back to the file name");
 
 store.toggleView("files");
 assertEqual(source.calls.files, 1, "loads the file list when the files view opens");

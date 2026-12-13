@@ -1,6 +1,6 @@
 import "./right-sidebar-browser.css";
 
-import { browserPageUrl, type BrowserPage } from "../../state/right-sidebar";
+import { browserPageUrl, isLocalPageUrl, localPagePath, type BrowserPage } from "../../state/right-sidebar";
 import type { RightSidebarState } from "../../state/right-sidebar-store";
 import { createIcon } from "../icon/icon";
 import { createEmptyState, createIconButton } from "../right-sidebar/right-sidebar-parts";
@@ -65,7 +65,11 @@ export function createRightSidebarBrowser(callbacks: RightSidebarBrowserCallback
   const external = createIconButton("external-link", "在系统浏览器中打开", () => {
     if (lastUrl) callbacks.onOpenExternal(lastUrl);
   });
-  bar.append(back, forward, reload, addressBox, external);
+  const localBadge = document.createElement("span");
+  localBadge.className = "right-sidebar-browser-local-badge";
+  localBadge.textContent = "本地文件";
+  localBadge.hidden = true;
+  bar.append(back, forward, reload, addressBox, localBadge, external);
 
   const message = document.createElement("div");
   message.className = "right-sidebar-browser-message";
@@ -108,13 +112,13 @@ export function createRightSidebarBrowser(callbacks: RightSidebarBrowserCallback
     if (href && href !== "about:blank") callbacks.onPageLoaded(id, href);
   }
 
-  function frameFor(page: BrowserPage, url: string, reloadToken: number): HTMLIFrameElement {
+  function frameFor(page: BrowserPage, url: string, reloadToken: number, src: string): HTMLIFrameElement {
     let entry = frames.get(page.id);
     if (!entry) {
       const frame = document.createElement("iframe");
       frame.className = "right-sidebar-browser-frame";
       frame.setAttribute("title", "页面预览");
-      frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads");
+      frame.setAttribute("sandbox", frameSandbox(url));
       frame.setAttribute("referrerpolicy", "no-referrer");
       frame.hidden = true;
       frame.addEventListener("load", () => reportFrame(page.id, frame));
@@ -122,12 +126,22 @@ export function createRightSidebarBrowser(callbacks: RightSidebarBrowserCallback
       entry = { frame, url: "", reload: -1 };
       frames.set(page.id, entry);
     }
-    if (entry.url !== url || entry.reload !== reloadToken) {
-      entry.url = url;
+    if (entry.url !== src || entry.reload !== reloadToken) {
+      entry.url = src;
       entry.reload = reloadToken;
-      entry.frame.src = url;
+      entry.frame.setAttribute("sandbox", frameSandbox(url));
+      entry.frame.src = src;
     }
     return entry.frame;
+  }
+
+  /** A workspace file runs in a tighter sandbox than a remote page: no popups,
+   * no modals, no downloads. It keeps its own loopback origin, which is a
+   * different origin from the app, so a module script and a relative fetch
+   * still work. */
+  function frameSandbox(url: string): string {
+    if (isLocalPageUrl(url)) return "allow-scripts allow-same-origin allow-forms";
+    return "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
   }
 
   function createHome(recent: string[]): HTMLElement {
@@ -169,6 +183,15 @@ export function createRightSidebarBrowser(callbacks: RightSidebarBrowserCallback
     return state;
   }
 
+  function createMissing(url: string): HTMLElement {
+    const state = document.createElement("div");
+    state.className = "right-sidebar-browser-state";
+    const target = localPagePath(url) || url;
+    const card = createEmptyState("file-text", "文件不存在", `这个文件已不在工作区里 · ${target}`);
+    state.append(card);
+    return state;
+  }
+
   function createBlocked(url: string, reason: string): HTMLElement {
     const state = document.createElement("div");
     state.className = "right-sidebar-browser-state";
@@ -198,10 +221,15 @@ export function createRightSidebarBrowser(callbacks: RightSidebarBrowserCallback
     back.disabled = !page || page.index <= 0;
     forward.disabled = !page || page.index >= page.entries.length - 1;
     reload.disabled = !url;
-    external.disabled = !url;
-    const secure = url.startsWith("https://");
+    // The system browser cannot open a workspace file safely, so the panel
+    // keeps it.
+    external.disabled = !url || isLocalPageUrl(url);
+    external.hidden = isLocalPageUrl(url);
+    const local = isLocalPageUrl(url);
+    const secure = !local && url.startsWith("https://");
     secureIcon.hidden = !secure;
     plainIcon.hidden = secure;
+    localBadge.hidden = !local;
     if (document.activeElement !== address || url !== lastUrl) address.value = url;
     lastUrl = url;
     address.title = url;
@@ -220,8 +248,9 @@ export function createRightSidebarBrowser(callbacks: RightSidebarBrowserCallback
       const probe = itemUrl ? browser.probes[itemUrl] : undefined;
       const frameable = Boolean(itemUrl) && Boolean(probe) && probe?.loading === false && probe?.frameable === true;
       if (!frameable) continue;
+      const src = probe?.src && isLocalPageUrl(itemUrl) ? probe.src : itemUrl;
       liveIds.add(item.id);
-      const frame = frameFor(item, itemUrl, browser.reloadToken);
+      const frame = frameFor(item, itemUrl, browser.reloadToken, src);
       frame.hidden = item.id !== activeId;
     }
     for (const [id, entry] of frames) {
@@ -237,6 +266,7 @@ export function createRightSidebarBrowser(callbacks: RightSidebarBrowserCallback
     } else {
       const probe = browser.probes[url];
       if (!probe || probe.loading) content = createLoading();
+      else if (probe.missing) content = createMissing(url);
       else if (!probe.frameable) content = createBlocked(url, probe.reason);
     }
     if (content) overlay.replaceChildren(content);

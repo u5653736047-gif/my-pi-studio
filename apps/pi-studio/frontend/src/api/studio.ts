@@ -45,6 +45,7 @@ import type {
   GitHistory,
   GitRef,
   GitStatus,
+  LocalPageInfo,
   WorkspaceFileContent,
   WorkspaceImage,
   WorkspaceFiles,
@@ -158,6 +159,9 @@ export const studioApi = {
   pickWorkspaceFile: () => Studio.pickWorkspaceFile(),
   async probeBrowserPage(raw: string): Promise<BrowserPageInfo> {
     return toBrowserPageInfo(await Studio.probeBrowserPage(raw));
+  },
+  async probeLocalPage(projectPath: string, path: string): Promise<LocalPageInfo> {
+    return Studio.probeLocalPage(projectPath, path);
   },
   async readExternalFile(path: string): Promise<WorkspaceFileContent> {
     return toWorkspaceFileContent(await Studio.readExternalFile(path));
