@@ -5,7 +5,14 @@ import { errorText } from "../../lib/errors";
 import type { PromptAttachment } from "../../models/prompt-attachment";
 import type { PromptReference } from "../../models/prompt-reference";
 import { mergePromptAttachments } from "../../state/prompt-attachments";
-import { canAddReferences, mergePromptReferences, referenceLabel } from "../../state/prompt-references";
+import {
+  canAddReferences,
+  maxTotalReferenceBytes,
+  mergePromptReferences,
+  referenceFileName,
+  referenceLabel,
+  referenceTotalBytes,
+} from "../../state/prompt-references";
 import {
   filterSlashCommands,
   findSlashCommandQuery,
@@ -32,6 +39,8 @@ export type PromptComposerCallbacks = {
   onPickFiles(): Promise<PromptAttachment[]>;
   onPickFolders(): Promise<PromptAttachment[]>;
   onCommand(command: AppSlashCommandId): Promise<void>;
+  /** Opens the file a reference card points at. */
+  onOpenReference(reference: PromptReference): void;
 };
 
 export type PromptComposerView = {
@@ -343,62 +352,105 @@ export function createPromptComposer(
     input.focus();
   }
 
-  function setReferenceNote(id: string, note: string): void {
-    const next = currentReferences().map((reference) => {
-      if (reference.id !== id) return reference;
-      const trimmed = note.trim();
-      return trimmed.length > 0 ? { ...reference, note: trimmed } : { ...reference, note: undefined };
-    });
-    referenceDrafts.set(currentDraftKey, next);
+  function clearReferences(): void {
+    referenceDrafts.delete(currentDraftKey);
+    renderReferences();
+    updateSendButton();
+    input.focus();
+  }
+
+  function formatKilobytes(bytes: number): string {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  /** Everything a card hides: path, lines, source, a peek at the text, the
+   * note. The prompt still carries all of it. */
+  function referenceTooltip(reference: PromptReference): string {
+    const parts = [
+      `${reference.relativePath || reference.path}:${reference.startLine}-${reference.endLine}`,
+      "选区",
+    ];
+    if (reference.unsaved) parts.push("未保存");
+    if (reference.truncated) parts.push("已截断");
+    const preview = reference.text.trim().replace(/\s+/g, " ").slice(0, 120);
+    if (preview) parts.push(preview);
+    if (reference.note) parts.push(`备注：${reference.note}`);
+    return parts.join(" · ");
   }
 
   function renderReferences(): void {
     const items = currentReferences();
     referenceList.hidden = items.length === 0;
     referenceList.replaceChildren();
-    for (const reference of items) referenceList.append(createReferenceChip(reference));
+    if (items.length === 0) return;
+
+    const bytes = referenceTotalBytes(items);
+    const sizeText = `${formatKilobytes(bytes)} / ${formatKilobytes(maxTotalReferenceBytes)}`;
+
+    const head = document.createElement("div");
+    head.className = "prompt-composer-references-head";
+    const title = document.createElement("strong");
+    title.textContent = `引用 ${items.length}`;
+    const total = document.createElement("span");
+    total.textContent = `· 共 ${sizeText}`;
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "prompt-composer-references-clear";
+    clear.textContent = "全部移除";
+    clear.disabled = !currentCanEdit;
+    clear.addEventListener("click", () => clearReferences());
+    head.append(title, total, clear);
+
+    const row = document.createElement("div");
+    row.className = "prompt-composer-references-row";
+    for (const reference of items) row.append(createReferenceCard(reference));
+
+    const size = document.createElement("div");
+    size.className = "prompt-composer-references-size";
+    if (bytes >= maxTotalReferenceBytes * 0.85) size.classList.add("warn");
+    const sizeLabel = document.createElement("span");
+    sizeLabel.textContent = sizeText;
+    const bar = document.createElement("span");
+    bar.className = "prompt-composer-references-size-bar";
+    const fill = document.createElement("span");
+    fill.className = "prompt-composer-references-size-fill";
+    fill.style.width = `${Math.min(100, (bytes / maxTotalReferenceBytes) * 100)}%`;
+    bar.append(fill);
+    size.append(sizeLabel, bar);
+
+    referenceList.append(head, row, size);
   }
 
-  function createReferenceChip(reference: PromptReference): HTMLSpanElement {
-    const chip = document.createElement("span");
-    chip.className = "prompt-composer-reference-chip";
-    chip.title = `${reference.path}:${reference.startLine}-${reference.endLine}`;
+  function createReferenceCard(reference: PromptReference): HTMLElement {
+    const card = document.createElement("div");
+    card.className = "prompt-composer-reference-card";
+    card.title = referenceTooltip(reference);
 
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "prompt-composer-reference-card-open";
+    open.setAttribute("aria-label", `打开 ${referenceLabel(reference)}`);
     const icon = document.createElement("span");
-    icon.className = "prompt-composer-reference-chip-icon";
+    icon.className = "prompt-composer-reference-card-icon";
     icon.setAttribute("aria-hidden", "true");
-    icon.append(createIcon("message-square-text"));
-
-    const label = document.createElement("span");
-    label.className = "prompt-composer-reference-chip-label";
-    const suffix = `${reference.unsaved ? "（未保存）" : ""}${reference.truncated ? "（已截断）" : ""}`;
-    label.textContent = `${referenceLabel(reference)}${suffix}`;
-
-    const note = document.createElement("input");
-    note.type = "text";
-    note.className = "prompt-composer-reference-note";
-    note.placeholder = "添加备注";
-    note.value = reference.note ?? "";
-    note.disabled = !currentCanEdit;
-    note.setAttribute("aria-label", `${referenceLabel(reference)} 的备注`);
-    note.addEventListener("input", () => setReferenceNote(reference.id, note.value));
-    note.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter") return;
-      event.preventDefault();
-      input.focus();
-    });
+    icon.append(createIcon("file-text"));
+    const name = document.createElement("span");
+    name.className = "prompt-composer-reference-card-name";
+    name.textContent = referenceFileName(reference);
+    open.append(icon, name);
+    open.addEventListener("click", () => callbacks.onOpenReference(reference));
 
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "prompt-composer-attachment-remove";
+    remove.className = "prompt-composer-reference-card-remove";
     remove.setAttribute("aria-label", `移除引用 ${referenceLabel(reference)}`);
     remove.title = "移除";
     remove.disabled = !currentCanEdit;
     remove.append(createIcon("x"));
     remove.addEventListener("click", () => removeReference(reference.id));
 
-    chip.append(icon, label, note, remove);
-    return chip;
+    card.append(open, remove);
+    return card;
   }
 
   function renderAttachments(): void {

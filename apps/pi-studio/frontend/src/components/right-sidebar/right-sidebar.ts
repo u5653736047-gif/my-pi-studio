@@ -17,6 +17,10 @@ import { createIcon, type IconName } from "../icon/icon";
 import { createRightSidebarBrowser } from "../right-sidebar-browser/right-sidebar-browser";
 import { createRightSidebarFiles, type FileSelection } from "../right-sidebar-files/right-sidebar-files";
 import { createRightSidebarGit } from "../right-sidebar-git/right-sidebar-git";
+import {
+  createRightSidebarInfo,
+  type RightSidebarInfoState,
+} from "../right-sidebar-info/right-sidebar-info";
 import { createIconButton } from "./right-sidebar-parts";
 
 /** Fallback for the fullscreen slide when no transition event arrives. */
@@ -42,7 +46,7 @@ export type RightSidebarCallbacks = {
   onToggleLock(path: string): void;
   onDirtyChange(path: string, dirty: boolean): void;
   onSaveFile(path: string, text: string, overwrite: boolean): Promise<boolean>;
-  onQuoteSelection(selection: FileSelection): void;
+  onQuoteSelection(selection: FileSelection): boolean;
   onPickFile(): void;
   onNewPage(): void;
   onShowHome(): void;
@@ -72,6 +76,8 @@ export type RightSidebarOptions = {
 export type RightSidebarPanel = {
   element: HTMLElement;
   render(state: RightSidebarState): void;
+  /** Draws the session information page, which needs session data. */
+  renderInfo(state: RightSidebarInfoState): void;
 };
 
 type TabOptions = {
@@ -258,7 +264,9 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
     onOpenExternal: callbacks.onOpenExternal,
   });
 
-  content.append(header, gitView.element, filesView.element, browserView.element);
+  const infoView = createRightSidebarInfo({ onOpenFile: callbacks.onOpenFile });
+
+  content.append(header, gitView.element, filesView.element, browserView.element, infoView.element);
   element.append(handle, content);
 
   bindTabStrip(fileTabs, (action, key) => {
@@ -431,6 +439,7 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
     gitView.element.hidden = view !== "changes";
     filesView.element.hidden = view !== "files";
     browserView.element.hidden = view !== "browser";
+    infoView.element.hidden = view !== "info";
 
     if (changeCount) {
       changeCount.textContent = String(gitChangeCount(state.git.status));
@@ -504,5 +513,5 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
     exitFullscreen();
   });
 
-  return { element, render };
+  return { element, render, renderInfo: (state) => infoView.render(state) };
 }

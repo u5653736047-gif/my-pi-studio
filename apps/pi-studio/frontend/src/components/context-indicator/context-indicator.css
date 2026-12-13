@@ -198,6 +198,23 @@
   line-height: var(--leading-ui);
 }
 
+.context-indicator-details {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+  text-align: left;
+}
+
+.context-indicator-details:hover {
+  color: var(--text);
+}
+
 .context-indicator-row strong {
   color: var(--text-soft);
   font-variant-numeric: tabular-nums;

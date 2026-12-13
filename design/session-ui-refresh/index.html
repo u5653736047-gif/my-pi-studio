@@ -1,0 +1,4203 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>Pi Studio · 会话界面设计稿（8 项）</title>
+<!--
+  Pi Studio 会话界面设计稿：左侧会话列表与运行状态、工具调用卡片、跳转最新消息、
+  文件查看与注释、会话信息页、输入框引用、粘贴图片、浏览器渲染本地 HTML。
+
+  单文件，不依赖外链与构建，双击即可打开。
+  产品界面沿用产品里的 class 命名和 tokens.css 的变量；本稿新增的元素使用所在组件前缀，
+  设计稿外层（顶部深色条、分节标题、说明块）统一使用 draft- 前缀，不属于产品界面。
+  文案均为占位内容，不是真实数据。
+-->
+<style>
+/* ========== 设计稿外层（不属于产品） ========== */
+:root {
+  --draft-page: #f6f6f7;
+  --draft-ink: #16161a;
+  --draft-ink-soft: #4a4a55;
+  --draft-ink-muted: #77777f;
+  --draft-line: #e0e0e4;
+  --draft-card: #ffffff;
+  --draft-accent: #2f6fb3;
+  --draft-new: #1f7a5a;
+}
+:root[data-theme="dark"] {
+  --draft-page: #131315;
+  --draft-ink: #ededf0;
+  --draft-ink-soft: #b6b6bf;
+  --draft-ink-muted: #85858f;
+  --draft-line: #2c2c31;
+  --draft-card: #1b1b1f;
+  --draft-accent: #79aede;
+  --draft-new: #5fd0a4;
+}
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  background: var(--draft-page);
+  color: var(--draft-ink);
+  font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+code, pre, kbd, samp {
+  font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.draft-bar {
+  position: sticky;
+  top: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 46px;
+  padding: 0 14px;
+  overflow-x: auto;
+  border-bottom: 1px solid #000;
+  background: #101012;
+  color: #9c9ca6;
+  font-size: 12px;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+.draft-bar::-webkit-scrollbar { display: none; }
+
+.draft-bar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #f2f2f4;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.draft-bar-badge {
+  padding: 1px 6px;
+  border: 1px solid #34343a;
+  border-radius: 999px;
+  color: #8d8d97;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.draft-bar-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.draft-bar-nav::-webkit-scrollbar { display: none; }
+
+.draft-bar-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: #9c9ca6;
+  text-decoration: none;
+}
+.draft-bar-nav a:hover { background: #212127; color: #f2f2f4; }
+.draft-bar-nav a.on { background: #2c2c33; color: #fff; }
+.draft-bar-nav b { color: #6f6f79; font-weight: 600; font-variant-numeric: tabular-nums; }
+.draft-bar-nav a.on b { color: #b9b9c4; }
+
+.draft-bar-spacer { flex: 1 1 auto; }
+
+.draft-bar button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #34343a;
+  border-radius: 7px;
+  background: #1a1a1f;
+  color: #d6d6dc;
+  font: inherit;
+  cursor: pointer;
+}
+.draft-bar button:hover { background: #26262c; color: #fff; }
+.draft-bar button[aria-pressed="true"] { border-color: #4a4a54; background: #33333b; color: #fff; }
+
+.draft-page {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 34px 28px 96px;
+}
+
+.draft-hero {
+  display: grid;
+  gap: 14px;
+  padding: 26px 28px;
+  border: 1px solid var(--draft-line);
+  border-radius: 18px;
+  background: var(--draft-card);
+}
+
+.draft-hero h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.draft-hero p { margin: 0; max-width: 74ch; color: var(--draft-ink-soft); }
+
+.draft-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  color: var(--draft-ink-muted);
+  font-size: 12px;
+}
+.draft-hero-meta span { display: inline-flex; align-items: center; gap: 6px; }
+.draft-hero-meta i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--draft-new);
+}
+
+.draft-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--draft-line);
+  color: var(--draft-ink-muted);
+  font-size: 12px;
+}
+.draft-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.draft-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; }
+
+.draft-section {
+  margin-top: 52px;
+  scroll-margin-top: 64px;
+}
+
+.draft-section-head {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 10px 12px;
+  align-items: start;
+}
+
+.draft-num {
+  display: grid;
+  grid-row: span 2;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--draft-line);
+  border-radius: 9px;
+  background: var(--draft-card);
+  color: var(--draft-ink-muted);
+  font-size: 12.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.draft-section h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 640;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.draft-section-quote {
+  margin: 6px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--draft-line);
+  color: var(--draft-ink-muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.draft-stage {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--draft-line);
+  border-radius: 18px;
+  background:
+    linear-gradient(0deg, color-mix(in srgb, var(--draft-page) 60%, var(--draft-card)), var(--draft-card));
+}
+
+.draft-stage-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 2px 10px;
+  color: var(--draft-ink-muted);
+  font-size: 12px;
+}
+.draft-stage-label strong { color: var(--draft-ink-soft); font-weight: 600; }
+.draft-stage-label .draft-stage-hint { margin-left: auto; }
+
+.draft-ctrl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 2px 12px;
+  font-size: 12px;
+  color: var(--draft-ink-muted);
+}
+.draft-ctrl-label { margin-right: 2px; }
+
+.draft-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--draft-line);
+  border-radius: 9px;
+  background: var(--draft-page);
+}
+.draft-seg button {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--draft-ink-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.draft-seg button:hover { color: var(--draft-ink); }
+.draft-seg button[aria-pressed="true"] {
+  background: var(--draft-card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+  color: var(--draft-ink);
+  font-weight: 550;
+}
+
+.draft-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--draft-line);
+  border-radius: 8px;
+  background: var(--draft-card);
+  color: var(--draft-ink-soft);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.draft-btn:hover { border-color: var(--draft-ink-muted); color: var(--draft-ink); }
+.draft-btn[aria-pressed="true"] { border-color: var(--draft-accent); color: var(--draft-accent); }
+
+.draft-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.draft-tag--old { background: color-mix(in srgb, var(--draft-ink-muted) 16%, transparent); color: var(--draft-ink-muted); }
+.draft-tag--new { background: color-mix(in srgb, var(--draft-new) 16%, transparent); color: var(--draft-new); }
+
+.draft-compare {
+  display: grid;
+  gap: 14px;
+}
+.draft-compare-item > .draft-compare-cap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+  color: var(--draft-ink-soft);
+  font-size: 12px;
+}
+.draft-compare-cap em { color: var(--draft-ink-muted); font-style: normal; }
+
+.draft-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.draft-note {
+  padding: 12px 14px;
+  border: 1px solid var(--draft-line);
+  border-radius: 12px;
+  background: var(--draft-card);
+}
+.draft-note h3 {
+  margin: 0 0 8px;
+  color: var(--draft-ink-soft);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.draft-note ul, .draft-note ol { margin: 0; padding-left: 17px; color: var(--draft-ink-soft); font-size: 12.5px; line-height: 1.62; }
+.draft-note li + li { margin-top: 5px; }
+.draft-note strong { color: var(--draft-ink); font-weight: 600; }
+.draft-note code {
+  padding: 0 4px;
+  border: 1px solid var(--draft-line);
+  border-radius: 4px;
+  background: var(--draft-page);
+  color: var(--draft-ink-soft);
+  font-size: 11.5px;
+}
+
+.draft-note--open {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--draft-accent) 45%, var(--draft-line));
+}
+.draft-note--open h3 { color: var(--draft-accent); }
+
+/* ========== tokens.css（照抄产品） ========== */
+:root {
+  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Noto Sans SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, "Noto Sans SC", monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-code: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --leading-tight: 1.35;
+  --leading-ui: 1.45;
+  --leading-code: 1.6;
+  --leading-prose: 1.72;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --bg: #f8f8f8;
+  --bg-soft: #f1f1f1;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #f3f3f3;
+  --text: #1c1c1c;
+  --text-soft: #525252;
+  --muted: #737373;
+  --line: #e4e4e4;
+  --line-strong: #d0d0d0;
+  --accent: #262626;
+  --accent-strong: #171717;
+  --accent-contrast: #ffffff;
+  --success: #237a57;
+  --warning: #a15c07;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --running: #2563eb;
+  --shadow-small: 0 1px 2px rgb(0 0 0 / 5%), 0 4px 16px rgb(0 0 0 / 4%);
+  --shadow-large: 0 18px 60px rgb(0 0 0 / 16%);
+  --radius-xsmall: 4px;
+  --radius-small: 8px;
+  --radius-medium: 12px;
+  --radius-large: 16px;
+  --radius-xlarge: 24px;
+  --radius-pill: 999px;
+  --radius-round: 50%;
+  --navigation-rail-width: 48px;
+  --top-navigation-height: 40px;
+  /* 设计稿新增：上下文分块配色，深浅两套都压得很低饱和 */
+  --ctx-system: #3f3f46;
+  --ctx-user: #2f6fb3;
+  --ctx-agent: #2f8f83;
+  --ctx-tool: #b08324;
+  --ctx-skills: #7a6bb5;
+  --ctx-free: #d6d6d9;
+}
+:root[data-theme="dark"] {
+  --bg: #181818;
+  --bg-soft: #1f1f1f;
+  --surface: #262626;
+  --surface-raised: #2b2b2b;
+  --surface-muted: #1c1c1c;
+  --text: #ececec;
+  --text-soft: #b8b8b8;
+  --muted: #8a8a8a;
+  --line: #2f2f2f;
+  --line-strong: #404040;
+  --accent: #e5e5e5;
+  --accent-strong: #ffffff;
+  --accent-contrast: #171717;
+  --success: #5bbd8a;
+  --warning: #e0a64b;
+  --danger: #ef7d73;
+  --danger-soft: #3a2020;
+  --running: #6ea8fe;
+  --shadow-small: 0 1px 2px rgb(0 0 0 / 24%), 0 4px 16px rgb(0 0 0 / 18%);
+  --shadow-large: 0 18px 64px rgb(0 0 0 / 48%);
+  --ctx-system: #d8d8dc;
+  --ctx-user: #6ea8fe;
+  --ctx-agent: #5fd3bd;
+  --ctx-tool: #e0a64b;
+  --ctx-skills: #b9a8f0;
+  --ctx-free: #3a3a3d;
+}
+
+/* ========== 产品界面通用（.prod 作用域内） ========== */
+.prod {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
+  font-feature-settings: "cv02" 1, "cv03" 1, "cv04" 1, "cv11" 1;
+  text-rendering: optimizeLegibility;
+}
+.prod *, .prod *::before, .prod *::after { box-sizing: border-box; }
+.prod :where(button) {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.prod svg { display: block; }
+.prod :is(h1, h2, h3, h4, p) { margin: 0; }
+
+.prod-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.prod-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.prod-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.icon-12 { width: 12px; height: 12px; }
+.icon-13 { width: 13px; height: 13px; }
+.icon-14 { width: 14px; height: 14px; }
+.icon-16 { width: 16px; height: 16px; }
+.icon-17 { width: 17px; height: 17px; }
+
+/* ========== 顶部导航 ========== */
+.top-nav {
+  position: relative;
+  display: grid;
+  flex: 0 0 40px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  height: 40px;
+  column-gap: 12px;
+  padding: 0 68px 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-muted);
+  user-select: none;
+}
+.top-nav-leading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.top-nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+.top-nav-brand-logo {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+}
+.top-nav-brand-logo svg { width: 18px; height: 18px; }
+.top-nav-btn {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--muted);
+}
+.top-nav-btn:hover { background: color-mix(in srgb, var(--surface) 72%, transparent); color: var(--text); }
+.top-nav-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--surface) 72%, transparent); color: var(--text); }
+
+.top-nav-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.top-nav-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 300px;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.top-nav-meta {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  overflow: hidden;
+}
+.top-nav-workspace {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 210px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.top-nav-workspace svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.top-nav-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-nav-preset {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 140px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+.top-nav-preset svg { width: 12px; height: 12px; flex: 0 0 auto; }
+
+/* 现状：胶囊状态 */
+.state-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+.state-pill.busy {
+  border-color: color-mix(in srgb, var(--running) 28%, transparent);
+  background: color-mix(in srgb, var(--running) 10%, transparent);
+  color: var(--running);
+}
+.state-pill.error {
+  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* 提案：只在运行中显示一行文字，不画圆点，也不画进度线 */
+.top-nav-state {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-regular);
+}
+.top-nav-state[hidden] { display: none; }
+
+.top-nav-trailing { display: flex; align-items: center; gap: 2px; }
+.top-nav-view-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-round);
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--surface-muted);
+}
+
+/* ========== 左侧会话面板 ========== */
+.sidebar {
+  position: relative;
+  display: flex;
+  flex: 0 0 288px;
+  width: 288px;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--bg-soft);
+}
+.sidebar-inner {
+  display: flex;
+  flex: 0 0 288px;
+  flex-direction: column;
+  width: 288px;
+  height: 100%;
+  min-height: 0;
+}
+.sidebar-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
+.sidebar-title { font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.sidebar-count {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-head-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.sidebar-icon-btn {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.sidebar-icon-btn:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--text); }
+.sidebar-icon-btn svg { width: 15px; height: 15px; }
+
+.sidebar-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  margin: 0 10px 8px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  color: var(--muted);
+}
+.sidebar-search svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.sidebar-search span { font-size: var(--text-sm); }
+
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 10px;
+  overflow: hidden;
+}
+
+.ws-group { margin-bottom: 2px; }
+.ws-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  color: var(--muted);
+  text-align: left;
+}
+.ws-head:hover { background: color-mix(in srgb, var(--surface) 54%, transparent); color: var(--text-soft); }
+.ws-head svg { width: 13px; height: 13px; flex: 0 0 auto; color: var(--muted); }
+.ws-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ws-chevron { margin-left: auto; color: var(--muted); transition: transform 200ms ease; }
+.ws-chevron svg { width: 11px; height: 11px; }
+.ws-add { display: grid; width: 20px; height: 20px; place-items: center; margin-left: 2px; border-radius: 5px; color: var(--muted); }
+.ws-add:hover { background: color-mix(in srgb, var(--surface) 76%, transparent); color: var(--text); }
+.ws-add svg { width: 13px; height: 13px; }
+
+.srow-wrap { position: relative; }
+
+.srow {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.srow:hover { background: color-mix(in srgb, var(--surface) 62%, transparent); }
+.srow.active { border-color: var(--line); background: var(--surface); }
+.srow-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.srow.active .srow-title { font-weight: var(--weight-medium); }
+
+/* 状态只在小圆点里表达，不占一行字 */
+.srow-dot {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-round);
+  background: transparent;
+}
+.srow-dot.unread { background: var(--accent); }
+.srow-dot.busy { background: var(--running); animation: prod-dot 1.6s ease-in-out infinite; }
+.srow-dot.error { background: var(--danger); }
+@keyframes prod-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.srow-more {
+  display: grid;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 18px;
+  place-items: center;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.srow-more svg { width: 14px; height: 14px; }
+.srow-wrap:hover .srow-more { opacity: 1; }
+.srow-more:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text); }
+
+/* 悬浮浮层：默认态不显示，鼠标停 240ms 后从行右侧升起 */
+.srow-pop {
+  position: absolute;
+  z-index: 30;
+  top: 50%;
+  left: calc(100% + 8px);
+  width: 286px;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-medium);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-large);
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-4px, -50%) scale(0.99);
+  transform-origin: left center;
+  transition:
+    opacity 130ms ease 240ms,
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1) 240ms,
+    visibility 0ms linear 240ms;
+  pointer-events: none;
+  white-space: normal;
+}
+.srow-wrap:hover .srow-pop,
+.srow-wrap:focus-within .srow-pop,
+.srow-wrap.pop-pin .srow-pop {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(0, -50%) scale(1);
+  transition-delay: 0ms;
+  pointer-events: auto;
+}
+.srow-pop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.srow-pop-title {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.srow-pop-time {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.srow-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-top: 7px;
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+}
+.srow-pop-row svg { width: 13px; height: 13px; flex: 0 0 auto; color: var(--muted); }
+.srow-pop-row .mono { font-family: var(--font-mono); font-size: 11.5px; }
+.srow-pop-row .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow-pop-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+}
+.srow-pop-note .srow-dot { width: 6px; height: 6px; }
+.srow-pop-note.error { color: var(--danger); }
+.srow-pop-note.error .srow-dot { background: var(--danger); }
+.srow-pop-note.busy { color: var(--running); }
+.srow-pop-note.busy .srow-dot { background: var(--running); }
+
+.sidebar-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* ========== 会话内容 ========== */
+.conv {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.conv-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 12px 24px 8px;
+  overflow: hidden;
+}
+.conv-items { width: min(760px, 100%); margin: 0 auto; }
+.conv-entry { margin: 14px 0; }
+.conv-user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.conv-bubble {
+  max-width: min(680px, 82%);
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-large) var(--radius-large) var(--radius-xsmall) var(--radius-large);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  box-shadow: var(--shadow-small);
+  font-size: var(--text-base);
+  line-height: 1.62;
+  white-space: pre-wrap;
+}
+.conv-time { padding-right: 4px; color: var(--muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.conv-agent { display: grid; grid-template-columns: 31px minmax(0, 1fr); gap: 12px; align-items: start; }
+.conv-marker {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  margin-top: 2px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-small);
+  color: var(--text-soft);
+}
+.conv-marker svg { width: 15px; height: 15px; }
+.conv-body { min-width: 0; }
+.conv-text { margin: 6px 0; font-size: var(--text-base); line-height: var(--leading-prose); color: var(--text); }
+.conv-text strong { font-weight: var(--weight-semibold); }
+.conv-text code {
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xsmall);
+  background: var(--surface-muted);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+/* ========== 输入区 ========== */
+.composer {
+  position: relative;
+  flex: 0 0 auto;
+  width: min(760px, calc(100% - 44px));
+  margin: 0 auto 14px;
+  padding: 12px 12px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-small);
+}
+.composer-input {
+  min-height: 44px;
+  padding: 2px 2px 6px;
+  color: var(--muted);
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+.composer-input.filled { color: var(--text); }
+.composer-input .caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 1.05em;
+  margin-left: 1px;
+  transform: translateY(2px);
+  background: var(--accent);
+  animation: prod-caret 1.06s steps(2, end) infinite;
+}
+@keyframes prod-caret {
+  0%, 45% { opacity: 1; }
+  46%, 100% { opacity: 0; }
+}
+.composer-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.composer-round {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-round);
+}
+.composer-round svg { width: 15px; height: 15px; }
+.composer-round.attach { border-color: var(--line); background: var(--surface); color: var(--text-soft); }
+.composer-round.send { background: var(--accent); color: var(--accent-contrast); box-shadow: 0 1px 2px rgb(0 0 0 / 14%); }
+.composer-round.send svg { width: 16px; height: 16px; }
+.composer-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.composer-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+}
+.composer-model:hover { background: var(--surface-muted); }
+.composer-model svg { width: 12px; height: 12px; color: var(--muted); }
+
+/* ========== 设计稿：预览舞台尺寸 ========== */
+.stage-window {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--draft-line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.stage-app { height: 588px; }
+.stage-conv { height: 470px; display: flex; flex-direction: column; }
+.stage-panels {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.stage-panel-box {
+  display: flex;
+  flex-direction: column;
+  width: 412px;
+  height: 612px;
+  overflow: hidden;
+  border: 1px solid var(--draft-line);
+  border-radius: 12px;
+  background: var(--bg-soft);
+}
+.stage-panel-box > .prod { display: flex; flex: 1; min-height: 0; }
+.stage-panel-box .right-sidebar { display: flex; flex: 1; min-height: 0; width: 100%; }
+.stage-side-note {
+  flex: 1;
+  min-width: 260px;
+  max-width: 620px;
+  color: var(--draft-ink-soft);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.stage-side-note h4 {
+  margin: 0 0 6px;
+  color: var(--draft-ink-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.stage-side-note ol, .stage-side-note ul { margin: 0 0 14px; padding-left: 17px; }
+.stage-side-note li + li { margin-top: 5px; }
+.stage-side-note strong { color: var(--draft-ink); font-weight: 600; }
+.stage-side-note code {
+  padding: 0 4px;
+  border: 1px solid var(--draft-line);
+  border-radius: 4px;
+  background: var(--draft-page);
+  font-size: 11.5px;
+}
+
+/* ========== 工具调用卡片 ========== */
+.tool-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-large);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+.tool-head {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 9px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+  text-align: left;
+}
+.tool-head svg { width: 12px; height: 12px; flex: 0 0 auto; color: var(--muted); }
+.tool-head-count { font-variant-numeric: tabular-nums; font-weight: var(--weight-medium); }
+.tool-head-fail { color: var(--danger); font-variant-numeric: tabular-nums; }
+.tool-head-meta { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.tool-row {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 9px;
+  border-top: 1px solid var(--line);
+  color: var(--text-soft);
+  text-align: left;
+}
+.tool-row:first-of-type { border-top: 0; }
+.tool-row:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.tool-row-icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  color: var(--running);
+}
+.tool-row-icon.done { color: var(--muted); }
+.tool-row-icon svg { width: 13px; height: 13px; }
+.tool-row-name {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  font-weight: var(--weight-medium);
+}
+.tool-row-target {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+}
+.tool-row-file {
+  overflow: hidden;
+  color: var(--accent-strong);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-row-diff { display: inline-flex; flex: 0 0 auto; gap: 4px; font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); }
+.tool-row-diff .add { color: var(--success); }
+.tool-row-diff .del { color: var(--danger); }
+.tool-row-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-row-state { flex: 0 0 auto; width: 10px; color: var(--success); font-size: 11px; text-align: center; }
+.tool-row-chev { flex: 0 0 auto; color: var(--muted); }
+.tool-row-chev svg { width: 11px; height: 11px; }
+
+/* 提案：加高、放大图标与字号 */
+.tool-card--tall .tool-head { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
+.tool-card--tall .tool-head svg { width: 13px; height: 13px; }
+.tool-card--tall .tool-row { min-height: 46px; gap: 10px; padding: 0 12px; }
+.tool-card--tall .tool-row-icon { width: 22px; height: 22px; }
+.tool-card--tall .tool-row-icon svg { width: 17px; height: 17px; }
+.tool-card--tall .tool-row-name { font-size: 14px; }
+.tool-card--tall .tool-row-target { font-size: 14px; gap: 6px; }
+.tool-card--tall .tool-row-meta { font-size: 12.5px; }
+.tool-card--tall .tool-row-chev svg { width: 13px; height: 13px; }
+.tool-card--tall .tool-row-state { width: 12px; font-size: 12px; }
+
+.tool-detail {
+  padding: 8px;
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+}
+.tool-detail-label { margin: 0 0 6px; color: var(--muted); font-size: 11.5px; font-weight: var(--weight-semibold); }
+.tool-detail-code {
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre;
+}
+.tool-diff {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-muted);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.tool-diff-line { display: grid; grid-template-columns: 34px 14px minmax(0, 1fr); min-width: max-content; padding-right: 8px; }
+.tool-diff-line.add { background: color-mix(in srgb, var(--success) 14%, transparent); }
+.tool-diff-line.del { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.tool-diff-num { padding: 0 6px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.tool-diff-mark { color: var(--muted); text-align: center; }
+.tool-diff-line.add .tool-diff-mark,
+.tool-diff-line.add .tool-diff-text { color: color-mix(in srgb, var(--success) 80%, var(--text)); }
+.tool-diff-line.del .tool-diff-mark,
+.tool-diff-line.del .tool-diff-text { color: color-mix(in srgb, var(--danger) 80%, var(--text)); }
+.tool-diff-text { white-space: pre; }
+
+/* 尺寸标注 */
+.tool-card.guide [data-h] { outline: 1px dashed color-mix(in srgb, var(--draft-accent) 70%, transparent); outline-offset: -1px; }
+.tool-card.guide [data-h]::after {
+  content: attr(data-h);
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  padding: 0 5px;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  background: var(--draft-accent);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-style: normal;
+  line-height: 15px;
+  letter-spacing: 0;
+  pointer-events: none;
+}
+.tool-card.guide .tool-row-meta { margin-right: 44px; }
+
+/* ========== 跳转最新消息 ========== */
+.jump-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 452px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--bg);
+}
+.jump-body { position: relative; flex: 1; min-height: 0; }
+.jump-scroll {
+  height: 100%;
+  padding: 16px 24px 24px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.jump-inner { width: min(700px, 100%); margin: 0 auto; }
+.jump-fade {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 64px;
+  background: linear-gradient(transparent, var(--bg));
+  pointer-events: none;
+}
+.jump-composer { position: relative; padding: 0 12px 10px; background: var(--bg); }
+.jump-composer .composer { margin-bottom: 0; width: min(700px, calc(100% - 0px)); }
+.jump-composer .composer-input { min-height: 26px; padding-bottom: 0; }
+
+.jump-btn {
+  position: absolute;
+  z-index: 5;
+  bottom: 96px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-round);
+  background: var(--surface-raised);
+  backdrop-filter: blur(10px) saturate(1.1);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+  box-shadow: var(--shadow-small);
+  color: var(--text-soft);
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  transition:
+    opacity 160ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 120ms ease,
+    color 120ms ease;
+  pointer-events: none;
+}
+.jump-btn svg { width: 15px; height: 15px; }
+.jump-btn.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.jump-btn:hover { border-color: var(--accent); color: var(--text); }
+.jump-btn:focus-visible { outline: none; }
+.jump-hintline {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 120px;
+  transform: translate(-50%, -50%);
+  background: linear-gradient(transparent, color-mix(in srgb, var(--draft-accent) 55%, transparent), transparent);
+  pointer-events: none;
+}
+.jump-center-mark {
+  display: none;
+  position: absolute;
+  z-index: 6;
+  bottom: 16px;
+  left: 50%;
+  width: 1px;
+  height: 84px;
+  background: repeating-linear-gradient(180deg, color-mix(in srgb, var(--draft-accent) 52%, transparent) 0 4px, transparent 4px 8px);
+  pointer-events: none;
+}
+.jump-stage.show-guide .jump-center-mark { display: block; }
+
+/* ========== 右侧文件面板 ========== */
+.fpanel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-soft);
+}
+.fpanel-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 6px 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.fpanel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 150px;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.fpanel-tab svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.fpanel-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpanel-tab.active { border-color: var(--line-strong); background: var(--surface); color: var(--text); box-shadow: var(--shadow-small); }
+.fpanel-tab-x { display: grid; width: 16px; height: 16px; place-items: center; border-radius: 4px; color: var(--muted); opacity: 0; }
+.fpanel-tab:hover .fpanel-tab-x, .fpanel-tab.active .fpanel-tab-x { opacity: 1; }
+.fpanel-tab-x svg { width: 9px; height: 9px; }
+
+.fpanel-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 4px 8px 4px 11px;
+  border-bottom: 1px solid var(--line);
+}
+.fpanel-path {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.fpanel-path .dim {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fpanel-path .name {
+  flex: 0 0 auto;
+  max-width: 60%;
+  overflow: hidden;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+}
+.fpanel-icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.fpanel-icon svg { width: 14px; height: 14px; }
+.fpanel-icon:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--text); }
+.fpanel-icon.locked { border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent); background: color-mix(in srgb, var(--warning) 10%, transparent); color: var(--warning); }
+.fpanel-icon.primary { border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); }
+
+.fpanel-state {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+}
+.fpanel-state svg { width: 11px; height: 11px; flex: 0 0 auto; }
+.fpanel-state .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.fpanel-state .sep { color: var(--line-strong); }
+
+.code {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px 0 56px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.75;
+  scrollbar-color: color-mix(in srgb, var(--line-strong) 92%, transparent) transparent;
+  scrollbar-width: thin;
+  user-select: text;
+}
+.code::-webkit-scrollbar { width: 10px; height: 10px; }
+.code::-webkit-scrollbar-track { background: transparent; }
+.code::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--line-strong) 92%, transparent);
+  background-clip: padding-box;
+}
+.cline { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr); min-width: max-content; }
+.cline:hover { background: color-mix(in srgb, var(--surface) 38%, transparent); }
+.cnum {
+  position: relative;
+  padding: 0 10px 0 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: none;
+}
+.ctext { padding-right: 14px; color: var(--text); white-space: pre; }
+.cline .marker {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translateY(-50%);
+  opacity: 0;
+}
+.cline.annotated .marker { opacity: 1; }
+.cline.annotated .ctext {
+  border-bottom: 1px dashed color-mix(in srgb, var(--accent) 52%, transparent);
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+.cline.annotated .cnum { color: var(--text-soft); font-weight: var(--weight-semibold); }
+.cline.active-line { background: color-mix(in srgb, var(--surface) 46%, transparent); }
+.sel { background: color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 2px; }
+.kw { color: #8250df; }
+.str { color: #0a3069; }
+.num-t { color: #0550ae; }
+.cmt { color: #6e7781; }
+.fn { color: #953800; }
+:root[data-theme="dark"] .kw { color: #d2a8ff; }
+:root[data-theme="dark"] .str { color: #a5d6ff; }
+:root[data-theme="dark"] .num-t { color: #79c0ff; }
+:root[data-theme="dark"] .cmt { color: #9aa5b1; }
+:root[data-theme="dark"] .fn { color: #ffa657; }
+
+.caret-inline {
+  display: inline-block;
+  width: 1.5px;
+  height: 1.1em;
+  margin: 0 0 -2px;
+  background: var(--text);
+  animation: prod-caret 1.06s steps(2, end) infinite;
+  vertical-align: text-bottom;
+}
+
+.annot-fab {
+  position: absolute;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 22%);
+  color: var(--accent-contrast);
+  font-size: 12px;
+  font-weight: var(--weight-medium);
+  opacity: 0;
+  transform: translate(-50%, calc(-100% - 8px)) scale(0.96);
+  transition:
+    opacity 120ms ease,
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.annot-fab svg { width: 13px; height: 13px; }
+.annot-fab.show { opacity: 1; transform: translate(-50%, calc(-100% - 8px)) scale(1); pointer-events: auto; }
+.annot-fab::after {
+  content: "";
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.annot-input {
+  position: absolute;
+  z-index: 9;
+  display: none;
+  width: 268px;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-medium);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-large);
+}
+.annot-input.open { display: block; }
+.annot-input-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 7px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.annot-input-head svg { width: 11px; height: 11px; }
+.annot-input textarea {
+  display: block;
+  width: 100%;
+  min-height: 58px;
+  padding: 6px 8px;
+  resize: none;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  outline: none;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.annot-input textarea:focus { border-color: var(--line-strong); }
+.annot-input-foot { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
+.annot-input-hint { flex: 1; color: var(--muted); font-size: 10.5px; line-height: 1.35; }
+.annot-btn {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: 11.5px;
+}
+.annot-btn:hover { border-color: var(--line-strong); color: var(--text); }
+.annot-btn.primary { border-color: transparent; background: var(--accent); color: var(--accent-contrast); }
+
+.annot-list {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-width: 0;
+  max-height: 216px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-soft) 60%, var(--surface-muted));
+}
+.annot-list-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 11px 5px;
+  color: var(--text-soft);
+  font-size: 11.5px;
+  font-weight: var(--weight-semibold);
+}
+.annot-list-head svg { width: 12px; height: 12px; color: var(--muted); }
+.annot-list-count { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: var(--weight-regular); }
+.annot-list-clear { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: var(--weight-regular); }
+.annot-list-clear:hover { color: var(--danger); }
+.annot-list-body { flex: 1; min-width: 0; min-height: 0; padding: 0 8px 4px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+.annot-card {
+  position: relative;
+  min-width: 0;
+  margin-bottom: 5px;
+  padding: 7px 9px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.annot-card-ref { display: flex; align-items: center; gap: 5px; color: var(--muted); font-family: var(--font-mono); font-size: 10.5px; }
+.annot-card-ref .n { display: grid; width: 13px; height: 13px; place-items: center; border-radius: 4px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text-soft); font-family: var(--font-sans); font-size: 9.5px; font-weight: 600; }
+.annot-card-quote {
+  display: -webkit-box;
+  max-height: 34px;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.annot-card-note { margin-top: 4px; color: var(--text-soft); font-size: 11.5px; line-height: 1.5; }
+.annot-card-note::before { content: "备注："; color: var(--muted); }
+.annot-card-x { position: absolute; top: 5px; right: 5px; display: grid; width: 17px; height: 17px; place-items: center; border-radius: 4px; color: var(--muted); opacity: 0; }
+.annot-card:hover .annot-card-x { opacity: 1; }
+.annot-card-x:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.annot-card-x svg { width: 10px; height: 10px; }
+.annot-card-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin-top: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: 11px;
+}
+.annot-card-add:hover { border-color: var(--line-strong); color: var(--text); }
+.annot-card.added .annot-card-add {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
+}
+.annot-foot { display: flex; align-items: center; gap: 7px; padding: 6px 9px 9px; border-top: 1px solid var(--line); }
+.annot-foot-hint { flex: 1; color: var(--muted); font-size: 10.5px; line-height: 1.35; }
+.annot-empty { padding: 4px 3px 8px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+
+/* ========== 状态一览 ========== */
+.state-table {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.state-row {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.state-row-label { color: var(--draft-ink-muted); font-size: 11.5px; }
+.state-mini {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+.state-mini-title { color: var(--text); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.state-mini .top-nav-state { margin-left: auto; }
+
+/* ========== 右侧会话信息页 ========== */
+.ipanel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-soft);
+}
+.ipanel-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 6px 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.ipanel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.ipanel-tab svg { width: 13px; height: 13px; }
+.ipanel-tab:hover { background: color-mix(in srgb, var(--surface) 58%, transparent); color: var(--text); }
+.ipanel-tab.active { border-color: var(--line-strong); background: var(--surface); color: var(--text); box-shadow: var(--shadow-small); }
+.ipanel-tab-count {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.ipanel-tab-new { display: grid; width: 24px; height: 24px; margin-left: auto; place-items: center; border-radius: 6px; color: var(--muted); }
+.ipanel-tab-new:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--text); }
+.ipanel-tab-new svg { width: 13px; height: 13px; }
+
+.ipanel-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 14px 20px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.isec { margin-bottom: 20px; }
+.isec:last-child { margin-bottom: 4px; }
+.isec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.isec-title { color: var(--text-soft); font-size: 12px; font-weight: var(--weight-semibold); letter-spacing: 0.01em; }
+.isec-hint { color: var(--muted); font-size: 11px; }
+
+.ctx-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ctx-pct { color: var(--text); font-size: 20px; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.ctx-pct small { margin-left: 2px; color: var(--muted); font-size: 12px; font-weight: var(--weight-regular); }
+.ctx-size { color: var(--text-soft); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ctx-size .sep { color: var(--muted); }
+
+.ctx-bar {
+  display: flex;
+  height: 7px;
+  margin: 8px 0 2px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--line-strong) 60%, transparent);
+  gap: 1px;
+}
+.ctx-seg { height: 100%; }
+.ctx-seg:first-child { border-radius: var(--radius-pill) 0 0 var(--radius-pill); }
+.ctx-seg.free { background: var(--ctx-free); }
+
+.ctx-rows { display: grid; gap: 1px; margin-top: 8px; }
+.ctx-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 58px 46px;
+  align-items: center;
+  gap: 8px;
+  min-height: 27px;
+  padding: 0 4px;
+  border-radius: 6px;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+}
+.ctx-row:hover { background: color-mix(in srgb, var(--surface) 62%, transparent); }
+.ctx-row.flat { cursor: default; }
+.ctx-row.flat:hover { background: transparent; }
+.ctx-swatch { width: 8px; height: 8px; border-radius: 2px; }
+.ctx-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctx-name .chev { display: inline-flex; width: 10px; height: 10px; color: var(--muted); transition: transform 160ms ease; }
+.ctx-name .chev svg { width: 10px; height: 10px; }
+.ctx-row.open .ctx-name .chev { transform: rotate(90deg); }
+.ctx-value { color: var(--text); font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; }
+.ctx-share { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; text-align: right; }
+.ctx-sub { display: none; grid-column: 1 / -1; padding: 1px 0 4px 22px; }
+.ctx-row.open + .ctx-sub { display: block; }
+.ctx-sub-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px 42px;
+  align-items: center;
+  gap: 8px;
+  min-height: 23px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.ctx-sub-name { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-sub-name svg { width: 11px; height: 11px; flex: 0 0 auto; }
+.ctx-sub-value { color: var(--text-soft); font-variant-numeric: tabular-nums; text-align: right; }
+.ctx-sub-share { font-variant-numeric: tabular-nums; text-align: right; }
+.ctx-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-weight: var(--weight-medium);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--text) 30%, transparent);
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+.ctx-link:hover { color: var(--running); text-decoration-color: currentColor; }
+.ctx-link svg { width: 11px; height: 11px; }
+.ctx-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--text-soft);
+  font-size: 10px;
+  font-weight: var(--weight-medium);
+}
+
+.rate-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rate-card {
+  padding: 8px 10px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.rate-label { color: var(--muted); font-size: 10.5px; }
+.rate-value { margin-top: 1px; color: var(--text); font-size: 15px; font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.rate-value small { margin-left: 2px; color: var(--muted); font-size: 10.5px; font-weight: var(--weight-regular); }
+.spark-wrap { margin-top: 9px; padding: 8px 10px 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+.spark-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 10.5px; }
+.spark-head b { color: var(--text-soft); font-weight: 600; font-variant-numeric: tabular-nums; }
+.spark { display: block; width: 100%; height: 44px; margin-top: 4px; }
+.spark-line { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.spark-area { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: none; }
+.spark-base { stroke: var(--line); stroke-width: 1; }
+
+.kv { display: grid; gap: 1px; }
+.kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 25px;
+  padding: 0 4px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.kv-row:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.kv-row b { color: var(--text-soft); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.kv-row .mono { font-family: var(--font-mono); font-size: 11px; }
+.kv-row .badge-ok { color: var(--success); }
+
+.ifile { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.ifile-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--line); }
+.ifile-back { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px 0 5px; border-radius: 6px; color: var(--muted); font-size: 11.5px; }
+.ifile-back svg { width: 12px; height: 12px; }
+.ifile-back:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); color: var(--text); }
+.ifile-name { flex: 1; min-width: 0; overflow: hidden; color: var(--text-soft); font-family: var(--font-mono); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ========== 输入区引用 ========== */
+.refs { display: grid; gap: 6px; margin-bottom: 8px; }
+.refs-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.refs-head strong { color: var(--text-soft); font-size: 11.5px; font-weight: var(--weight-semibold); }
+.refs-head .draft-like-btn { margin-left: auto; color: var(--muted); font-size: 11px; }
+.refs-head .draft-like-btn:hover { color: var(--danger); }
+
+.refs-row { display: flex; flex-wrap: wrap; gap: 7px; }
+
+.ref-card {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  padding: 0 0 15px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface-muted) 78%, var(--surface));
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.ref-card:hover { border-color: var(--line-strong); background: var(--surface); }
+.ref-icon { display: grid; place-items: center; color: var(--text-soft); }
+.ref-icon svg { width: 26px; height: 26px; }
+.ref-name {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 0 5px 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.3;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ref-x {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  width: 17px;
+  height: 17px;
+  place-items: center;
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.ref-x svg { width: 9px; height: 9px; }
+.ref-card:hover .ref-x, .ref-card:focus-within .ref-x { opacity: 1; }
+.ref-x:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.ref-size { display: flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.ref-size-bar { flex: 0 0 132px; height: 2px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.ref-size-fill { height: 100%; background: var(--line-strong); border-radius: 2px; }
+.ref-size.warn .ref-size-fill { background: var(--warning); }
+.ref-size.warn { color: var(--warning); }
+
+/* ========== 粘贴图片 ========== */
+.imgs { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 8px; }
+.img-tile {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-muted);
+}
+.img-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.img-tile-name {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 12px 4px 3px;
+  overflow: hidden;
+  background: linear-gradient(transparent, rgb(0 0 0 / 78%) 58%);
+  color: #fff;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 30%);
+  font-size: 9px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.img-tile-x {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  width: 17px;
+  height: 17px;
+  place-items: center;
+  border-radius: var(--radius-round);
+  background: rgb(0 0 0 / 62%);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.img-tile-x svg { width: 9px; height: 9px; }
+.img-tile:hover .img-tile-x, .img-tile:focus-within .img-tile-x { opacity: 1; }
+.img-tile.uploading .thumb { opacity: 0.42; }
+.img-tile.uploading .img-tile-x { display: none; }
+.img-tile.uploading .img-tile-name { opacity: 0; }
+.img-tile-spinner { position: absolute; inset: 0; display: grid; place-items: center; }
+.img-tile-spinner span {
+  width: 15px;
+  height: 15px;
+  border: 2px solid rgb(255 255 255 / 45%);
+  border-top-color: #fff;
+  border-radius: var(--radius-round);
+  animation: prod-spin 0.85s linear infinite;
+}
+.img-tile-pct { position: absolute; right: 0; bottom: 11px; left: 0; color: #fff; font-size: 9px; text-align: center; text-shadow: 0 1px 2px rgb(0 0 0 / 40%); }
+@keyframes prod-spin { to { transform: rotate(360deg); } }
+.img-drop {
+  position: absolute;
+  z-index: 12;
+  inset: -1px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface-raised) 86%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: var(--text-soft);
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.img-drop svg { width: 18px; height: 18px; color: var(--muted); }
+.img-drop small { color: var(--muted); font-size: 10.5px; }
+.composer.dragover .img-drop { opacity: 1; }
+.composer-foot-hint { color: var(--muted); font-size: 10.5px; }
+.composer-foot-hint kbd {
+  display: inline-block;
+  margin: 0 1px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 9.5px;
+  line-height: 14px;
+}
+
+/* ========== 浏览器渲染本地 HTML ========== */
+.bpanel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-soft);
+}
+.bpanel-bar { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.bbtn { display: grid; flex: 0 0 auto; width: 26px; height: 26px; place-items: center; border-radius: 6px; color: var(--muted); }
+.bbtn:hover { background: var(--surface); color: var(--text); }
+.bbtn svg { width: 14px; height: 14px; }
+.bbtn[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-small); }
+.baddr {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  margin: 0 2px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.baddr svg { width: 12px; height: 12px; flex: 0 0 auto; color: var(--muted); }
+.baddr .path { overflow: hidden; text-overflow: ellipsis; }
+.baddr .path b { color: var(--text); font-weight: 600; }
+.bchip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  height: 17px;
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+}
+.bchip svg { width: 9px; height: 9px; }
+.bview { flex: 1; min-height: 0; overflow: auto; background: #fff; color: #1c1c1c; }
+.bview.src { background: var(--surface-muted); }
+
+.loc-page {
+  min-height: 100%;
+  padding: 20px 22px 26px;
+  color: #1c1c1c;
+  font-family: "Inter", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-size: 12.5px;
+  line-height: 1.6;
+  background: #fff;
+}
+.loc-page h1 { margin: 0 0 2px; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; }
+.loc-sub { color: #6b6b6b; font-size: 11.5px; }
+.loc-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 12px; }
+.loc-stat { padding: 9px 10px; border: 1px solid #e6e6e6; border-radius: 8px; background: #fafafa; }
+.loc-stat span { display: block; color: #6b6b6b; font-size: 10.5px; }
+.loc-stat b { display: block; margin-top: 1px; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.loc-stat i { font-style: normal; color: #1f7a5a; font-size: 10.5px; }
+.loc-chart { display: flex; align-items: flex-end; gap: 6px; height: 84px; margin: 8px 0 12px; padding: 8px 10px 0; border: 1px solid #e6e6e6; border-radius: 8px; background: #fcfcfc; }
+.loc-bar { flex: 1; border-radius: 3px 3px 0 0; background: #2f6fb3; opacity: 0.85; }
+.loc-bar.alt { background: #2f8f83; }
+.loc-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.loc-table th, .loc-table td { padding: 5px 8px; border-bottom: 1px solid #ededed; text-align: left; }
+.loc-table th { color: #6b6b6b; font-weight: 600; font-size: 10.5px; }
+.loc-table td:last-child, .loc-table th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.loc-note { margin-top: 12px; padding: 8px 10px; border-left: 2px solid #d8d8d8; color: #6b6b6b; font-size: 11px; }
+.loc-html { color: #8250df; }
+.loc-tag { color: #0a3069; }
+
+.src-view { padding: 8px 0 16px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.7; }
+.src-line { display: grid; grid-template-columns: 32px minmax(0, 1fr); min-width: max-content; }
+.src-num { padding: 0 8px; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; text-align: right; }
+.src-text { padding-right: 14px; color: var(--text-soft); white-space: pre; }
+
+.draft-empty {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  height: 100%;
+  padding: 24px;
+  color: #7a7a7a;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ========== 导航栏、图标按钮、小零件 ========== */
+.rail {
+  display: flex;
+  flex: 0 0 48px;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 48px;
+  padding: 10px 0;
+  border-right: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+.rail-foot { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+.rail-btn {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text-soft);
+}
+.rail-btn:hover { background: color-mix(in srgb, var(--surface) 78%, transparent); color: var(--text); }
+.rail-btn.active { border-color: var(--line-strong); background: var(--surface); box-shadow: var(--shadow-small); color: var(--text); }
+
+.win-controls { position: absolute; top: 0; right: 0; display: flex; height: 100%; color: var(--muted); }
+.win-controls span { display: grid; width: 42px; place-items: center; }
+.win-controls span:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.win-controls svg { width: 10px; height: 10px; stroke-width: 1; }
+
+.ctx-ring { display: grid; width: 26px; height: 26px; place-items: center; }
+.ctx-ring svg { width: 16px; height: 16px; }
+
+.sidebar-scroll { overflow: visible; }
+.tool-head-ok { color: var(--line-strong); }
+
+.prod ::selection {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.prod svg.i {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.prod .conv-marker svg.i { stroke: none; }
+
+/* ========== 引用与图片演示容器 ========== */
+.demo-composer { width: 100%; max-width: 660px; }
+.demo-composer .composer { width: 100%; margin-bottom: 0; }
+.demo-caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+  color: var(--draft-ink-soft);
+  font-size: 12px;
+}
+.demo-caption em { color: var(--draft-ink-muted); font-style: normal; }
+.demo-block + .demo-block { margin-top: 18px; }
+.demo-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 10px; }
+
+.pill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 300px;
+  min-height: 24px;
+  padding: 0 3px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-soft);
+  font-size: 11.5px;
+}
+.pill-chip svg { width: 11px; height: 11px; flex: 0 0 auto; color: var(--muted); }
+.pill-chip .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill-chip input {
+  width: 74px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 4px;
+  outline: none;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+}
+.pill-chip input::placeholder { color: var(--muted); }
+.pill-chip .x { display: grid; width: 16px; height: 16px; place-items: center; border-radius: 50%; color: var(--muted); }
+.pill-chip .x:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+.pill-chip .x svg { width: 9px; height: 9px; }
+
+.refs-demo .composer-input { min-height: 38px; }
+
+/* ========== 浏览器演示 ========== */
+.browser-stage { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.browser-box {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 760px;
+  height: 520px;
+  overflow: hidden;
+  border: 1px solid var(--draft-line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.browser-box > .prod { display: flex; flex: 1; min-height: 0; }
+
+/* ========== 待拍板清单 ========== */
+.decision-list { display: grid; gap: 10px; }
+.decision {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--draft-line);
+  border-radius: 12px;
+  background: var(--draft-card);
+}
+.decision-num {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--draft-accent) 14%, transparent);
+  color: var(--draft-accent);
+  font-size: 11px;
+  font-weight: 650;
+}
+.decision h3 { margin: 0 0 4px; font-size: 13px; font-weight: 620; color: var(--draft-ink); }
+.decision p { margin: 0; color: var(--draft-ink-soft); font-size: 12.5px; line-height: 1.62; }
+.decision .opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.decision .opt {
+  padding: 2px 7px;
+  border: 1px solid var(--draft-line);
+  border-radius: 6px;
+  color: var(--draft-ink-muted);
+  font-size: 11.5px;
+}
+.decision .opt.rec {
+  border-color: color-mix(in srgb, var(--draft-new) 40%, transparent);
+  background: color-mix(in srgb, var(--draft-new) 10%, transparent);
+  color: var(--draft-new);
+}
+.decision .opt.rec::before { content: "建议 · "; }
+.decision.decided { border-color: color-mix(in srgb, var(--draft-new) 32%, var(--draft-line)); }
+.decision .decision-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--draft-new) 14%, transparent);
+  color: var(--draft-new);
+  font-size: 10.5px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.decision .opt.picked {
+  border-color: color-mix(in srgb, var(--draft-new) 55%, transparent);
+  background: color-mix(in srgb, var(--draft-new) 12%, transparent);
+  color: var(--draft-new);
+  font-weight: 600;
+}
+.decision .opt.picked::before { content: "已定 · "; }
+
+.draft-foot {
+  margin-top: 44px;
+  padding-top: 18px;
+  border-top: 1px solid var(--draft-line);
+  color: var(--draft-ink-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+@media (max-width: 900px) {
+  .draft-page { padding: 24px 14px 72px; }
+  .stage-panel-box { width: 100%; height: auto; min-height: 560px; }
+  .jump-center-mark { display: none !important; }
+}
+
+/* ========== 收尾补充 ========== */
+[hidden] { display: none !important; }
+
+.jump-btn { bottom: 16px; }
+
+.fpanel[data-mode="edit"] .caret-inline { display: inline-block; }
+.fpanel[data-mode="edit"] .fpanel-state .dot { background: var(--success); }
+
+.thumb { position: absolute; inset: 0; display: block; }
+.thumb::before {
+  content: "";
+  position: absolute;
+  inset: 7px 8px 22px;
+  border-radius: 3px;
+  background-color: #fff;
+  background-image:
+    linear-gradient(#b9c6d8, #b9c6d8),
+    linear-gradient(#e4e9f0, #e4e9f0),
+    linear-gradient(#e4e9f0, #e4e9f0),
+    linear-gradient(#eef2f7, #eef2f7);
+  background-position: 6px 7px, 6px 15px, 6px 22px, 6px 29px;
+  background-repeat: no-repeat;
+  background-size: 58% 4px, 100% 3px, 78% 3px, 90% 3px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
+}
+.thumb-a { background: linear-gradient(135deg, #cfdcee, #a9bdd8); }
+.thumb-b { background: linear-gradient(135deg, #f0e2d2, #d9c2a8); }
+.thumb-c { background: linear-gradient(135deg, #d9ebe0, #b3d3c0); }
+
+.annot-empty {
+  margin: 0 8px 6px;
+  padding: 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.bview.refreshing { opacity: 0.45; transition: opacity 120ms ease; }
+
+.fpanel-tab, .ipanel-tab, .bbtn, .fpanel-icon, .annot-btn, .annot-card-add, .ref-x,
+.composer-round, .rail-btn, .srow, .srow-more, .jump-btn, .refs-head button {
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+.jump-inner > .conv-entry.conv-agent { display: block; }
+</style>
+</head>
+<body>
+
+<header class="draft-bar">
+  <span class="draft-bar-title">Pi Studio · 会话界面设计稿 <span class="draft-bar-badge">8 项</span></span>
+  <nav class="draft-bar-nav" aria-label="分节导航">
+    <a href="#s1" data-nav><b>1</b>侧栏与状态</a>
+    <a href="#s2" data-nav><b>2</b>工具卡片</a>
+    <a href="#s3" data-nav><b>3</b>跳转最新</a>
+    <a href="#s4" data-nav><b>4</b>文件注释</a>
+    <a href="#s5" data-nav><b>5</b>会话信息</a>
+    <a href="#s6" data-nav><b>6</b>输入区引用</a>
+    <a href="#s7" data-nav><b>7</b>粘贴图片</a>
+    <a href="#s8" data-nav><b>8</b>本地 HTML</a>
+    <a href="#s9" data-nav><b>·</b>待拍板</a>
+  </nav>
+  <span class="draft-bar-spacer"></span>
+  <button type="button" data-theme-toggle aria-pressed="false">深色</button>
+</header>
+
+<main class="draft-page">
+
+<section class="draft-hero">
+  <h1>会话界面 8 项优化 · 设计稿</h1>
+  <p>只做设计稿，用来逐条对齐细节；不改产品代码。所有画面沿用现有产品的 tokens、字体、圆角、阴影和图标体系，新增元素使用所在组件前缀命名，方便后续直接落到 <code>apps/pi-studio/frontend</code>。</p>
+  <div class="draft-hero-meta">
+    <span><i></i>可交互：悬浮浮层、真实选区、注释输入、滚动出现按钮、展开行、粘贴图片</span>
+    <span>浅色 / 深色均已适配</span>
+    <span>文案为占位，不是真实数据</span>
+  </div>
+  <div class="draft-legend">
+    <span><i style="background: var(--draft-ink-muted)"></i>现状（产品里现在的样子）</span>
+    <span><i style="background: var(--draft-new)"></i>提案（建议改成这样）</span>
+    <span><i style="background: var(--draft-accent)"></i>需要你拍板的点</span>
+  </div>
+</section>
+
+<svg width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false"><defs>
+<symbol id="i-pi" viewBox="0 0 800 800"><path d="M165.29 165.29H517.36V400H400V282.65H165.29Z" fill="#F09082" stroke="none"/><path d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z" fill="#4D9ABF" stroke="none"/><path d="M517.36 400H634.72V634.72H517.36Z" fill="#F1BE58" stroke="none"/></symbol>
+<symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2.4"/><path d="M9.4 4.9v14.2"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.2 7.4A1.6 1.6 0 0 1 4.8 5.8h3.6l1.9 2.1h8A1.6 1.6 0 0 1 20 9.5v7.7a1.6 1.6 0 0 1-1.6 1.6H4.8A1.6 1.6 0 0 1 3.2 17.2z"/></symbol>
+<symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M3.2 8.2V6.4A1.6 1.6 0 0 1 4.8 4.8h3.4l1.8 2h7.4a1.6 1.6 0 0 1 1.6 1.6v1"/><path d="M3.2 8.2h17.4l-2 8.4a1.6 1.6 0 0 1-1.6 1.2H5.4a1.6 1.6 0 0 1-1.6-1.3z"/></symbol>
+<symbol id="i-bot" viewBox="0 0 24 24"><rect x="4.4" y="7.4" width="15.2" height="11.4" rx="3.2"/><path d="M12 3.8v3.4M8.4 12.2h.01M15.6 12.2h.01M9.6 15.4h4.8"/></symbol>
+<symbol id="i-diff" viewBox="0 0 24 24"><path d="M6.4 3.8h6.3L18 9.1v11.1H6.4z"/><path d="M12.5 4v5.2h5.2"/><path d="M12 12.4v4M10 14.4h4"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4.2 12h15.6M12 4a13.2 13.2 0 0 1 0 16 13.2 13.2 0 0 1 0-16"/></symbol>
+<symbol id="i-message" viewBox="0 0 24 24"><path d="M4.8 6.4a1.7 1.7 0 0 1 1.7-1.7h11a1.7 1.7 0 0 1 1.7 1.7v7.4a1.7 1.7 0 0 1-1.7 1.7H9.8l-3.5 2.8v-2.8h-.2a1.5 1.5 0 0 1-1.3-1.6z"/><path d="M8.6 9.4h6.8M8.6 12.2h4.4"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M12 4.3v1.9M12 17.8v1.9M4.3 12h1.9M17.8 12h1.9M6.6 6.6l1.3 1.3M16.1 16.1l1.3 1.3M17.4 6.6l-1.3 1.3M7.9 16.1l-1.3 1.3"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.6v12.8M5.6 12h12.8"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.3"/><path d="m15.7 15.7 4 4"/></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9.6 5.4 6.6 6.6-6.6 6.6"/></symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m5.4 9.6 6.6 6.6 6.6-6.6"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><path d="M5.6 12h.01M12 12h.01M18.4 12h.01" stroke-width="2.6"/></symbol>
+<symbol id="i-branch" viewBox="0 0 24 24"><circle cx="7" cy="5.6" r="2.1"/><circle cx="7" cy="18.4" r="2.1"/><circle cx="17" cy="8" r="2.1"/><path d="M7 7.7v8.6M17 10.1v1.4c0 2.2-1.8 4-4 4H9.1"/></symbol>
+<symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.4" y="4.8" width="17.2" height="14.4" rx="2.4"/><path d="m7.4 9.8 2.3 2.3-2.3 2.3M12.6 14.6h4"/></symbol>
+<symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6.4 3.8h6.3L18 9.1v11.1H6.4z"/><path d="M12.5 4v5.2h5.2"/><path d="M9 13h6M9 16.2h4.2"/></symbol>
+<symbol id="i-file-code" viewBox="0 0 24 24"><path d="M6.4 3.8h6.3L18 9.1v11.1H6.4z"/><path d="M12.5 4v5.2h5.2"/><path d="m11 13-1.9 2 1.9 2M14 13l1.9 2-1.9 2"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24"><path d="m14.7 5.7 3.6 3.6-9 9-4.4.8.8-4.4z"/><path d="m12.9 7.5 3.6 3.6"/></symbol>
+<symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v13.2M6.4 12.6 12 18.2l5.6-5.6"/></symbol>
+<symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5.8M6.4 11.4 12 5.8l5.6 5.6"/></symbol>
+<symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5.6M11.4 5.6 5 12l6.4 6.4"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="8" y="8" width="8" height="8" rx="1.8" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6.6 6.6l10.8 10.8M17.4 6.6 6.6 17.4"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.4" y="10.2" width="13.2" height="9.2" rx="2.2"/><path d="M8.5 10.2V8a3.5 3.5 0 0 1 7 0v2.2"/></symbol>
+<symbol id="i-image" viewBox="0 0 24 24"><rect x="3.8" y="4.8" width="16.4" height="14.4" rx="2.2"/><circle cx="8.8" cy="9.6" r="1.4"/><path d="m5.2 17 4.6-4.6 3.2 3 2.6-2.4 3.2 4"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.8 7h14.4M9.4 7V5.4h5.2V7M6.6 7l.9 12.2h9L17.4 7"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5.4 12.4 4.3 4.3 8.9-9.4"/></symbol>
+<symbol id="i-activity" viewBox="0 0 24 24"><path d="M3.4 12h3.9l2.4 6.1 3.4-12.2 2.4 6.1h5"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.6 12a7.6 7.6 0 1 1-2.3-5.4"/><path d="M19.9 4.6v4h-4"/></symbol>
+<symbol id="i-external" viewBox="0 0 24 24"><path d="M13.4 5.4h5.2v5.2M11.2 12.8l7.4-7.4"/><path d="M18.6 13.4v4a1.8 1.8 0 0 1-1.8 1.8H6a1.8 1.8 0 0 1-1.8-1.8V6.6A1.8 1.8 0 0 1 6 4.8h4"/></symbol>
+<symbol id="i-stack" viewBox="0 0 24 24"><path d="m12 4 8 4-8 4-8-4z"/><path d="m4.6 12 7.4 3.7 7.4-3.7"/><path d="m4.6 16 7.4 3.7 7.4-3.7"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.2"/><path d="M9.6 4v3M14.4 4v3M9.6 17v3M14.4 17v3M4 9.6h3M4 14.4h3M17 9.6h3M17 14.4h3"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.9 12S6.1 6.4 12 6.4 21.1 12 21.1 12 17.9 17.6 12 17.6 2.9 12 2.9 12z"/><circle cx="12" cy="12" r="2.7"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 11v5.3M12 8.1h.01"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.6V12l3 1.9"/></symbol>
+<symbol id="i-maximize" viewBox="0 0 24 24"><path d="M9.2 4.6H4.6V9.2M14.8 4.6h4.6V9.2M19.4 14.8v4.6h-4.6M9.2 19.4H4.6v-4.6"/></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.4 4.4 13 9l4.6 1.6L13 12.2l-1.6 4.6-1.6-4.6L5.2 10.6 9.8 9z"/><path d="m18 15.4.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
+<symbol id="i-corner" viewBox="0 0 24 24"><path d="M18.4 4.6v7.2a3.2 3.2 0 0 1-3.2 3.2H5.6"/><path d="m9.4 11.4-3.8 3.6 3.8 3.6"/></symbol>
+<symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m15.6 7.6-6.7 6.7a2.1 2.1 0 0 0 3 3l7-7a4.1 4.1 0 0 0-5.8-5.8l-7.3 7.3a6.1 6.1 0 0 0 8.6 8.6l6-6"/></symbol>
+<symbol id="i-code" viewBox="0 0 24 24"><path d="m8.4 8.6-4 3.4 4 3.4M15.6 8.6l4 3.4-4 3.4M13.6 5.4l-3.2 13.2"/></symbol>
+<symbol id="i-save" viewBox="0 0 24 24"><path d="M5.4 4.8h9.4l4 4v10.4H5.4z"/><path d="M8.6 4.8v5.4h6.6V4.8M8.6 19.2v-5.6h6.8v5.6"/></symbol>
+</defs></svg>
+
+<section class="draft-section" id="s1">
+  <div class="draft-section-head">
+    <span class="draft-num">1</span>
+    <h2>左侧会话列表与顶部运行状态</h2>
+    <p class="draft-section-quote">参考图 1：默认态只保留会话标题，项目、分支、时间等次要信息放进鼠标悬浮浮层；运行状态不再用色块和进度线，只有运行中才在导航里出现一行“运行中”和已用时间。</p>
+  </div>
+
+  <div class="draft-stage">
+    <div class="draft-stage-label"><strong>顶部导航</strong> 现状与提案对照 <span class="draft-stage-hint">下面可切换提案的状态演示</span></div>
+
+    <div class="draft-compare">
+      <div class="draft-compare-item">
+        <div class="draft-compare-cap"><span class="draft-tag draft-tag--old">现状</span> 状态是带描边、带底色的胶囊 <em>· 与标题、路径同权重</em></div>
+        <div class="prod">
+          <nav class="top-nav">
+            <div class="top-nav-leading">
+              <span class="top-nav-brand"><span class="top-nav-brand-logo"><svg class="i" viewBox="0 0 24 24"><use href="#i-pi"/></svg></span>Pi Studio</span>
+              <button class="top-nav-btn" type="button" aria-label="折叠会话面板"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-panel"/></svg></button>
+            </div>
+            <div class="top-nav-center">
+              <strong class="top-nav-title">优化右侧边栏图片预览与缩放</strong>
+              <div class="top-nav-meta">
+                <span class="top-nav-workspace"><svg class="i" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span class="top-nav-path">my-pi-studio</span></span>
+                <span class="top-nav-preset"><svg class="i" viewBox="0 0 24 24"><use href="#i-bot"/></svg><span>默认 Agent</span></span>
+                <span class="state-pill busy">运行中</span>
+              </div>
+            </div>
+            <div class="top-nav-trailing">
+              <button class="top-nav-btn" type="button" aria-label="变更" aria-pressed="true"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-diff"/></svg></button>
+              <button class="top-nav-btn" type="button" aria-label="文件"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-folder"/></svg></button>
+              <button class="top-nav-btn" type="button" aria-label="浏览器"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-globe"/></svg></button>
+            </div>
+            <span class="win-controls" aria-hidden="true"><span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0 5h10"/></svg></span><span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x=".5" y=".5" width="9" height="9"/></svg></span><span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0 0l10 10M10 0L0 10"/></svg></span></span>
+          </nav>
+        </div>
+      </div>
+
+      <div class="draft-compare-item">
+        <div class="draft-compare-cap"><span class="draft-tag draft-tag--new">提案</span> 不画进度线，只有运行中才出现“运行中 · 已用时间” <em>· 其他状态导航里不显示状态</em></div>
+        <div class="prod">
+          <nav class="top-nav" data-nav-demo data-state="busy">
+            <div class="top-nav-leading">
+              <span class="top-nav-brand"><span class="top-nav-brand-logo"><svg class="i" viewBox="0 0 24 24"><use href="#i-pi"/></svg></span>Pi Studio</span>
+              <button class="top-nav-btn" type="button" aria-label="折叠会话面板"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-panel"/></svg></button>
+            </div>
+            <div class="top-nav-center">
+              <strong class="top-nav-title">优化右侧边栏图片预览与缩放</strong>
+              <div class="top-nav-meta">
+                <span class="top-nav-workspace"><svg class="i" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span class="top-nav-path">my-pi-studio</span></span>
+                <span class="top-nav-preset"><svg class="i" viewBox="0 0 24 24"><use href="#i-bot"/></svg><span>默认 Agent</span></span>
+                <span class="top-nav-state" data-state-label>运行中 · 0:42</span>
+              </div>
+            </div>
+            <div class="top-nav-trailing">
+              <button class="top-nav-btn" type="button" aria-label="变更" aria-pressed="true"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-diff"/></svg></button>
+              <button class="top-nav-btn" type="button" aria-label="文件"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-folder"/></svg></button>
+              <button class="top-nav-btn" type="button" aria-label="浏览器"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-globe"/></svg></button>
+            </div>
+            <span class="win-controls" aria-hidden="true"><span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0 5h10"/></svg></span><span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x=".5" y=".5" width="9" height="9"/></svg></span><span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0 0l10 10M10 0L0 10"/></svg></span></span>
+          </nav>
+        </div>
+      </div>
+    </div>
+
+    <div class="draft-ctrl" style="margin-top:14px">
+      <span class="draft-ctrl-label">状态预览</span>
+      <div class="draft-seg" data-navstates>
+        <button type="button" data-navstate="idle" aria-pressed="false">空闲</button>
+        <button type="button" data-navstate="starting" aria-pressed="false">启动中</button>
+        <button type="button" data-navstate="busy" aria-pressed="true">运行中</button>
+        <button type="button" data-navstate="stopping" aria-pressed="false">停止中</button>
+        <button type="button" data-navstate="error" aria-pressed="false">错误</button>
+      </div>
+      <span class="draft-ctrl-label" style="margin-left:10px">会话行</span>
+      <div class="draft-seg" data-rowsmode>
+        <button type="button" data-rowsmode-value="hover" aria-pressed="true">悬浮出浮层</button>
+        <button type="button" data-rowsmode-value="pin" aria-pressed="false">浮层常显</button>
+      </div>
+    </div>
+
+    <div class="state-table">
+      <div class="state-row"><span class="state-row-label">空闲</span><div class="state-mini" data-state="idle"><span class="state-mini-title">优化右侧边栏图片预览与缩放</span></div></div>
+      <div class="state-row"><span class="state-row-label">启动中</span><div class="state-mini" data-state="starting"><span class="state-mini-title">优化右侧边栏图片预览与缩放</span></div></div>
+      <div class="state-row"><span class="state-row-label">运行中</span><div class="state-mini" data-state="busy"><span class="state-mini-title">优化右侧边栏图片预览与缩放</span><span class="top-nav-state">运行中 · 0:42</span></div></div>
+      <div class="state-row"><span class="state-row-label">停止中</span><div class="state-mini" data-state="stopping"><span class="state-mini-title">优化右侧边栏图片预览与缩放</span></div></div>
+      <div class="state-row"><span class="state-row-label">错误</span><div class="state-mini" data-state="error"><span class="state-mini-title">优化右侧边栏图片预览与缩放</span></div></div>
+      <div class="draft-stage-label" style="margin-top:4px">空闲、启动中、停止中、错误都不显示状态元素，只有运行中出现“运行中 · 已用时间”</div>
+    </div>
+
+    <div class="draft-stage-label" style="margin-top:18px"><strong>整体画面</strong> 会话列表默认态更紧凑，鼠标停在行上才出现项目与分支</div>
+
+    <div class="stage-window stage-app">
+      <div class="prod" style="height:100%">
+        <div class="prod-app">
+          <nav class="top-nav" data-state="busy">
+            <div class="top-nav-leading">
+              <span class="top-nav-brand"><span class="top-nav-brand-logo"><svg class="i" viewBox="0 0 24 24"><use href="#i-pi"/></svg></span>Pi Studio</span>
+              <button class="top-nav-btn" type="button" aria-label="折叠会话面板" aria-pressed="true"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-panel"/></svg></button>
+            </div>
+            <div class="top-nav-center">
+              <strong class="top-nav-title">优化右侧边栏图片预览与缩放</strong>
+              <div class="top-nav-meta">
+                <span class="top-nav-workspace"><svg class="i" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span class="top-nav-path">my-pi-studio</span></span>
+                <span class="top-nav-preset"><svg class="i" viewBox="0 0 24 24"><use href="#i-bot"/></svg><span>默认 Agent</span></span>
+                <span class="top-nav-state">运行中 · 0:42</span>
+              </div>
+            </div>
+            <div class="top-nav-trailing">
+              <button class="top-nav-btn" type="button" aria-label="变更" aria-pressed="true"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-diff"/></svg></button>
+              <button class="top-nav-btn" type="button" aria-label="文件"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-folder"/></svg></button>
+              <button class="top-nav-btn" type="button" aria-label="浏览器"><svg class="i icon-16" viewBox="0 0 24 24"><use href="#i-globe"/></svg></button>
+            </div>
+            <span class="win-controls" aria-hidden="true"><span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0 5h10"/></svg></span><span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><rect x=".5" y=".5" width="9" height="9"/></svg></span><span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="M0 0l10 10M10 0L0 10"/></svg></span></span>
+          </nav>
+
+          <div class="prod-body">
+            <nav class="rail" aria-label="主导航">
+              <button class="rail-btn active" type="button" aria-label="会话"><svg class="i icon-17" viewBox="0 0 24 24"><use href="#i-message"/></svg></button>
+              <div class="rail-foot">
+                <button class="rail-btn" type="button" aria-label="设置"><svg class="i icon-17" viewBox="0 0 24 24"><use href="#i-settings"/></svg></button>
+              </div>
+            </nav>
+
+            <aside class="sidebar" aria-label="会话">
+              <div class="sidebar-inner">
+                <div class="sidebar-head">
+                  <span class="sidebar-title">会话</span>
+                  <span class="sidebar-count">7</span>
+                  <span class="sidebar-head-actions">
+                    <button class="sidebar-icon-btn" type="button" aria-label="新建会话"><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+                  </span>
+                </div>
+                <div class="sidebar-search"><svg class="i" viewBox="0 0 24 24"><use href="#i-search"/></svg><span>搜索会话</span></div>
+
+                <div class="sidebar-scroll">
+                  <div class="ws-group">
+                    <div class="ws-head">
+                      <svg class="i" viewBox="0 0 24 24"><use href="#i-folder-open"/></svg>
+                      <span class="ws-name">my-pi-studio</span>
+                      <span class="ws-count">5</span>
+                      <span class="ws-chevron"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-down"/></svg></span>
+                      <button class="ws-add" type="button" aria-label="在此工作区新建会话"><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+                    </div>
+
+                    <div class="srow-wrap">
+                      <button class="srow active" type="button">
+                        <span class="srow-dot busy"></span>
+                        <span class="srow-title">优化右侧边栏图片预览与缩放</span>
+                        <span class="srow-more"><svg class="i" viewBox="0 0 24 24"><use href="#i-more"/></svg></span>
+                      </button>
+                      <div class="srow-pop" role="tooltip">
+                        <div class="srow-pop-head"><span class="srow-pop-title">优化右侧边栏图片预览与缩放</span><span class="srow-pop-time">21 小时前</span></div>
+                        <div class="srow-pop-row"><svg class="i" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span class="ellipsis">my-pi-studio</span></div>
+                        <div class="srow-pop-row"><svg class="i" viewBox="0 0 24 24"><use href="#i-branch"/></svg><span class="mono">main</span><span class="ellipsis">· 3 个未提交变更</span></div>
+                        <div class="srow-pop-note busy"><span class="srow-dot busy"></span>运行中 · 已用 1 分 12 秒</div>
+                      </div>
+                    </div>
+
+                    <div class="srow-wrap">
+                      <button class="srow" type="button">
+                        <span class="srow-dot unread"></span>
+                        <span class="srow-title">调研侧边栏文件编辑与引用</span>
+                        <span class="srow-more"><svg class="i" viewBox="0 0 24 24"><use href="#i-more"/></svg></span>
+                      </button>
+                      <div class="srow-pop" role="tooltip">
+                        <div class="srow-pop-head"><span class="srow-pop-title">调研侧边栏文件编辑与引用</span><span class="srow-pop-time">昨天 18:04</span></div>
+                        <div class="srow-pop-row"><svg class="i" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span class="ellipsis">my-pi-studio</span></div>
+                        <div class="srow-pop-row"><svg class="i" viewBox="0 0 24 24"><use href="#i-branch"/></svg><span class="mono">main</span><span class="ellipsis">· 干净</span></div>
+                        <div class="srow-pop-note"><span class="srow-dot unread"></span>未读回复 · 12 条消息</div>
+                      </div>
+                    </div>
+
+                    <div class="srow-wrap">
+                      <button class="srow" type="button">
+                        <span class="srow-dot"></span>
+                        <span class="srow-title">为 /poteto-mode 添加指定工具白名单</span>
+                        <span class="srow-more"><svg class="i" viewBox="0 0 24 24"><use href="#i-more"/></svg></span>
+                      </button>
+                      <div class="srow-pop" role="tooltip">
+                        <div class="srow-pop-head"><span class="srow-pop-title">为 /poteto-mode 添加指定工具白名单</span><span class="srow-pop-time">12 月 10 日</span></div>
+                        <div class="srow-pop-row"><svg class="i" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span class="ellipsis">my-pi-studio</span></div>
+                        <div class="srow-pop-row"><svg class="i" viewBox="0 0 24 24"><use href="#i-branch"/></svg><span class="mono">feat/tool-allowlist</span></div>
+                        <div class="srow-pop-note error"><span class="srow-dot error"></span>上次运行失败 · 点开后重试</div>
+                      </div>
+                    </div>
+
+                    <div class="srow-wrap"><button class="srow" type="button"><span class="srow-dot"></span><span class="srow-title">设计会话信息页的上下文分解</span><span class="srow-more"><svg class="i" viewBox="0 0 24 24"><use href="#i-more"/></svg></span></button></div>
+                    <div class="srow-wrap"><button class="srow" type="button"><span class="srow-dot"></span><span class="srow-title">让 Bunny 汇总今天的界面改动</span><span class="srow-more"><svg class="i" viewBox="0 0 24 24"><use href="#i-more"/></svg></span></button></div>
+                  </div>
+
+                  <div class="ws-group">
+                    <div class="ws-head">
+                      <svg class="i" viewBox="0 0 24 24"><use href="#i-folder"/></svg>
+                      <span class="ws-name">pi-sdk-experiments</span>
+                      <span class="ws-count">2</span>
+                      <span class="ws-chevron"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-right"/></svg></span>
+                      <button class="ws-add" type="button" aria-label="在此工作区新建会话"><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="sidebar-foot"><svg class="i icon-13" viewBox="0 0 24 24"><use href="#i-branch"/></svg><span>main · 3 个未提交变更</span></div>
+              </div>
+            </aside>
+
+            <div class="prod-main">
+              <div class="conv">
+                <div class="conv-scroll">
+                  <div class="conv-items">
+                    <div class="conv-entry conv-user">
+                      <div class="conv-bubble">文件面板里选中一段代码后，能不能直接加一条注释，最后一起发给你？</div>
+                      <span class="conv-time">22:41</span>
+                    </div>
+                    <div class="conv-entry conv-agent">
+                      <div class="conv-marker"><svg class="i" viewBox="0 0 24 24"><use href="#i-pi"/></svg></div>
+                      <div class="conv-body">
+                        <p class="conv-text">可以。把注释攒在文件页里，发送时按 <code>路径:行号</code> 一起带进输入区，这样一次对话就能说清三处修改。</p>
+                        <p class="conv-text">我先按这个思路把面板改出来，你看一下行高和层级是否合适。</p>
+                      </div>
+                    </div>
+                    <div class="conv-entry conv-agent">
+                      <div class="conv-marker"><svg class="i" viewBox="0 0 24 24"><use href="#i-pi"/></svg></div>
+                      <div class="conv-body">
+                        <div class="tool-card">
+                          <div class="tool-head"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-right"/></svg><span class="tool-head-count">3 次工具调用</span><span class="tool-head-meta">0.8s</span></div>
+                          <div class="tool-row"><span class="tool-row-icon done"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-text"/></svg></span><span class="tool-row-name">read</span><span class="tool-row-target"><span class="tool-row-file">right-sidebar-files.ts</span></span><span class="tool-row-meta">218 行</span><span class="tool-row-state">✓</span></div>
+                          <div class="tool-row"><span class="tool-row-icon done"><svg class="i" viewBox="0 0 24 24"><use href="#i-pencil"/></svg></span><span class="tool-row-name">edit</span><span class="tool-row-target"><span class="tool-row-file">right-sidebar-files.ts</span><span class="tool-row-diff"><span class="add">+18</span><span class="del">−4</span></span></span><span class="tool-row-meta">0.2s</span><span class="tool-row-state">✓</span></div>
+                          <div class="tool-row"><span class="tool-row-icon"><svg class="i" viewBox="0 0 24 24"><use href="#i-terminal"/></svg></span><span class="tool-row-name">bash</span><span class="tool-row-target"><span class="tool-row-file">bun run typecheck</span></span><span class="tool-row-meta">运行中</span><span class="tool-row-chev"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-right"/></svg></span></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="composer">
+                  <div class="composer-input">继续完善注释的交互…</div>
+                  <div class="composer-foot">
+                    <button class="composer-round attach" type="button" aria-label="添加附件"><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+                    <div class="composer-actions">
+                      <button class="composer-model" type="button"><span>默认模型</span><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-down"/></svg></button>
+                      <span class="ctx-ring" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.4" fill="none" stroke="var(--line-strong)" stroke-width="2.4"/><circle cx="10" cy="10" r="7.4" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-dasharray="46.5" stroke-dashoffset="20" stroke-linecap="round" transform="rotate(-90 10 10)"/></svg></span>
+                      <button class="composer-round send" type="button" aria-label="停止"><svg class="i" viewBox="0 0 24 24"><use href="#i-stop"/></svg></button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="draft-notes">
+    <div class="draft-note">
+      <h3>会话行怎么变</h3>
+      <ul>
+        <li>行高 <strong>34 → 30</strong>，单行标题，去掉默认态那一行相对时间。</li>
+        <li>状态只留 5px 圆点：运行中、未读、错误。空闲行什么都不画。</li>
+        <li>工作区分组头从 30 降到 26，计数从胶囊改成灰字，减少色块。</li>
+        <li>操作入口仍然在行右侧，只在悬浮时出现，不占标题宽度。</li>
+      </ul>
+    </div>
+    <div class="draft-note">
+      <h3>悬浮浮层规则</h3>
+      <ul>
+        <li>停 <strong>240ms</strong> 后才出现，避免扫过列表时闪。</li>
+        <li>出现在行右侧 8px，垂直居中，宽 286，不遮挡当前行。</li>
+        <li>内容：完整标题、相对时间、项目名、分支 + 变更数、状态明细。</li>
+        <li>离开行或浮层 120ms 后收起；同时只开一个；支持键盘聚焦。</li>
+        <li>点击不固定：浮层只在悬浮时出现，不做“点一下固定”。</li>
+        <li>实现上渲染在 fixed 层，不被列表滚动裁切。</li>
+      </ul>
+    </div>
+    <div class="draft-note">
+      <h3>运行状态怎么变</h3>
+      <ul>
+        <li>去掉描边与底色胶囊，也去掉导航底边的进度线和圆点。</li>
+        <li>只有运行中才出现状态文字：<strong>“运行中 · 已用时间”</strong>，12px 灰字，与路径、预设同层级。</li>
+        <li>空闲、启动中、停止中、错误都不显示状态元素，标题回到唯一焦点。</li>
+        <li>错误和未读仍然由会话行的圆点承担，导航不重复。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="draft-section" id="s2">
+  <div class="draft-section-head">
+    <span class="draft-num">2</span>
+    <h2>工具调用卡片加高、图标与字号同步放大</h2>
+    <p class="draft-section-quote">现在的行高 34px、图标 13px、工具名 13px，读起来偏挤；加高后保持同样的信息量，只把呼吸感补回来。</p>
+  </div>
+
+  <div class="draft-stage">
+    <div class="draft-stage-label"><strong>同一个工具组</strong> 左右对照 <span class="draft-stage-hint">点“尺寸标注”看每一处的数值</span></div>
+    <div class="draft-ctrl">
+      <div class="draft-seg" data-guide>
+        <button type="button" data-guide-toggle="off" aria-pressed="true">不显示标注</button>
+        <button type="button" data-guide-toggle="on" aria-pressed="false">尺寸标注</button>
+      </div>
+      <span class="draft-ctrl-label" style="margin-left:6px">行高 34 → 46，图标 13 → 17，工具名 13 → 14</span>
+    </div>
+
+    <div class="draft-compare">
+      <div class="draft-compare-item">
+        <div class="draft-compare-cap"><span class="draft-tag draft-tag--old">现状</span> 34px 行高，13px 图标 <em>· 三行挤成一块</em></div>
+        <div class="prod">
+          <div class="tool-card" data-tool-old>
+            <div class="tool-head"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-right"/></svg><span class="tool-head-count">3 次工具调用</span><span class="tool-head-meta">0.8s</span></div>
+            <div class="tool-row" data-h="34"><span class="tool-row-icon done"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-text"/></svg></span><span class="tool-row-name">read</span><span class="tool-row-target"><span class="tool-row-file">right-sidebar-files.ts</span></span><span class="tool-row-meta">218 行</span><span class="tool-row-state">✓</span></div>
+            <div class="tool-row" data-h="34"><span class="tool-row-icon done"><svg class="i" viewBox="0 0 24 24"><use href="#i-pencil"/></svg></span><span class="tool-row-name">edit</span><span class="tool-row-target"><span class="tool-row-file">right-sidebar-files.ts</span><span class="tool-row-diff"><span class="add">+18</span><span class="del">−4</span></span></span><span class="tool-row-meta">0.2s</span><span class="tool-row-state">✓</span></div>
+            <div class="tool-row" data-h="34"><span class="tool-row-icon done"><svg class="i" viewBox="0 0 24 24"><use href="#i-terminal"/></svg></span><span class="tool-row-name">bash</span><span class="tool-row-target"><span class="tool-row-file">bun run typecheck</span></span><span class="tool-row-meta">1.4s</span><span class="tool-row-state">✓</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="draft-compare-item">
+        <div class="draft-compare-cap"><span class="draft-tag draft-tag--new">提案</span> 46px 行高，17px 图标，工具名 14px <em>· 图标与文字同步放大</em></div>
+        <div class="prod">
+          <div class="tool-card tool-card--tall" data-tool-new>
+            <div class="tool-head" data-h="36"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-right"/></svg><span class="tool-head-count">3 次工具调用</span><span class="tool-head-meta">0.8s</span></div>
+            <div class="tool-row" data-h="46"><span class="tool-row-icon done"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-text"/></svg></span><span class="tool-row-name">read</span><span class="tool-row-target"><span class="tool-row-file">right-sidebar-files.ts</span></span><span class="tool-row-meta">218 行</span><span class="tool-row-state">✓</span></div>
+            <div class="tool-row" data-h="46"><span class="tool-row-icon done"><svg class="i" viewBox="0 0 24 24"><use href="#i-pencil"/></svg></span><span class="tool-row-name">edit</span><span class="tool-row-target"><span class="tool-row-file">right-sidebar-files.ts</span><span class="tool-row-diff"><span class="add">+18</span><span class="del">−4</span></span></span><span class="tool-row-meta">0.2s</span><span class="tool-row-state">✓</span></div>
+            <div class="tool-row" data-h="46"><span class="tool-row-icon done"><svg class="i" viewBox="0 0 24 24"><use href="#i-terminal"/></svg></span><span class="tool-row-name">bash</span><span class="tool-row-target"><span class="tool-row-file">bun run typecheck</span></span><span class="tool-row-meta">1.4s</span><span class="tool-row-state">✓</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="draft-stage-label" style="margin-top:18px"><strong>展开态</strong> 加高之后，文件变更详情也跟着松一档</div>
+    <div class="prod" style="max-width:760px">
+      <div class="tool-card tool-card--tall">
+        <div class="tool-head"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-down"/></svg><span class="tool-head-count">edit</span><span class="tool-head-ok">·</span><span class="tool-head-count">right-sidebar-files.ts</span><span class="tool-head-fail">−4</span><span class="tool-head-count">+18</span><span class="tool-head-meta">0.2s</span></div>
+        <div class="tool-row" aria-expanded="true"><span class="tool-row-icon done"><svg class="i" viewBox="0 0 24 24"><use href="#i-pencil"/></svg></span><span class="tool-row-name">edit</span><span class="tool-row-target"><span class="tool-row-file">right-sidebar-files.ts</span></span><span class="tool-row-meta">已写入</span><span class="tool-row-chev"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-down"/></svg></span></div>
+        <div class="tool-detail">
+          <div class="tool-detail-label">文件变更</div>
+          <div class="tool-diff">
+            <div class="tool-diff-line"><span class="tool-diff-num">118</span><span class="tool-diff-mark"></span><span class="tool-diff-text">  const selection = readSelection();</span></div>
+            <div class="tool-diff-line del"><span class="tool-diff-num">119</span><span class="tool-diff-mark">−</span><span class="tool-diff-text">  if (!selection) return;</span></div>
+            <div class="tool-diff-line add"><span class="tool-diff-num">119</span><span class="tool-diff-mark">+</span><span class="tool-diff-text">  if (!selection || selection.collapsed) return;</span></div>
+            <div class="tool-diff-line add"><span class="tool-diff-num">120</span><span class="tool-diff-mark">+</span><span class="tool-diff-text">  annotationLayer.show(selection.rect);</span></div>
+            <div class="tool-diff-line"><span class="tool-diff-num">121</span><span class="tool-diff-mark"></span><span class="tool-diff-text">});</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="draft-notes">
+    <div class="draft-note">
+      <h3>具体数值</h3>
+      <ul>
+        <li>工具行 <code>min-height 34 → 46</code>，内边距 <code>0 9 → 0 12</code>，图标间距 <code>7 → 10</code>。</li>
+        <li>行内图标 <code>13 → 17px</code>，图标框 <code>18 → 22px</code>。</li>
+        <li>工具名与文件名 <code>13 → 14px</code>；右侧耗时 <code>12 → 12.5px</code>。</li>
+        <li>组头 <code>30 → 36px</code>，组内详情四边统一 <code>8px</code> 内缩并与工具行内容左对齐，标签与卡片间距 <code>6px</code>，代码块 <code>12.5 → 12.5px</code> 不动。</li>
+        <li>行与行之间保持 1px 分隔线，不加阴影，避免卡片套卡片。</li>
+      </ul>
+    </div>
+    <div class="draft-note">
+      <h3>为什么放大是有必要的</h3>
+      <ul>
+        <li>13px 等宽字体 + 24px 图标的组合在 4K 缩放下已经可读，但在 1080p 100% 缩放下偏小。</li>
+        <li>工具调用是会话里最密集的内容，行高从 34 到 46 之后，一次 3 行调用的块高从 132 到 174，视觉上才和消息段落同呼吸。</li>
+        <li>图标放大后 <strong>read / edit / bash</strong> 的形状差异更明显，扫读成本下降。</li>
+      </ul>
+    </div>
+    <div class="draft-note draft-note--open">
+      <h3>需要拍板</h3>
+      <ul>
+        <li>46px 是否偏高？可选 42 / 46 / 48 三档，我推荐 46。</li>
+        <li>组头是否也跟着加到 36（当前提案是加）。</li>
+        <li>加高后工具组整体是否需要更明显的分组底色（当前不加）。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="draft-section" id="s3">
+  <div class="draft-section-head">
+    <span class="draft-num">3</span>
+    <h2>“跳转至最新消息”按钮改为水平中心悬浮</h2>
+    <p class="draft-section-quote">现在贴在右下角；改到会话内容列的水平中心，仍然只有图标，不加文字和未读计数。</p>
+  </div>
+
+  <div class="draft-stage">
+    <div class="draft-stage-label"><strong>真实滚动演示</strong> 向上滚就会浮出按钮，点它回到最新 <span class="draft-stage-hint">按钮锚在内容列中心，不是窗口中心</span></div>
+    <div class="draft-ctrl">
+      <button class="draft-btn" type="button" data-jump="up">向上滚 1 屏</button>
+      <button class="draft-btn" type="button" data-jump="bottom">滚到底部</button>
+      <button class="draft-btn" type="button" data-jump="guide" aria-pressed="false">显示中心线</button>
+      <span class="draft-ctrl-label" style="margin-left:6px">阈值：距底部 &gt; 120px 才出现</span>
+    </div>
+
+    <div class="prod">
+      <div class="jump-stage" data-jump-stage>
+        <div class="jump-body">
+        <div class="jump-scroll" data-jump-scroll>
+          <div class="jump-inner">
+            <div class="conv-entry conv-user"><div class="conv-bubble">帮我把文件面板的注释流程走一遍，看看哪里卡。</div><span class="conv-time" style="padding-right:4px">22:18</span></div>
+            <div class="conv-entry conv-agent"><div class="conv-agent"><div class="conv-marker"><svg class="i" viewBox="0 0 24 24"><use href="#i-pi"/></svg></div><div class="conv-body"><p class="conv-text">我按三步走：选中文本、在浮层里写注释、最后一起加入输入区。先看第一步。</p><p class="conv-text">选区落在锁定文件里也能用，不需要先解锁。</p></div></div></div>
+            <div class="conv-entry conv-agent"><div class="conv-agent"><div class="conv-marker"><svg class="i" viewBox="0 0 24 24"><use href="#i-pi"/></svg></div><div class="conv-body"><div class="tool-card tool-card--tall"><div class="tool-head"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-right"/></svg><span class="tool-head-count">2 次工具调用</span><span class="tool-head-meta">0.6s</span></div><div class="tool-row"><span class="tool-row-icon done"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-text"/></svg></span><span class="tool-row-name">read</span><span class="tool-row-target"><span class="tool-row-file">annotation-layer.ts</span></span><span class="tool-row-meta">96 行</span><span class="tool-row-state">✓</span></div><div class="tool-row"><span class="tool-row-icon done"><svg class="i" viewBox="0 0 24 24"><use href="#i-terminal"/></svg></span><span class="tool-row-name">bash</span><span class="tool-row-target"><span class="tool-row-file">bun run test:web</span></span><span class="tool-row-meta">3.1s</span><span class="tool-row-state">✓</span></div></div></div></div></div>
+            <div class="conv-entry conv-agent"><div class="conv-agent"><div class="conv-marker"><svg class="i" viewBox="0 0 24 24"><use href="#i-pi"/></svg></div><div class="conv-body"><p class="conv-text">读完 <code>annotation-layer.ts</code>，发现两个可以合并的分支：锁定态和可编辑态的选择逻辑其实是同一套，只是写入开关不同。</p><p class="conv-text">我把它们合成一个 <code>readSelection()</code>，再在上层判断是否允许写入。这样注释在两种状态下都能用。</p></div></div></div>
+            <div class="conv-entry conv-agent"><div class="conv-agent"><div class="conv-marker"><svg class="i" viewBox="0 0 24 24"><use href="#i-pi"/></svg></div><div class="conv-body"><p class="conv-text">顺便把浮层按钮的位置算法改成以选区右端为锚点，避免贴近面板边缘时被裁掉。改动只有 18 行。</p></div></div></div>
+            <div class="conv-entry conv-agent"><div class="conv-agent"><div class="conv-marker"><svg class="i" viewBox="0 0 24 24"><use href="#i-pi"/></svg></div><div class="conv-body"><p class="conv-text">类型检查通过。要不要我把注释的批量加入也接到输入区，还是先保留手动复制？</p></div></div></div>
+            <div class="conv-entry conv-agent"><div class="conv-body"><p class="conv-text">两条路径合并之后，<code>readSelection()</code> 只负责取范围，能不能写入交给上层判断，锁定态就不用单独分支了。</p></div></div>
+            <div class="conv-entry conv-agent"><div class="conv-body"><p class="conv-text">再补一个小细节：浮层按钮要跟着选区走，滚动时重新计算位置，否则会停在旧坐标上。</p><p class="conv-text">这些改完我再跑一遍前端测试，然后把结果贴在这里。</p></div></div>
+          </div>
+        </div>
+        <div class="jump-fade"></div>
+        <div class="jump-center-mark" aria-hidden="true"></div>
+        <button class="jump-btn" type="button" data-jump-btn aria-label="跳到最新" title="跳到最新">
+          <svg class="i" viewBox="0 0 24 24"><use href="#i-arrow-down"/></svg>
+        </button>
+        </div>
+        <div class="jump-composer">
+          <div class="composer">
+            <div class="composer-input">下一步先看哪一块？</div>
+            <div class="composer-foot">
+              <button class="composer-round attach" type="button" aria-label="添加附件"><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+              <div class="composer-actions">
+                <button class="composer-model" type="button"><span>默认模型</span><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-down"/></svg></button>
+                <button class="composer-round send" type="button" aria-label="发送"><svg class="i" viewBox="0 0 24 24"><use href="#i-arrow-up"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="draft-notes">
+    <div class="draft-note">
+      <h3>外观</h3>
+      <ul>
+        <li>圆形按钮：<code>32×32</code>、<code>圆角 999</code>、1px 描边、<code>surface-raised</code> 实底、<code>shadow-small</code>。</li>
+        <li>内容只有一个 15px 下箭头；文字和未读计数都不保留，名称放在 <code>aria-label</code> 和悬浮提示里。</li>
+        <li>位置：会话内容列 <strong>水平中心</strong>，相对滚动区域 <code>bottom: 16px</code>，也就是始终压在输入区上方。它是浮层，会盖住下方正文。</li>
+        <li>出现：<code>translateY(8px) + opacity 0</code> → <code>0 + 1</code>，160–180ms。</li>
+        <li>聚焦不画光圈：<code>:focus-visible { outline: none }</code>，焦点只靠描边颜色表达。</li>
+      </ul>
+    </div>
+    <div class="draft-note">
+      <h3>出现与消失规则</h3>
+      <ul>
+        <li>出现：距底部 &gt; <strong>120px</strong>，或运行中产生了新内容而用户不在底部。</li>
+        <li>消失：滚回距底部 ≤ <strong>8px</strong>；点击后；切换会话；输入区获得焦点并开始输入（可选）。</li>
+        <li>点击后直接走平滑滚动，不做未读计数。</li>
+        <li><code>prefers-reduced-motion</code> 下改成直接跳转，不做动画。</li>
+      </ul>
+    </div>
+    <div class="draft-note draft-note--open">
+      <h3>需要拍板</h3>
+      <ul>
+        <li>悬停时是否显示“⌘↓ / End”快捷键提示。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="draft-section" id="s4">
+  <div class="draft-section-head">
+    <span class="draft-num">4</span>
+    <h2>右侧文件查看：光标、锁定态选区、浮层按钮与注释输入</h2>
+    <p class="draft-section-quote">编辑时有光标；锁定时仍能选中文本；选中后浮出一个小按钮，点开就在文件页里写备注，攒好再一起加入会话。</p>
+  </div>
+
+  <div class="draft-stage">
+    <div class="draft-stage-label"><strong>可直接操作</strong> 在代码里拖选一段文字 <span class="draft-stage-hint">锁定态同样可以选；注释先攒在本地面板里</span></div>
+    <div class="draft-ctrl">
+      <div class="draft-seg" data-fmode>
+        <button type="button" data-fmode-value="locked" aria-pressed="true">锁定 · 只读</button>
+        <button type="button" data-fmode-value="edit" aria-pressed="false">编辑中</button>
+      </div>
+      <button class="draft-btn" type="button" data-demo-select>演示一次选区</button>
+      <span class="draft-ctrl-label">编辑态：光标 + 保存可用；锁定态：只读，但选区与注释不受限</span>
+    </div>
+
+    <div class="stage-panels">
+      <div class="stage-panel-box" style="width:470px;height:656px">
+        <div class="prod" style="flex:1">
+          <div class="fpanel" data-fpanel data-mode="locked" style="position:relative">
+            <div class="fpanel-tabs">
+              <div class="fpanel-tab"><svg class="i" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span>文件</span></div>
+              <div class="fpanel-tab active"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-code"/></svg><span>right-sidebar-files.ts</span><button class="fpanel-tab-x" type="button" aria-label="关闭"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div>
+              <button class="fpanel-icon" type="button" aria-label="新标签" style="margin-left:auto"><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+            </div>
+            <div class="fpanel-bar">
+              <span class="fpanel-path"><span class="dim">apps/pi-studio/frontend/src/components/right-sidebar-files/</span><span class="name">right-sidebar-files.ts</span></span>
+              <button class="fpanel-icon locked" type="button" data-lock-btn aria-label="已锁定，点按解锁" title="已锁定"><svg class="i" viewBox="0 0 24 24"><use href="#i-lock"/></svg></button>
+              <button class="fpanel-icon" type="button" data-save-btn aria-label="保存" title="保存 (Ctrl+S)"><svg class="i" viewBox="0 0 24 24"><use href="#i-save"/></svg></button>
+            </div>
+            <div class="fpanel-state">
+              <span class="dot"></span>
+              <span data-lock-label>已锁定 · 只读</span>
+              <span class="sep">|</span>
+              <span>仍可选中文本添加注释</span>
+              <span style="margin-left:auto">UTF-8</span>
+            </div>
+
+            <div class="code" data-code>
+              <div class="cline" data-line="1"><span class="cnum"><span class="marker"></span>1</span><span class="ctext"><span class="kw">import</span> { EditorView } <span class="kw">from</span> <span class="str">"@codemirror/view"</span>;</span></div>
+              <div class="cline" data-line="2"><span class="cnum"><span class="marker"></span>2</span><span class="ctext"></span></div>
+              <div class="cline" data-line="3"><span class="cnum"><span class="marker"></span>3</span><span class="ctext"><span class="kw">export type</span> <span class="fn">Annotation</span> = {</span></div>
+              <div class="cline" data-line="4"><span class="cnum"><span class="marker"></span>4</span><span class="ctext">  line: <span class="num-t">number</span>;</span></div>
+              <div class="cline" data-line="5"><span class="cnum"><span class="marker"></span>5</span><span class="ctext">  quote: <span class="num-t">string</span>;</span></div>
+              <div class="cline" data-line="6"><span class="cnum"><span class="marker"></span>6</span><span class="ctext">  note: <span class="num-t">string</span>;</span></div>
+              <div class="cline" data-line="7"><span class="cnum"><span class="marker"></span>7</span><span class="ctext">};</span></div>
+              <div class="cline" data-line="8"><span class="cnum"><span class="marker"></span>8</span><span class="ctext"></span></div>
+              <div class="cline" data-line="9"><span class="cnum"><span class="marker"></span>9</span><span class="ctext"><span class="kw">export function</span> <span class="fn">createAnnotationLayer</span>(view: EditorView) {</span></div>
+              <div class="cline" data-line="10"><span class="cnum"><span class="marker"></span>10</span><span class="ctext">  <span class="kw">const</span> pending: Annotation[] = [];</span></div>
+              <div class="cline" data-line="11"><span class="cnum"><span class="marker"></span>11</span><span class="ctext"></span></div>
+              <div class="cline" data-line="12"><span class="cnum"><span class="marker"></span>12</span><span class="ctext">  <span class="kw">function</span> <span class="fn">readSelection</span>() {</span></div>
+              <div class="cline" data-line="13"><span class="cnum"><span class="marker"></span>13</span><span class="ctext">    <span class="kw">const</span> range = view.state.selection.main;</span></div>
+              <div class="cline" data-line="14"><span class="cnum"><span class="marker"></span>14</span><span class="ctext">    <span class="kw">if</span> (range.empty) <span class="kw">return null</span>;<span class="caret-inline"></span></span></div>
+              <div class="cline" data-line="15"><span class="cnum"><span class="marker"></span>15</span><span class="ctext">    <span class="kw">return</span> {</span></div>
+              <div class="cline" data-line="16"><span class="cnum"><span class="marker"></span>16</span><span class="ctext">      from: range.from,</span></div>
+              <div class="cline" data-line="17"><span class="cnum"><span class="marker"></span>17</span><span class="ctext">      to: range.to,</span></div>
+              <div class="cline" data-line="18"><span class="cnum"><span class="marker"></span>18</span><span class="ctext">      text: view.state.<span class="fn">sliceDoc</span>(range.from, range.to),</span></div>
+              <div class="cline" data-line="19"><span class="cnum"><span class="marker"></span>19</span><span class="ctext">    };</span></div>
+              <div class="cline" data-line="20"><span class="cnum"><span class="marker"></span>20</span><span class="ctext">  }</span></div>
+              <div class="cline" data-line="21"><span class="cnum"><span class="marker"></span>21</span><span class="ctext"></span></div>
+              <div class="cline" data-line="22"><span class="cnum"><span class="marker"></span>22</span><span class="ctext">  <span class="kw">function</span> <span class="fn">add</span>(note: <span class="num-t">string</span>) {</span></div>
+              <div class="cline" data-line="23"><span class="cnum"><span class="marker"></span>23</span><span class="ctext">    <span class="kw">const</span> selection = <span class="fn">readSelection</span>();</span></div>
+              <div class="cline" data-line="24"><span class="cnum"><span class="marker"></span>24</span><span class="ctext">    <span class="kw">if</span> (!selection) <span class="kw">return</span>;</span></div>
+              <div class="cline" data-line="25"><span class="cnum"><span class="marker"></span>25</span><span class="ctext">    pending.<span class="fn">push</span>({ ...selection, note });</span></div>
+              <div class="cline" data-line="26"><span class="cnum"><span class="marker"></span>26</span><span class="ctext">  }</span></div>
+            </div>
+
+            <button class="annot-fab" type="button" data-annot-fab>
+              <svg class="i" viewBox="0 0 24 24"><use href="#i-message"/></svg>
+              <span>添加注释</span>
+            </button>
+            <div class="annot-input" data-annot-input>
+              <div class="annot-input-head"><svg class="i" viewBox="0 0 24 24"><use href="#i-corner"/></svg><span data-annot-range>right-sidebar-files.ts:14</span></div>
+              <textarea data-annot-text placeholder="写下要对这段代码说的话…" rows="3"></textarea>
+              <div class="annot-input-foot">
+                <span class="annot-input-hint">会连同路径与行号加入会话</span>
+                <button class="annot-btn" type="button" data-annot-cancel>取消</button>
+                <button class="annot-btn primary" type="button" data-annot-add>添加</button>
+              </div>
+            </div>
+
+            <div class="annot-list" data-annot-list>
+              <div class="annot-list-head">
+                <svg class="i" viewBox="0 0 24 24"><use href="#i-message"/></svg>
+                <span>会话注释</span>
+                <span class="annot-list-count" data-annot-count>(2)</span>
+                <button class="annot-list-clear" type="button" data-annot-clear>全部清除</button>
+              </div>
+              <div class="annot-list-body">
+                <div class="annot-card" data-ref="right-sidebar-files.ts:13-14">
+                  <div class="annot-card-ref"><span class="n">1</span>right-sidebar-files.ts:13-14</div>
+                  <div class="annot-card-quote">const range = view.state.selection.main;
+    if (range.empty) return null;</div>
+                  <div class="annot-card-note">锁定态不该直接返回，否则选区根本拿不到。</div>
+                  <button class="annot-card-add" type="button" data-annot-add-card>加入会话</button>
+                  <button class="annot-card-x" type="button" aria-label="移除"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>
+                </div>
+                <div class="annot-card" data-ref="right-sidebar-files.ts:24">
+                  <div class="annot-card-ref"><span class="n">2</span>right-sidebar-files.ts:24</div>
+                  <div class="annot-card-quote">if (!selection) return;</div>
+                  <div class="annot-card-note">这里要区分“没有选区”和“选区为空”，写法可以统一。</div>
+                  <button class="annot-card-add" type="button" data-annot-add-card>加入会话</button>
+                  <button class="annot-card-x" type="button" aria-label="移除"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>
+                </div>
+              </div>
+              <div class="annot-foot">
+                <span class="annot-foot-hint">每条注释单独加入输入区，注释只留在本机</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage-side-note">
+        <h4>四步流程</h4>
+        <ol>
+          <li><strong>选区。</strong>在代码里拖选，选区用 <code>accent 20%</code> 半透明底；锁定态照样可选。</li>
+          <li><strong>浮层按钮。</strong>选区上方 8px 浮出 28px 高的胶囊“添加注释”，锚点取选区水平中心，贴边时自动内收。</li>
+          <li><strong>小输入框。</strong>点按钮在选区下方展开 268px 的小卡片：标题是 <code>文件名:行号</code>，下面是输入框，取消 / 添加。</li>
+          <li><strong>已添加。</strong>对应行加虚线下划线与行号旁圆点，面板底部按顺序追加卡片；每张卡片自带“加入会话”，点了才写进输入区。</li>
+        </ol>
+        <h4>和现状的差别</h4>
+        <ul>
+          <li>编辑态本来就有光标，这里把它做明显一点：1.5px、约 0.9Hz。</li>
+          <li>锁定态不再禁止选择，只是禁止写入；锁图标留在标题栏，颜色用 warning。</li>
+          <li>注释不再逐条弹对话框，全部在文件页内完成。</li>
+        </ul>
+        <h4 style="color:var(--draft-accent)">需要拍板</h4>
+        <ul>
+          <li>注释卡片是否需要在会话消息里也回显编号。</li>
+          <li>锁定态是否允许删除别人的注释。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="prod" data-annot-result hidden style="margin-top:14px;max-width:760px"></div>
+  </div>
+
+  <div class="draft-notes">
+    <div class="draft-note">
+      <h3>浮层按钮与输入框</h3>
+      <ul>
+        <li>按钮：<code>高 28</code>、<code>圆角 999</code>、accent 底、白色文字 12px、图标 13px，带一个 8px 的小三角指向选区。</li>
+        <li>输入框：<code>宽 268</code>、<code>圆角 12</code>、<code>shadow-large</code>；标题行用 mono 11px 显示范围。</li>
+        <li>输入框打开时按钮隐藏，取消后回到选区状态；Esc 关闭，Ctrl+Enter 提交。</li>
+        <li>选区太靠近底部时输入框翻到选区上方。</li>
+      </ul>
+    </div>
+    <div class="draft-note">
+      <h3>注释的呈现</h3>
+      <ul>
+        <li>行内：整行 4% accent 底 + 虚线下划线，行号左侧 5px 圆点。</li>
+        <li>列表：按添加顺序编号，两行引文截断，备注单独一行。</li>
+        <li>每张卡片底部一个“加入会话”，加入后变成“已加入”；底栏只留一行提示。</li>
+        <li>加入后输入区出现引用卡片，见第 6 节。</li>
+      </ul>
+    </div>
+    <div class="draft-note draft-note--open">
+      <h3>还要定的细节</h3>
+      <ul>
+        <li>已注释行是否允许再叠加第二条。</li>
+        <li>文件被 Agent 改写后，注释行号如何跟随（建议按文本锚点偏移）。</li>
+        <li>锁定时是否隐藏保存按钮，还是保留但禁用。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="draft-section" id="s5">
+  <div class="draft-section-head">
+    <span class="draft-num">5</span>
+    <h2>新增右侧“会话信息”页：上下文占用、明细与 Token 速率</h2>
+    <p class="draft-section-quote">参考图 2 的信息密度：顶部总量与占比条，下面按类别列出大小与百分比，可展开到具体文件；工作区 AGENTS.md 直接可点开。</p>
+  </div>
+
+  <div class="draft-stage">
+    <div class="draft-stage-label"><strong>右侧边栏新页面</strong> 展开任意类别看明细；点 AGENTS.md 跳到文件查看 <span class="draft-stage-hint">数据是占位</span></div>
+    <div class="stage-panels">
+      <div class="stage-panel-box" style="width:420px;height:672px">
+        <div class="prod" style="flex:1">
+          <div class="ipanel" data-info-panel>
+            <div class="ipanel-tabs">
+              <button class="ipanel-tab" type="button"><svg class="i" viewBox="0 0 24 24"><use href="#i-diff"/></svg>变更<span class="ipanel-tab-count">6</span></button>
+              <button class="ipanel-tab" type="button"><svg class="i" viewBox="0 0 24 24"><use href="#i-folder"/></svg>文件</button>
+              <button class="ipanel-tab active" type="button" data-info-tab><svg class="i" viewBox="0 0 24 24"><use href="#i-activity"/></svg>会话信息</button>
+              <button class="ipanel-tab-new" type="button" aria-label="新标签"><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+            </div>
+
+            <div class="ipanel-scroll" data-info-main>
+              <div class="isec">
+                <div class="isec-head"><span class="isec-title">上下文占用</span><span class="isec-hint">每 2 秒更新</span></div>
+                <div class="ctx-head">
+                  <span class="ctx-pct">25.2<small>%</small></span>
+                  <span class="ctx-size">251.6K <span class="sep">/</span> 1M</span>
+                </div>
+                <div class="ctx-bar">
+                  <span class="ctx-seg" style="width:0.9%;background:var(--ctx-system)"></span>
+                  <span class="ctx-seg" style="width:4.9%;background:var(--ctx-user)"></span>
+                  <span class="ctx-seg" style="width:11.8%;background:var(--ctx-agent)"></span>
+                  <span class="ctx-seg" style="width:6.1%;background:var(--ctx-tool)"></span>
+                  <span class="ctx-seg" style="width:0.4%;background:var(--ctx-skills)"></span>
+                  <span class="ctx-seg" style="width:1%;background:color-mix(in srgb,var(--ctx-system) 34%,var(--ctx-free))"></span>
+                  <span class="ctx-seg free" style="width:74.8%"></span>
+                </div>
+
+                <div class="ctx-rows">
+                  <div class="ctx-row" data-ctx-row>
+                    <span class="ctx-swatch" style="background:var(--ctx-system)"></span>
+                    <span class="ctx-name"><span class="chev"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-right"/></svg></span>系统提示词</span>
+                    <span class="ctx-value">9.2K</span>
+                    <span class="ctx-share">0.9%</span>
+                  </div>
+                  <div class="ctx-sub">
+                    <div class="ctx-sub-row"><span class="ctx-sub-name">基础系统提示词</span><span class="ctx-sub-value">6.1K</span><span class="ctx-sub-share">0.6%</span></div>
+                    <div class="ctx-sub-row"><span class="ctx-sub-name"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-text"/></svg><button class="ctx-link" type="button" data-info-open>AGENTS.md<span class="ctx-tag">工作区</span></button></span><span class="ctx-sub-value">2.4K</span><span class="ctx-sub-share">0.2%</span></div>
+                    <div class="ctx-sub-row"><span class="ctx-sub-name"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-text"/></svg>全局 AGENTS.md</span><span class="ctx-sub-value">0.7K</span><span class="ctx-sub-share">0.1%</span></div>
+                  </div>
+
+                  <div class="ctx-row" data-ctx-row>
+                    <span class="ctx-swatch" style="background:var(--ctx-user)"></span>
+                    <span class="ctx-name"><span class="chev"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-right"/></svg></span>用户消息</span>
+                    <span class="ctx-value">48.6K</span>
+                    <span class="ctx-share">4.9%</span>
+                  </div>
+                  <div class="ctx-sub">
+                    <div class="ctx-sub-row"><span class="ctx-sub-name">本轮 3 条</span><span class="ctx-sub-value">2.1K</span><span class="ctx-sub-share">0.2%</span></div>
+                    <div class="ctx-sub-row"><span class="ctx-sub-name">历史 18 条</span><span class="ctx-sub-value">46.5K</span><span class="ctx-sub-share">4.7%</span></div>
+                  </div>
+
+                  <div class="ctx-row open" data-ctx-row>
+                    <span class="ctx-swatch" style="background:var(--ctx-agent)"></span>
+                    <span class="ctx-name"><span class="chev"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-right"/></svg></span>Agent 消息</span>
+                    <span class="ctx-value">118.4K</span>
+                    <span class="ctx-share">11.8%</span>
+                  </div>
+                  <div class="ctx-sub">
+                    <div class="ctx-sub-row"><span class="ctx-sub-name">回复正文</span><span class="ctx-sub-value">73.6K</span><span class="ctx-sub-share">7.4%</span></div>
+                    <div class="ctx-sub-row"><span class="ctx-sub-name">思考内容</span><span class="ctx-sub-value">44.8K</span><span class="ctx-sub-share">4.5%</span></div>
+                  </div>
+
+                  <div class="ctx-row" data-ctx-row>
+                    <span class="ctx-swatch" style="background:var(--ctx-tool)"></span>
+                    <span class="ctx-name"><span class="chev"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-right"/></svg></span>工具结果</span>
+                    <span class="ctx-value">61.2K</span>
+                    <span class="ctx-share">6.1%</span>
+                  </div>
+                  <div class="ctx-sub">
+                    <div class="ctx-sub-row"><span class="ctx-sub-name">bash · 9 次</span><span class="ctx-sub-value">24.8K</span><span class="ctx-sub-share">2.5%</span></div>
+                    <div class="ctx-sub-row"><span class="ctx-sub-name">read · 12 个文件</span><span class="ctx-sub-value">22.6K</span><span class="ctx-sub-share">2.3%</span></div>
+                    <div class="ctx-sub-row"><span class="ctx-sub-name">edit · 4 次</span><span class="ctx-sub-value">13.8K</span><span class="ctx-sub-share">1.4%</span></div>
+                  </div>
+
+                  <div class="ctx-row" data-ctx-row>
+                    <span class="ctx-swatch" style="background:var(--ctx-skills)"></span>
+                    <span class="ctx-name"><span class="chev"><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-right"/></svg></span>技能与文档</span>
+                    <span class="ctx-value">4.1K</span>
+                    <span class="ctx-share">0.4%</span>
+                  </div>
+                  <div class="ctx-sub">
+                    <div class="ctx-sub-row"><span class="ctx-sub-name">SKILL.md · 2 个</span><span class="ctx-sub-value">3.6K</span><span class="ctx-sub-share">0.4%</span></div>
+                    <div class="ctx-sub-row"><span class="ctx-sub-name">Pi 文档索引</span><span class="ctx-sub-value">0.5K</span><span class="ctx-sub-share">0.1%</span></div>
+                  </div>
+
+                  <div class="ctx-row flat">
+                    <span class="ctx-swatch" style="background:color-mix(in srgb,var(--ctx-system) 34%,var(--ctx-free))"></span>
+                    <span class="ctx-name">自动压缩预留</span>
+                    <span class="ctx-value" style="color:var(--muted)">10.1K</span>
+                    <span class="ctx-share">1.0%</span>
+                  </div>
+                  <div class="ctx-row flat">
+                    <span class="ctx-swatch free" style="background:var(--ctx-free)"></span>
+                    <span class="ctx-name" style="color:var(--muted)">空闲余量</span>
+                    <span class="ctx-value" style="color:var(--muted)">748.4K</span>
+                    <span class="ctx-share">74.8%</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="isec">
+                <div class="isec-head"><span class="isec-title">Token 速率</span><span class="isec-hint">最近 60 秒</span></div>
+                <div class="rate-grid">
+                  <div class="rate-card"><div class="rate-label">输出速率</div><div class="rate-value">42<small>tok/s</small></div></div>
+                  <div class="rate-card"><div class="rate-label">首字延迟</div><div class="rate-value">0.9<small>s</small></div></div>
+                  <div class="rate-card"><div class="rate-label">本轮用量</div><div class="rate-value">8.4<small>K tok</small></div></div>
+                  <div class="rate-card"><div class="rate-label">缓存命中</div><div class="rate-value">61<small>%</small></div></div>
+                </div>
+                <div class="spark-wrap">
+                  <div class="spark-head"><span>输出速率</span><b>42 tok/s</b></div>
+                  <svg class="spark" viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true">
+                    <path class="spark-area" d="M0 36 L20 33 L40 34 L60 28 L80 30 L100 22 L120 25 L140 18 L160 21 L180 14 L200 17 L220 12 L240 15 L260 10 L280 13 L300 11 L300 44 L0 44 Z"/>
+                    <path class="spark-line" d="M0 36 L20 33 L40 34 L60 28 L80 30 L100 22 L120 25 L140 18 L160 21 L180 14 L200 17 L220 12 L240 15 L260 10 L280 13 L300 11"/>
+                    <line class="spark-base" x1="0" y1="43.5" x2="300" y2="43.5"/>
+                  </svg>
+                </div>
+              </div>
+
+              <div class="isec">
+                <div class="isec-head"><span class="isec-title">本会话</span></div>
+                <div class="kv">
+                  <div class="kv-row"><span>模型</span><b>默认模型 · Pi</b></div>
+                  <div class="kv-row"><span>思考强度</span><b>中</b></div>
+                  <div class="kv-row"><span>上下文窗口</span><b>1M</b></div>
+                  <div class="kv-row"><span>消息 / 工具调用</span><b>21 条 / 34 次</b></div>
+                  <div class="kv-row"><span>终端</span><b class="mono">PowerShell</b></div>
+                  <div class="kv-row"><span>工作区 AGENTS.md</span><button class="ctx-link" type="button" data-info-open style="font-size:12px">打开<svg class="i" viewBox="0 0 24 24"><use href="#i-corner"/></svg></button></div>
+                  <div class="kv-row"><span>创建时间</span><b>12 月 12 日 22:18</b></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ifile" data-info-file hidden>
+              <div class="ifile-bar">
+                <button class="ifile-back" type="button" data-info-back><svg class="i" viewBox="0 0 24 24"><use href="#i-arrow-left"/></svg>会话信息</button>
+                <span class="ifile-name">AGENTS.md · 工作区</span>
+                <button class="fpanel-icon" type="button" aria-label="在系统编辑器打开"><svg class="i" viewBox="0 0 24 24"><use href="#i-external"/></svg></button>
+              </div>
+              <div class="code" style="font-size:12px">
+                <div class="cline" data-line="1"><span class="cnum">1</span><span class="ctext"><span class="cmt">## 项目方向</span></span></div>
+                <div class="cline" data-line="2"><span class="cnum">2</span><span class="ctext"></span></div>
+                <div class="cline" data-line="3"><span class="cnum">3</span><span class="ctext">- 仓库名是 <span class="str">my-pi-studio</span>。</span></div>
+                <div class="cline" data-line="4"><span class="cnum">4</span><span class="ctext">- 应用名是 Pi Studio。</span></div>
+                <div class="cline" data-line="5"><span class="cnum">5</span><span class="ctext">- 第一版只支持 Windows，使用 MyGo 作为桌面框架。</span></div>
+                <div class="cline" data-line="6"><span class="cnum">6</span><span class="ctext"></span></div>
+                <div class="cline" data-line="7"><span class="cnum">7</span><span class="ctext"><span class="cmt">## 第一版目标</span></span></div>
+                <div class="cline" data-line="8"><span class="cnum">8</span><span class="ctext">- 清楚展示 Pi 的运行过程。</span></div>
+                <div class="cline" data-line="9"><span class="cnum">9</span><span class="ctext">- 支持多个会话同时运行。</span></div>
+                <div class="cline" data-line="10"><span class="cnum">10</span><span class="ctext">- 简化安装和配置。</span></div>
+                <div class="cline" data-line="11"><span class="cnum">11</span><span class="ctext"></span></div>
+                <div class="cline" data-line="12"><span class="cnum">12</span><span class="ctext"><span class="cmt">## 前端规范</span></span></div>
+                <div class="cline" data-line="13"><span class="cnum">13</span><span class="ctext">- 新组件放在 src/components/&lt;name&gt;/。</span></div>
+                <div class="cline" data-line="14"><span class="cnum">14</span><span class="ctext">- 组件通过参数接收数据，通过回调报告用户操作。</span></div>
+                <div class="cline" data-line="15"><span class="cnum">15</span><span class="ctext">- 组件不直接调用 Studio。</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage-side-note">
+        <h4>信息层级</h4>
+        <ol>
+          <li><strong>总量。</strong>左侧一个大号 25.2%，右侧 <code>251.6K / 1M</code>，都带 tabular-nums；分母取所选模型的上下文窗口。</li>
+          <li><strong>占比条。</strong>7px 高，按类别分色，段间留 1px 缝；空闲余量用中性灰，不和内容抢色。</li>
+          <li><strong>类别行。</strong>8px 色块 + 名称 + 大小右对齐 + 百分比灰字；有子项的行可以展开。</li>
+          <li><strong>明细行。</strong>缩进 22px，字号降到 11.5，颜色变灰，只有名称和两个数字。</li>
+          <li><strong>AGENTS.md。</strong>带下划线的可点名称 + “工作区”标签，点开直接进文件查看页。</li>
+        </ol>
+        <h4>和圆环浮层的关系</h4>
+        <ul>
+          <li>输入区的圆环浮层保留“占比 + 缓存命中 + 速率”的速览。</li>
+          <li>浮层底部加一条“查看详细占用”，打开这个页面，避免两处信息重复。</li>
+        </ul>
+        <h4 style="color:var(--draft-accent)">需要拍板</h4>
+        <ul>
+          <li>是否显示“自动压缩预留”这一行。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="draft-notes">
+    <div class="draft-note">
+      <h3>为什么单独一页</h3>
+      <ul>
+        <li>上下文构成会随会话变长而变，值得有一个稳定位置看趋势，而不是每次都悬停圆环。</li>
+        <li>右侧栏已有标签体系，新增一个“会话信息”标签不需要新的入口层。</li>
+        <li>和“变更 / 文件 / 浏览器”并列，切换成本最低。</li>
+      </ul>
+    </div>
+    <div class="draft-note">
+      <h3>速率部分</h3>
+      <ul>
+        <li>四张卡：输出速率、首字延迟、本轮用量、缓存命中。</li>
+        <li>一条 60 秒折线，只有描边和 10% 面积填充，不做网格线。</li>
+        <li>会话空闲时折线保持最后一次的形状，数字变灰并标注“已结束”。</li>
+      </ul>
+    </div>
+    <div class="draft-note draft-note--open">
+      <h3>还没画的部分</h3>
+      <ul>
+        <li>历史轮次的用量对比（可能放到“本会话”下面）。</li>
+        <li>压缩前后的上下文对比。</li>
+        <li>导出为 Markdown 的入口。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="draft-section" id="s6">
+  <div class="draft-section-head">
+    <span class="draft-num">6</span>
+    <h2>输入框引用内容的重新设计</h2>
+    <p class="draft-section-quote">现在引用是一个个胶囊，备注输入框还塞在胶囊里，路径和备注互相挤；改成和粘贴图片同一套的方形卡片，图标为主、文件名为辅。</p>
+  </div>
+
+  <div class="draft-stage">
+    <div class="draft-stage-label"><strong>现状与提案</strong> 同一组引用 <span class="draft-stage-hint">提案里点右上角 × 删除，悬浮看完整引用</span></div>
+
+    <div class="demo-block">
+      <div class="demo-caption"><span class="draft-tag draft-tag--old">现状</span> 胶囊 + 内嵌备注输入框 <em>· 每条都常驻一个输入框，路径被截断</em></div>
+      <div class="prod demo-composer">
+        <div class="composer refs-demo">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
+            <span class="pill-chip"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-text"/></svg><span class="nm">right-sidebar-files.ts</span><span class="ref-range">:118-124</span><input placeholder="备注" /><button class="x" type="button" aria-label="移除"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></span>
+            <span class="pill-chip"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-text"/></svg><span class="nm">conversation-view.ts</span><span class="ref-range">:306-312</span><input placeholder="备注" /><button class="x" type="button" aria-label="移除"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></span>
+            <span class="pill-chip"><svg class="i" viewBox="0 0 24 24"><use href="#i-message"/></svg><span class="nm">你 · 22:41 的消息</span><input placeholder="备注" /><button class="x" type="button" aria-label="移除"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></span>
+          </div>
+          <div class="composer-input">这三处一起改，注释流程再顺一点。</div>
+          <div class="composer-foot">
+            <button class="composer-round attach" type="button" aria-label="添加附件"><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+            <div class="composer-actions">
+              <button class="composer-model" type="button"><span>默认模型</span><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-down"/></svg></button>
+              <button class="composer-round send" type="button" aria-label="发送"><svg class="i" viewBox="0 0 24 24"><use href="#i-arrow-up"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="demo-block">
+      <div class="demo-caption"><span class="draft-tag draft-tag--new">提案</span> 方形卡片横向排列：<b>大图标 + 文件名</b>，其余信息放进悬浮提示 <em>· 与粘贴图片同一套</em></div>
+      <div class="prod demo-composer">
+        <div class="composer refs-demo">
+          <div class="refs" data-refs>
+            <div class="refs-head">
+              <strong>引用 <span data-refs-count>4</span></strong>
+              <span>· 共 12.4 KB / 60 KB</span>
+              <button class="draft-like-btn" type="button" data-refs-clear>全部移除</button>
+            </div>
+
+            <div class="refs-row">
+              <div class="ref-card" data-ref-card title="right-sidebar-files.ts:118-124 · 选区 · const selection = readSelection(); if (!selection) return;">
+                <span class="ref-icon"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-text"/></svg></span>
+                <span class="ref-name">right-sidebar-files.ts</span>
+                <button class="ref-x" type="button" data-ref-remove aria-label="移除引用"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>
+              </div>
+
+              <div class="ref-card" data-ref-card title="conversation-view.ts:306-312 · 选区 · scrollToLatest({ smooth: true, resetUnread: true })">
+                <span class="ref-icon"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-text"/></svg></span>
+                <span class="ref-name">conversation-view.ts</span>
+                <button class="ref-x" type="button" data-ref-remove aria-label="移除引用"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>
+              </div>
+
+              <div class="ref-card" data-ref-card title="你 · 22:41 的消息 · 引用消息 · 文件面板里选中一段代码后，能不能直接加一条注释…">
+                <span class="ref-icon"><svg class="i" viewBox="0 0 24 24"><use href="#i-message"/></svg></span>
+                <span class="ref-name">你 · 22:41 的消息</span>
+                <button class="ref-x" type="button" data-ref-remove aria-label="移除引用"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>
+              </div>
+
+              <div class="ref-card" data-ref-card title="AGENTS.md · 整个文件 · 1.8 KB，前端规范一节会被内联">
+                <span class="ref-icon"><svg class="i" viewBox="0 0 24 24"><use href="#i-paperclip"/></svg></span>
+                <span class="ref-name">AGENTS.md</span>
+                <button class="ref-x" type="button" data-ref-remove aria-label="移除引用"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>
+              </div>
+            </div>
+
+            <div class="ref-size">
+              <span data-ref-size-text>12.4 KB / 60 KB</span>
+              <span class="ref-size-bar"><span class="ref-size-fill" style="width:21%"></span></span>
+            </div>
+          </div>
+
+          <div class="composer-input">这三处一起改，注释流程再顺一点。</div>
+          <div class="composer-foot">
+            <button class="composer-round attach" type="button" aria-label="添加附件"><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+            <div class="composer-actions">
+              <button class="composer-model" type="button"><span>默认模型</span><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-down"/></svg></button>
+              <button class="composer-round send" type="button" aria-label="发送"><svg class="i" viewBox="0 0 24 24"><use href="#i-arrow-up"/></svg></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="draft-notes">
+    <div class="draft-note">
+      <h3>一张卡片的结构</h3>
+      <ul>
+        <li><strong>68×68</strong> 方形卡片，圆角 9，1px 描边，和粘贴图片的缩略图同一套尺寸与间距。</li>
+        <li>居中一个 26px 图标：选区和文件用 file-text，引用消息用 message，附件用 paperclip。</li>
+        <li>底部一行 9px 文件名，单行截断，文件名太长也不换两行；卡片上不再出现行号、来源、摘要和备注。</li>
+        <li>右上角 17px 圆形 ×，悬浮或键盘聚焦时出现，删除不弹确认。</li>
+      </ul>
+    </div>
+    <div class="draft-note">
+      <h3>整块的行为</h3>
+      <ul>
+        <li>横向排列，超过一行自动换行，不折叠成“还有 N 条”。</li>
+        <li>路径、行号、来源、摘要和备注放进悬浮提示，发送时内联进提示词。</li>
+        <li>标题行右侧显示总量与 60 KB 上限，接近上限时转 warning。</li>
+        <li>点击卡片直接打开对应文件；右上角 × 只移除，不打开。</li>
+        <li>全部移除后回到没有引用区的干净输入框。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="draft-section" id="s7">
+  <div class="draft-section-head">
+    <span class="draft-num">7</span>
+    <h2>粘贴图片到输入框</h2>
+    <p class="draft-section-quote">Ctrl+V 直接进入输入区：缩略图排在正文上方，带尺寸与删除；正在落盘时显示进度，失败可重试。</p>
+  </div>
+
+  <div class="draft-stage">
+    <div class="draft-stage-label"><strong>可直接操作</strong> 点“模拟粘贴”加一张，点缩略图右上角的 × 删除 <span class="draft-stage-hint">图片会先落到会话临时目录</span></div>
+    <div class="draft-ctrl">
+      <button class="draft-btn" type="button" data-paste>模拟粘贴 (Ctrl+V)</button>
+      <button class="draft-btn" type="button" data-drag-toggle aria-pressed="false">预览拖入态</button>
+      <button class="draft-btn" type="button" data-imgs-clear>清空</button>
+    </div>
+
+    <div class="prod demo-composer">
+      <div class="composer" data-paste-composer>
+        <div class="imgs" data-imgs>
+          <div class="img-tile" data-img>
+            <span class="thumb thumb-a"></span>
+            <span class="img-tile-name">截图 22.41.08.png</span>
+            <button class="img-tile-x" type="button" data-img-x aria-label="移除图片"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>
+          </div>
+          <div class="img-tile" data-img>
+            <span class="thumb thumb-b"></span>
+            <span class="img-tile-name">截图 22.41.15.png</span>
+            <button class="img-tile-x" type="button" data-img-x aria-label="移除图片"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>
+          </div>
+        </div>
+        <div class="composer-input filled">照着这两张图把间距调一下，右侧栏的留白再收 4px。<span class="caret"></span></div>
+        <div class="composer-foot">
+          <button class="composer-round attach" type="button" aria-label="添加附件"><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+          <span class="composer-foot-hint">可粘贴图片或拖入文件 · <kbd>Ctrl</kbd> <kbd>V</kbd></span>
+          <div class="composer-actions">
+            <button class="composer-model" type="button"><span>默认模型</span><svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-down"/></svg></button>
+            <span class="ctx-ring" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.4" fill="none" stroke="var(--line-strong)" stroke-width="2.4"/><circle cx="10" cy="10" r="7.4" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-dasharray="46.5" stroke-dashoffset="26" stroke-linecap="round" transform="rotate(-90 10 10)"/></svg></span>
+            <button class="composer-round send" type="button" aria-label="发送"><svg class="i" viewBox="0 0 24 24"><use href="#i-arrow-up"/></svg></button>
+          </div>
+        </div>
+        <div class="img-drop"><svg class="i" viewBox="0 0 24 24"><use href="#i-image"/></svg>松开以添加图片<small>png / jpg / webp · 单张 ≤ 10 MB</small></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="draft-notes">
+    <div class="draft-note">
+      <h3>呈现规则</h3>
+      <ul>
+        <li>缩略图 <strong>68×68</strong>、圆角 9、1px 描边，排在正文上方，与引用卡片同宽同左对齐。</li>
+        <li>右下角半透明渐变压一行文件名，9px；完整文件名与大小在悬浮提示里。</li>
+        <li>删除：悬浮出现 17px 圆形 ×，键盘聚焦也可出现；删除不弹确认。</li>
+        <li>多张时按粘贴顺序排列，超过一行自动换行；不压缩成“+3”堆叠。</li>
+      </ul>
+    </div>
+    <div class="draft-note">
+      <h3>落盘与失败</h3>
+      <ul>
+        <li>粘贴后先写进 <code>~/.pi-studio/sessions/&lt;id&gt;/attachments</code>，再显示缩略图。</li>
+        <li>落盘期间：图片 40% 透明 + 白色环形进度 + 百分比；此时不能发送。</li>
+        <li>失败：描边转 danger，缩略图上显示“重试”，点击重新落盘。</li>
+        <li>发送时按现有附件规则内联绝对路径，Pi 用文件工具读取。</li>
+      </ul>
+    </div>
+    <div class="draft-note draft-note--open">
+      <h3>需要拍板</h3>
+      <ul>
+        <li>单张上限 10 MB、单条消息最多 6 张是否合适。</li>
+        <li>是否需要“点开大图预览”（我倾向要，双击缩略图）。</li>
+        <li>粘贴图片是否也允许直接拖拽到输入区（当前按允许设计）。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="draft-section" id="s8">
+  <div class="draft-section-head">
+    <span class="draft-num">8</span>
+    <h2>浏览器渲染本地 HTML 文件</h2>
+    <p class="draft-section-quote">Agent 写出一个 HTML 报告后，直接在工作区的浏览器面板里渲染，地址栏标明是本地文件，可切源码、刷新、交给系统浏览器。</p>
+  </div>
+
+  <div class="draft-stage">
+    <div class="draft-stage-label"><strong>浏览器面板</strong> <code style="font-family:var(--font-mono);font-size:11.5px">file:///</code> 地址 <span class="draft-stage-hint">切换“预览 / 源码”看两种状态</span></div>
+    <div class="draft-ctrl">
+      <div class="draft-seg" data-bmode>
+        <button type="button" data-bmode-value="page" aria-pressed="true">预览</button>
+        <button type="button" data-bmode-value="src" aria-pressed="false">源码</button>
+      </div>
+      <button class="draft-btn" type="button" data-brefresh>刷新</button>
+      <span class="draft-ctrl-label">刷新重新读磁盘；页面标题成为标签名</span>
+    </div>
+
+    <div class="browser-stage">
+      <div class="browser-box">
+        <div class="prod" style="flex:1">
+          <div class="bpanel">
+            <div class="fpanel-tabs">
+              <button class="fpanel-tab" type="button"><svg class="i" viewBox="0 0 24 24"><use href="#i-folder"/></svg><span>文件</span></button>
+              <div class="fpanel-tab active"><svg class="i" viewBox="0 0 24 24"><use href="#i-globe"/></svg><span>周报 · 会话界面改动</span><button class="fpanel-tab-x" type="button" aria-label="关闭"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button></div>
+              <button class="fpanel-icon" type="button" aria-label="新标签" style="margin-left:auto"><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>
+            </div>
+            <div class="bpanel-bar">
+              <button class="bbtn" type="button" aria-label="后退"><svg class="i" viewBox="0 0 24 24"><use href="#i-arrow-left"/></svg></button>
+              <button class="bbtn" type="button" aria-label="前进" style="transform:scaleX(-1)"><svg class="i" viewBox="0 0 24 24"><use href="#i-arrow-left"/></svg></button>
+              <button class="bbtn" type="button" aria-label="刷新" data-brefresh-btn><svg class="i" viewBox="0 0 24 24"><use href="#i-refresh"/></svg></button>
+              <div class="baddr" title="file:///D:/CODE/my-pi-studio/design/demo/report.html">
+                <svg class="i" viewBox="0 0 24 24"><use href="#i-file-code"/></svg>
+                <span class="path">D:/CODE/my-pi-studio/design/demo/<b>report.html</b></span>
+                <span class="bchip"><svg class="i" viewBox="0 0 24 24"><use href="#i-lock"/></svg>本地文件</span>
+              </div>
+              <button class="bbtn" type="button" aria-label="源码" data-bsrc-btn aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><use href="#i-code"/></svg></button>
+              <button class="bbtn" type="button" aria-label="在系统浏览器打开"><svg class="i" viewBox="0 0 24 24"><use href="#i-external"/></svg></button>
+              <button class="bbtn" type="button" aria-label="全屏"><svg class="i" viewBox="0 0 24 24"><use href="#i-maximize"/></svg></button>
+            </div>
+
+            <div class="bview" data-bview>
+              <div class="loc-page">
+                <h1>周报 · 会话界面改动</h1>
+                <div class="loc-sub">生成于 12 月 12 日 22:48 · 本地预览</div>
+                <div class="loc-stats">
+                  <div class="loc-stat"><span>改动文件</span><b>6</b><i>+412 / −96</i></div>
+                  <div class="loc-stat"><span>覆盖需求</span><b>8 / 8</b><i>全部演示</i></div>
+                  <div class="loc-stat"><span>类型检查</span><b>通过</b><i>0 error</i></div>
+                </div>
+                <div class="loc-chart" aria-hidden="true">
+                  <span class="loc-bar" style="height:34%"></span>
+                  <span class="loc-bar" style="height:52%"></span>
+                  <span class="loc-bar" style="height:44%"></span>
+                  <span class="loc-bar alt" style="height:68%"></span>
+                  <span class="loc-bar" style="height:58%"></span>
+                  <span class="loc-bar alt" style="height:82%"></span>
+                  <span class="loc-bar" style="height:46%"></span>
+                  <span class="loc-bar alt" style="height:74%"></span>
+                  <span class="loc-bar" style="height:38%"></span>
+                </div>
+                <table class="loc-table">
+                  <thead><tr><th>界面区域</th><th>改动</th><th>状态</th></tr></thead>
+                  <tbody>
+                    <tr><td>左侧会话列表</td><td>行高、浮层</td><td>完成</td></tr>
+                    <tr><td>工具调用卡片</td><td>46px 行高</td><td>完成</td></tr>
+                    <tr><td>跳转最新</td><td>居中悬浮</td><td>完成</td></tr>
+                  </tbody>
+                </table>
+                <div class="loc-note">这个页面由 Agent 生成在工作区里，刷新会重新读取磁盘上的文件。</div>
+              </div>
+            </div>
+
+            <div class="bview src" data-bsrc hidden>
+              <div class="src-view">
+                <div class="src-line"><span class="src-num">1</span><span class="src-text"><span class="loc-html">&lt;!doctype html&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">2</span><span class="src-text"><span class="loc-html">&lt;html</span> <span class="loc-tag">lang</span>=<span class="str">"zh-CN"</span><span class="loc-html">&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">3</span><span class="src-text"><span class="loc-html">&lt;head&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">4</span><span class="src-text">  <span class="loc-html">&lt;meta</span> <span class="loc-tag">charset</span>=<span class="str">"utf-8"</span><span class="loc-html">&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">5</span><span class="src-text">  <span class="loc-html">&lt;title&gt;</span>周报 · 会话界面改动<span class="loc-html">&lt;/title&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">6</span><span class="src-text">  <span class="loc-html">&lt;style&gt;</span> <span class="cmt">/* 只在本地预览用的样式 */</span> <span class="loc-html">&lt;/style&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">7</span><span class="src-text"><span class="loc-html">&lt;/head&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">8</span><span class="src-text"><span class="loc-html">&lt;body&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">9</span><span class="src-text">  <span class="loc-html">&lt;h1&gt;</span>周报 · 会话界面改动<span class="loc-html">&lt;/h1&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">10</span><span class="src-text">  <span class="loc-html">&lt;div</span> <span class="loc-tag">class</span>=<span class="str">"stats"</span><span class="loc-html">&gt;</span>…<span class="loc-html">&lt;/div&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">11</span><span class="src-text">  <span class="loc-html">&lt;table&gt;</span>…<span class="loc-html">&lt;/table&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">12</span><span class="src-text"><span class="loc-html">&lt;/body&gt;</span></span></div>
+                <div class="src-line"><span class="src-num">13</span><span class="src-text"><span class="loc-html">&lt;/html&gt;</span></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage-side-note">
+        <h4>这类文件怎么被打开</h4>
+        <ul>
+          <li>Agent 用 <code>write</code> 在工作区里生成 HTML，工具卡片上出现一个“在浏览器打开”的操作。</li>
+          <li>点了就在右侧浏览器面板新开标签，地址是 <code>file:///</code> 绝对路径，带“本地文件”标记。</li>
+          <li>标题取 <code>&lt;title&gt;</code>，没有就用文件名；文件被改写后标签右上角加一个小圆点。</li>
+          <li>刷新重新读磁盘；文件被删除时显示空态：路径 + “文件不存在” + 重新选择。</li>
+        </ul>
+        <h4>边界</h4>
+        <ul>
+          <li>只允许工作区内的路径，工作区外拒绝并在面板里提示。</li>
+          <li>页面脚本在沙箱里跑，拿不到 Node 与本地文件系统。</li>
+          <li>页面里的外部链接交给系统浏览器，不在面板内跳转。</li>
+          <li>“源码”是只读视图；要改还是走文件面板。</li>
+        </ul>
+        <h4 style="color:var(--draft-accent)">需要拍板</h4>
+        <ul>
+          <li>生成 HTML 后是否自动打开，还是只在工具卡片上给入口。</li>
+          <li>是否允许页面里发起网络请求。</li>
+          <li>“全屏”是否复用现有右侧栏的全屏模式。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="draft-notes">
+    <div class="draft-note">
+      <h3>为什么不是外链</h3>
+      <ul>
+        <li>本地报告不需要联网，<code>file://</code> 打开最快，也不会把内容带到外部。</li>
+        <li>和现有浏览器面板共用同一套标签、地址栏、刷新与全屏，不新增第二种预览器。</li>
+      </ul>
+    </div>
+    <div class="draft-note">
+      <h3>和文件面板的分工</h3>
+      <ul>
+        <li>文件面板负责编辑与引用；浏览器面板负责“看渲染结果”。</li>
+        <li>从会话信息页点 AGENTS.md 是进文件面板，不是浏览器面板。</li>
+      </ul>
+    </div>
+    <div class="draft-note draft-note--open">
+      <h3>还没画</h3>
+      <ul>
+        <li>页面内的锚点跳转与滚动位置记忆。</li>
+        <li>导出 PDF / 截图的入口。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="draft-section" id="s9">
+  <div class="draft-section-head">
+    <span class="draft-num">9</span>
+    <h2>需要你拍板的设计取舍</h2>
+    <p class="draft-section-quote">1、2、3、5、6、7、8 已按你的批注定稿，对应分节已经改完；其余 3 条（4、9、10）还在等你拍板。</p>
+  </div>
+
+  <div class="draft-stage">
+    <div class="decision-list">
+      <div class="decision decided"><span class="decision-num">1</span><div><h3>空闲态的会话行要不要留“上次回复时间”<span class="decision-tag">已定</span></h3><p>空闲态完全隐藏：行上不画状态，也不再留“上次回复时间”，时间只在悬浮浮层里。</p><div class="opts"><span class="opt picked">全部去掉，只在浮层显示</span><span class="opt">保留灰字时间</span><span class="opt">仅未读/运行中显示</span></div></div></div>
+      <div class="decision decided"><span class="decision-num">2</span><div><h3>运行状态要不要保留导航底边那条进度线<span class="decision-tag">已定</span></h3><p>不保留进度线；只有运行中才在导航里显示“运行中”文本和已用时间，其他状态不显示状态元素。</p><div class="opts"><span class="opt picked">不保留进度线，仅运行中显示文本和时间</span><span class="opt">保留，只在运行/错误时出现</span><span class="opt">只保留圆点</span></div></div></div>
+      <div class="decision decided"><span class="decision-num">3</span><div><h3>悬浮浮层是否需要“点一下固定”<span class="decision-tag">已定</span></h3><p>不做点击固定：浮层只在悬浮时出现，离开就收起。</p><div class="opts"><span class="opt picked">只做纯悬浮，不做固定</span><span class="opt">支持点击固定</span></div></div></div>
+      <div class="decision"><span class="decision-num">4</span><div><h3>工具卡片行高 46 是否合适</h3><p>42 更紧凑，48 更松；46 与 14px 工具名最匹配。</p><div class="opts"><span class="opt">42</span><span class="opt rec">46</span><span class="opt">48</span></div></div></div>
+      <div class="decision decided"><span class="decision-num">5</span><div><h3>“跳到最新”的居中基准<span class="decision-tag">已定</span></h3><p>按内容列居中；按钮只保留图标，不加文字和未读计数，聚焦不画光圈。</p><div class="opts"><span class="opt picked">内容列中心</span><span class="opt">窗口中心</span></div></div></div>
+      <div class="decision decided"><span class="decision-num">6</span><div><h3>文件注释是“一并加入”还是“逐条加入”<span class="decision-tag">已定</span></h3><p>逐条加入：每张注释卡片自带“加入会话”，点了才写进输入区。</p><div class="opts"><span class="opt picked">逐条加入</span><span class="opt">攒在面板里，一并加入输入区</span><span class="opt">直接发送</span></div></div></div>
+      <div class="decision decided"><span class="decision-num">7</span><div><h3>会话信息页的位置<span class="decision-tag">已定</span></h3><p>右侧独立标签“会话信息”，和变更、文件、浏览器并列。</p><div class="opts"><span class="opt picked">右侧独立标签“会话信息”</span><span class="opt">文件面板里的入口</span></div></div></div>
+      <div class="decision decided"><span class="decision-num">8</span><div><h3>百分比按哪个分母算<span class="decision-tag">已定</span></h3><p>按所选模型的上下文窗口算，多数模型是 1M；示例已按 1M 重算。</p><div class="opts"><span class="opt picked">模型上下文窗口（多数 1M）</span><span class="opt">已用总量</span></div></div></div>
+      <div class="decision"><span class="decision-num">9</span><div><h3>粘贴图片的落盘位置与上限</h3><p>落在会话目录里便于随会话清理；上限决定一次能贴几张截图。</p><div class="opts"><span class="opt rec">会话 attachments 目录 · 单张 10 MB · 最多 6 张</span><span class="opt">系统临时目录</span></div></div></div>
+      <div class="decision"><span class="decision-num">10</span><div><h3>本地 HTML 是否自动打开</h3><p>自动打开省一次点击，但可能打断当前正在看的文件。</p><div class="opts"><span class="opt rec">只在工具卡片给入口</span><span class="opt">生成后自动打开</span></div></div></div>
+    </div>
+  </div>
+
+  <div class="draft-foot">
+    设计稿说明：本文件是静态预览，所有数据为占位；产品代码未做任何改动。
+    样式变量、字体、圆角、阴影、字号均取自 <code>apps/pi-studio/frontend/src/styles/tokens.css</code>，
+    组件命名沿用产品里现有的前缀，新增元素按所在组件前缀命名，便于后续落地。
+  </div>
+</section>
+
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var q = function (sel, root) { return (root || document).querySelector(sel); };
+  var qa = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+  /* ---------- 主题 ---------- */
+  var themeBtn = q("[data-theme-toggle]");
+  if (themeBtn) {
+    themeBtn.addEventListener("click", function () {
+      var dark = document.documentElement.getAttribute("data-theme") === "dark";
+      document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+      themeBtn.textContent = dark ? "深色" : "浅色";
+      themeBtn.setAttribute("aria-pressed", String(!dark));
+    });
+  }
+
+  /* ---------- 顶部分节导航高亮 ---------- */
+  var navLinks = qa("[data-nav]");
+  var navSections = navLinks.map(function (a) {
+    return document.querySelector(a.getAttribute("href"));
+  });
+  var markNav = function () {
+    var current = null;
+    navSections.forEach(function (section, i) {
+      if (section && section.getBoundingClientRect().top <= 160) current = navLinks[i];
+    });
+    navLinks.forEach(function (link) { link.classList.toggle("on", link === current); });
+  };
+  window.addEventListener("scroll", markNav, { passive: true });
+  markNav();
+
+  /* ---------- 顶部导航状态切换 ---------- */
+  var navDemo = q("[data-nav-demo]");
+  var stateLabel = navDemo ? q("[data-state-label]", navDemo) : null;
+  var stateText = { busy: "运行中 · 0:42" };
+  qa("[data-navstate]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var value = btn.getAttribute("data-navstate");
+      qa("[data-navstate]").forEach(function (b) {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      if (navDemo) navDemo.setAttribute("data-state", value);
+      if (stateLabel) {
+        stateLabel.textContent = stateText[value] || "";
+        stateLabel.hidden = !stateText[value];
+      }
+    });
+  });
+
+  /* ---------- 会话行浮层常显 ---------- */
+  var firstRow = q(".srow-wrap");
+  qa("[data-rowsmode] button").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var mode = btn.getAttribute("data-rowsmode-value");
+      qa("[data-rowsmode] button").forEach(function (b) {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      if (firstRow) firstRow.classList.toggle("pop-pin", mode === "pin");
+    });
+  });
+
+  /* ---------- 工具卡尺寸标注 ---------- */
+  qa("[data-guide-toggle]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var on = btn.getAttribute("data-guide-toggle") === "on";
+      qa("[data-guide-toggle]").forEach(function (b) {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      qa("[data-tool-old], [data-tool-new]").forEach(function (card) {
+        card.classList.toggle("guide", on);
+      });
+    });
+  });
+
+  /* ---------- 跳转最新消息 ---------- */
+  var jumpStage = q("[data-jump-stage]");
+  var jumpScroll = q("[data-jump-scroll]");
+  var jumpBtn = q("[data-jump-btn]");
+  var jumpDistance = function () {
+    if (!jumpScroll) return 0;
+    return jumpScroll.scrollHeight - jumpScroll.clientHeight - jumpScroll.scrollTop;
+  };
+  var updateJump = function () {
+    if (!jumpBtn) return;
+    var far = jumpDistance() > 120;
+    jumpBtn.classList.toggle("show", far);
+  };
+  if (jumpScroll) {
+    jumpScroll.addEventListener("scroll", updateJump, { passive: true });
+    updateJump();
+  }
+  qa("[data-jump]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var action = btn.getAttribute("data-jump");
+      if (!jumpScroll) return;
+      if (action === "up") jumpScroll.scrollBy({ top: -jumpScroll.clientHeight * 0.85, behavior: "smooth" });
+      if (action === "bottom") jumpScroll.scrollTo({ top: jumpScroll.scrollHeight, behavior: "smooth" });
+      if (action === "guide") {
+        var on = btn.getAttribute("aria-pressed") === "true";
+        btn.setAttribute("aria-pressed", String(!on));
+        if (jumpStage) jumpStage.classList.toggle("show-guide", !on);
+      }
+    });
+  });
+  if (jumpBtn) {
+    jumpBtn.addEventListener("click", function () {
+      if (!jumpScroll) return;
+      jumpScroll.scrollTo({ top: jumpScroll.scrollHeight, behavior: "smooth" });
+    });
+  }
+
+  /* ---------- 文件面板：光标、选区、注释 ---------- */
+  var fpanel = q("[data-fpanel]");
+  if (fpanel) {
+    var code = q("[data-code]", fpanel);
+    var fab = q("[data-annot-fab]", fpanel);
+    var inputBox = q("[data-annot-input]", fpanel);
+    var textarea = q("[data-annot-text]", fpanel);
+    var rangeLabel = q("[data-annot-range]", fpanel);
+    var listBody = q(".annot-list-body", fpanel);
+    var countEl = q("[data-annot-count]", fpanel);
+    var pendingSel = null;
+    var anchorRect = null;
+
+    var lineOf = function (node) {
+      if (!node) return null;
+      var el = node.nodeType === 1 ? node : node.parentElement;
+      var line = el && el.closest ? el.closest(".cline") : null;
+      return line ? Number(line.getAttribute("data-line")) : null;
+    };
+    var markLines = function (start, end, on) {
+      for (var i = start; i <= end; i += 1) {
+        var line = code.querySelector('.cline[data-line="' + i + '"]');
+        if (line) line.classList.toggle("annotated", !!on);
+      }
+    };
+    var updateCount = function () {
+      if (!listBody || !countEl) return;
+      countEl.textContent = "(" + listBody.children.length + ")";
+    };
+
+    markLines(13, 14, true);
+    markLines(24, 24, true);
+    updateCount();
+
+    var hideFab = function () { if (fab) fab.classList.remove("show"); };
+
+    var showFab = function (rect) {
+      if (!fab) return;
+      var box = fpanel.getBoundingClientRect();
+      fab.style.left = (rect.left + rect.width / 2 - box.left) + "px";
+      fab.style.top = (rect.top - box.top - 2) + "px";
+      fab.classList.add("show");
+    };
+
+    fpanel.addEventListener("mouseup", function () {
+      window.setTimeout(function () {
+        var sel = window.getSelection();
+        if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+        var range = sel.getRangeAt(0);
+        if (!code.contains(range.commonAncestorContainer)) return;
+        var start = lineOf(range.startContainer);
+        var end = lineOf(range.endContainer);
+        if (!start || !end) return;
+        if (end < start) { var tmp = start; start = end; end = tmp; }
+        pendingSel = { start: start, end: end, quote: sel.toString() };
+        anchorRect = range.getBoundingClientRect();
+        showFab(anchorRect);
+      }, 0);
+    });
+
+    document.addEventListener("mousedown", function (event) {
+      if (!fab || !inputBox) return;
+      if (fab.contains(event.target) || inputBox.contains(event.target)) return;
+      if (code && code.contains(event.target)) return;
+      hideFab();
+      inputBox.classList.remove("open");
+    });
+
+    if (fab) {
+      fab.addEventListener("mousedown", function (event) { event.preventDefault(); });
+      fab.addEventListener("click", function () {
+        if (!pendingSel || !inputBox || !anchorRect) return;
+        hideFab();
+        var box = fpanel.getBoundingClientRect();
+        var left = Math.min(Math.max(anchorRect.left - box.left - 24, 10), box.width - 278);
+        var top = anchorRect.bottom - box.top + 8;
+        if (top + 170 > box.height - 150) top = Math.max(anchorRect.top - box.top - 168, 8);
+        inputBox.style.left = left + "px";
+        inputBox.style.top = top + "px";
+        rangeLabel.textContent =
+          "right-sidebar-files.ts:" +
+          (pendingSel.start === pendingSel.end ? pendingSel.start : pendingSel.start + "-" + pendingSel.end);
+        textarea.value = "";
+        inputBox.classList.add("open");
+        textarea.focus();
+      });
+    }
+
+    var closeInput = function () {
+      if (inputBox) inputBox.classList.remove("open");
+    };
+    var cancelBtn = q("[data-annot-cancel]", fpanel);
+    if (cancelBtn) cancelBtn.addEventListener("click", closeInput);
+    if (textarea) {
+      textarea.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") closeInput();
+      });
+    }
+
+    var addCard = function (selection, note) {
+      var card = document.createElement("div");
+      card.className = "annot-card";
+      var ref = "right-sidebar-files.ts:" +
+        (selection.start === selection.end ? selection.start : selection.start + "-" + selection.end);
+      card.setAttribute("data-ref", ref);
+      var quote = selection.quote.trim().replace(/\s+/g, " ");
+      card.innerHTML =
+        '<div class="annot-card-ref"><span class="n">' + (listBody.children.length + 1) + "</span>" + ref + "</div>" +
+        '<div class="annot-card-quote"></div>' +
+        '<div class="annot-card-note"></div>' +
+        '<button class="annot-card-add" type="button" data-annot-add-card>加入会话</button>' +
+        '<button class="annot-card-x" type="button" aria-label="移除">' +
+        '<svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>';
+      card.querySelector(".annot-card-quote").textContent = quote.slice(0, 180);
+      card.querySelector(".annot-card-note").textContent = note;
+      listBody.appendChild(card);
+      markLines(selection.start, selection.end, true);
+      updateCount();
+    };
+
+    var addBtn = q("[data-annot-add]", fpanel);
+    if (addBtn) {
+      addBtn.addEventListener("click", function () {
+        var note = textarea.value.trim();
+        if (!pendingSel) return;
+        if (!note) { textarea.focus(); return; }
+        addCard(pendingSel, note);
+        closeInput();
+        var sel = window.getSelection();
+        if (sel) sel.removeAllRanges();
+      });
+    }
+
+    if (listBody) {
+      listBody.addEventListener("click", function (event) {
+        var addEl = event.target.closest ? event.target.closest(".annot-card-add") : null;
+        if (addEl) {
+          var target = addEl.closest(".annot-card");
+          if (!target || target.classList.contains("added")) return;
+          var refText = (target.getAttribute("data-ref") || "").split(":")[1] || "";
+          var quoteText = target.querySelector(".annot-card-quote").textContent || "";
+          var noteText = target.querySelector(".annot-card-note").textContent || "";
+          addRefTile(refText, quoteText, noteText);
+          target.classList.add("added");
+          addEl.textContent = "已加入";
+          return;
+        }
+        var x = event.target.closest ? event.target.closest(".annot-card-x") : null;
+        if (!x) return;
+        var card = x.closest(".annot-card");
+        if (!card) return;
+        var ref = card.getAttribute("data-ref") || "";
+        var parts = ref.split(":")[1] || "";
+        var pair = parts.split("-");
+        var start = Number(pair[0]);
+        var end = Number(pair[1] || pair[0]);
+        card.remove();
+        var stillUsed = qa(".annot-card", listBody).some(function (other) {
+          return other.getAttribute("data-ref") === ref;
+        });
+        if (!stillUsed && start) markLines(start, end, false);
+        updateCount();
+      });
+    }
+
+    var clearBtn = q("[data-annot-clear]", fpanel);
+    if (clearBtn) {
+      clearBtn.addEventListener("click", function () {
+        if (listBody) listBody.innerHTML = "";
+        qa(".cline.annotated", code).forEach(function (line) { line.classList.remove("annotated"); });
+        updateCount();
+        if (annotResult) {
+          annotResult.hidden = true;
+          annotResult.innerHTML = "";
+          annotResult.removeAttribute("data-ready");
+        }
+      });
+    }
+
+    var annotResult = q("[data-annot-result]");
+    var ensureResult = function () {
+      if (!annotResult) return null;
+      if (!annotResult.getAttribute("data-ready")) {
+        annotResult.innerHTML =
+          '<div class="demo-caption"><span class="draft-tag draft-tag--new">已加入</span> ' +
+          '<span data-annot-result-count>0</span> 条注释变成输入区引用，正文还能继续改</div>' +
+          '<div class="composer" style="width:100%;margin:0"><div class="refs">' +
+          '<div class="refs-head"><strong>引用 <span data-annot-result-n>0</span></strong>' +
+          "<span>· 逐条加入</span></div>" +
+          '<div class="refs-row" data-annot-result-row></div></div>' +
+          '<div class="composer-input filled">按这些注释一起改，改完我再确认。</div>' +
+          '<div class="composer-foot"><button class="composer-round attach" type="button" aria-label="添加附件">' +
+          '<svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg></button>' +
+          '<div class="composer-actions"><button class="composer-model" type="button"><span>默认模型</span>' +
+          '<svg class="i" viewBox="0 0 24 24"><use href="#i-chevron-down"/></svg></button>' +
+          '<button class="composer-round send" type="button" aria-label="发送">' +
+          '<svg class="i" viewBox="0 0 24 24"><use href="#i-arrow-up"/></svg></button></div></div></div>';
+        annotResult.setAttribute("data-ready", "1");
+      }
+      return annotResult;
+    };
+    var addRefTile = function (ref, quote, note) {
+      var box = ensureResult();
+      if (!box) return;
+      var row = q("[data-annot-result-row]", box);
+      var tile = document.createElement("div");
+      tile.className = "ref-card";
+      tile.setAttribute("data-ref-card", "");
+      tile.title = "right-sidebar-files.ts:" + ref + " · 注释 · " + quote + " · " + note;
+      tile.innerHTML =
+        '<span class="ref-icon"><svg class="i" viewBox="0 0 24 24"><use href="#i-file-text"/></svg></span>' +
+        '<span class="ref-name">right-sidebar-files.ts</span>' +
+        '<button class="ref-x" type="button" aria-label="移除引用"><svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>';
+      row.appendChild(tile);
+      var n = qa(".ref-card", row).length;
+      q("[data-annot-result-n]", box).textContent = String(n);
+      q("[data-annot-result-count]", box).textContent = String(n);
+      box.hidden = false;
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    };
+    if (annotResult) {
+      annotResult.addEventListener("click", function (event) {
+        var x = event.target.closest ? event.target.closest(".ref-x") : null;
+        if (!x) return;
+        var tile = x.closest(".ref-card");
+        if (!tile) return;
+        tile.remove();
+        var row = q("[data-annot-result-row]", annotResult);
+        var n = row ? qa(".ref-card", row).length : 0;
+        var nText = q("[data-annot-result-n]", annotResult);
+        var cText = q("[data-annot-result-count]", annotResult);
+        if (nText) nText.textContent = String(n);
+        if (cText) cText.textContent = String(n);
+      });
+    }
+
+    qa("[data-fmode] button").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var mode = btn.getAttribute("data-fmode-value");
+        fpanel.setAttribute("data-mode", mode);
+        qa("[data-fmode] button").forEach(function (b) {
+          b.setAttribute("aria-pressed", String(b === btn));
+        });
+        var label = q("[data-lock-label]", fpanel);
+        if (label) label.textContent = mode === "edit" ? "编辑中 · 未保存" : "已锁定 · 只读";
+        var lockBtn = q("[data-lock-btn]", fpanel);
+        if (lockBtn) {
+          lockBtn.classList.toggle("locked", mode !== "edit");
+          lockBtn.setAttribute("aria-label", mode === "edit" ? "锁定文件" : "已锁定，点按解锁");
+        }
+      });
+    });
+
+    var demoSelect = q("[data-demo-select]");
+    if (demoSelect) {
+      demoSelect.addEventListener("click", function () {
+        var a = code.querySelector('.cline[data-line="18"] .ctext');
+        var b = code.querySelector('.cline[data-line="19"] .ctext');
+        if (!a || !b) return;
+        var line18 = code.querySelector('.cline[data-line="18"]');
+        if (line18) code.scrollTop = Math.max(line18.offsetTop - code.clientHeight * 0.42, 0);
+        var range = document.createRange();
+        range.setStart(a, 0);
+        range.setEnd(b, b.childNodes.length);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        pendingSel = { start: 18, end: 19, quote: sel.toString() };
+        anchorRect = range.getBoundingClientRect();
+        showFab(anchorRect);
+      });
+    }
+  }
+
+  /* ---------- 会话信息页 ---------- */
+  qa("[data-ctx-row]").forEach(function (row) {
+    row.addEventListener("click", function () {
+      row.classList.toggle("open");
+    });
+  });
+
+  var infoPanel = q("[data-info-panel]");
+  if (infoPanel) {
+    var infoMain = q("[data-info-main]", infoPanel);
+    var infoFile = q("[data-info-file]", infoPanel);
+    qa("[data-info-open]").forEach(function (node) {
+      node.addEventListener("click", function (event) {
+        event.stopPropagation();
+        if (infoMain) infoMain.hidden = true;
+        if (infoFile) infoFile.hidden = false;
+      });
+    });
+    var showInfoMain = function () {
+      if (infoMain) infoMain.hidden = false;
+      if (infoFile) infoFile.hidden = true;
+    };
+    var infoBack = q("[data-info-back]", infoPanel);
+    if (infoBack) infoBack.addEventListener("click", showInfoMain);
+    var infoTab = q("[data-info-tab]", infoPanel);
+    if (infoTab) infoTab.addEventListener("click", showInfoMain);
+  }
+
+  /* ---------- 输入区引用 ---------- */
+  var refsRoot = q("[data-refs]");
+  if (refsRoot) {
+    var countText = q("[data-refs-count]", refsRoot);
+    var updateRefs = function () {
+      var n = qa("[data-ref-card]", refsRoot).length;
+      if (countText) countText.textContent = String(n);
+      var empty = q("[data-refs-empty]", refsRoot);
+      if (n === 0 && !empty) {
+        empty = document.createElement("div");
+        empty.className = "annot-empty";
+        empty.setAttribute("data-refs-empty", "");
+        empty.textContent = "还没有引用。在文件面板里选一段代码，或用引用按钮添加。";
+        refsRoot.appendChild(empty);
+      }
+      if (n > 0 && empty) empty.remove();
+    };
+
+    refsRoot.addEventListener("click", function (event) {
+      var x = event.target.closest ? event.target.closest("[data-ref-remove]") : null;
+      if (!x) return;
+      var card = x.closest("[data-ref-card]");
+      if (card) card.remove();
+      updateRefs();
+    });
+
+    var clearRefs = q("[data-refs-clear]", refsRoot);
+    if (clearRefs) {
+      clearRefs.addEventListener("click", function () {
+        qa("[data-ref-card]", refsRoot).forEach(function (card) { card.remove(); });
+        updateRefs();
+      });
+    }
+  }
+
+  /* ---------- 粘贴图片 ---------- */
+  var imgs = q("[data-imgs]");
+  var pasteBtn = q("[data-paste]");
+  var pasteComposer = q("[data-paste-composer]");
+  var pasted = 0;
+  var addImage = function () {
+    if (!imgs) return;
+    var variants = ["thumb-c", "thumb-a", "thumb-b"];
+    var cls = variants[pasted % variants.length];
+    pasted += 1;
+    var name = "截图 22.4" + pasted + ".0" + (pasted % 9) + ".png";
+    var tile = document.createElement("div");
+    tile.className = "img-tile uploading";
+    tile.setAttribute("data-img", "");
+    tile.innerHTML =
+      '<span class="thumb ' + cls + '"></span>' +
+      '<span class="img-tile-name">' + name + "</span>" +
+      '<button class="img-tile-x" type="button" data-img-x aria-label="移除图片">' +
+      '<svg class="i" viewBox="0 0 24 24"><use href="#i-x"/></svg></button>' +
+      '<span class="img-tile-spinner"><span></span></span>' +
+      '<span class="img-tile-pct">写入中 62%</span>';
+    imgs.appendChild(tile);
+    window.setTimeout(function () {
+      tile.classList.remove("uploading");
+      var spinner = tile.querySelector(".img-tile-spinner");
+      var pct = tile.querySelector(".img-tile-pct");
+      if (spinner) spinner.remove();
+      if (pct) pct.remove();
+    }, 1500);
+  };
+  if (pasteBtn) pasteBtn.addEventListener("click", addImage);
+  if (imgs) {
+    imgs.addEventListener("click", function (event) {
+      var x = event.target.closest ? event.target.closest("[data-img-x]") : null;
+      if (!x) return;
+      var tile = x.closest(".img-tile");
+      if (tile) tile.remove();
+    });
+  }
+  var clearImgs = q("[data-imgs-clear]");
+  if (clearImgs) clearImgs.addEventListener("click", function () { if (imgs) imgs.innerHTML = ""; });
+  var dragBtn = q("[data-drag-toggle]");
+  if (dragBtn && pasteComposer) {
+    dragBtn.addEventListener("click", function () {
+      var on = dragBtn.getAttribute("aria-pressed") === "true";
+      dragBtn.setAttribute("aria-pressed", String(!on));
+      pasteComposer.classList.toggle("dragover", !on);
+    });
+  }
+
+  /* ---------- 浏览器本地 HTML ---------- */
+  var bview = q("[data-bview]");
+  var bsrc = q("[data-bsrc]");
+  var setBrowserMode = function (mode) {
+    if (bview) bview.hidden = mode !== "page";
+    if (bsrc) bsrc.hidden = mode !== "src";
+    qa("[data-bmode] button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-bmode-value") === mode));
+    });
+    var srcBtn = q("[data-bsrc-btn]");
+    if (srcBtn) srcBtn.setAttribute("aria-pressed", String(mode === "src"));
+  };
+  qa("[data-bmode] button").forEach(function (btn) {
+    btn.addEventListener("click", function () { setBrowserMode(btn.getAttribute("data-bmode-value")); });
+  });
+  var srcBtn = q("[data-bsrc-btn]");
+  if (srcBtn) {
+    srcBtn.addEventListener("click", function () {
+      var on = srcBtn.getAttribute("aria-pressed") === "true";
+      setBrowserMode(on ? "page" : "src");
+    });
+  }
+  var refresh = function () {
+    var target = bview && !bview.hidden ? bview : bsrc;
+    if (!target) return;
+    target.classList.add("refreshing");
+    window.setTimeout(function () { target.classList.remove("refreshing"); }, 260);
+  };
+  qa("[data-brefresh], [data-brefresh-btn]").forEach(function (btn) {
+    btn.addEventListener("click", refresh);
+  });
+})();
+</script>
+</body>
+</html>

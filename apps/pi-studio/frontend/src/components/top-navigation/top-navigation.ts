@@ -4,7 +4,7 @@ import { requiredElement } from "../../lib/dom";
 import type { RightSidebarView } from "../../models/right-sidebar";
 import type { Session } from "../../models/session";
 import { rightSidebarViewTitles, rightSidebarViews } from "../../state/right-sidebar";
-import { stateLabel } from "../../state/sessions";
+import { formatRunElapsed } from "../../state/run-clock";
 import { resolveViewOverflow, visibleViews } from "../../state/view-overflow";
 import { createAgentPresetIcon, createIcon, type IconName } from "../icon/icon";
 import { createPiLogo } from "../pi-logo/pi-logo";
@@ -28,6 +28,8 @@ export type TopNavigationState = {
   session: Session | undefined;
   presetName?: string;
   panel: TopNavigationPanelState;
+  /** 本次运行开始的时间戳，只有运行中的会话才有。 */
+  runStartedAt?: number;
 };
 
 export type TopNavigationView = {
@@ -41,6 +43,7 @@ const viewIcons: Readonly<Record<RightSidebarView, IconName>> = {
   changes: "file-diff",
   files: "folder",
   browser: "globe",
+  info: "cpu",
 };
 
 export function createTopNavigation(callbacks: TopNavigationCallbacks): TopNavigationView {
@@ -185,6 +188,29 @@ export function createTopNavigation(callbacks: TopNavigationCallbacks): TopNavig
   };
   let level = 0;
   let menuOpen = false;
+  let runningSince: number | undefined;
+  let runningTimer: number | undefined;
+
+  function runningText(startedAt: number): string {
+    return `运行中 · ${formatRunElapsed(Date.now() - startedAt)}`;
+  }
+
+  function setRunningText(startedAt: number): void {
+    runningSince = startedAt;
+    stateBadge.textContent = runningText(startedAt);
+    if (runningTimer !== undefined) return;
+    runningTimer = window.setInterval(() => {
+      if (runningSince === undefined) return;
+      stateBadge.textContent = runningText(runningSince);
+    }, 1000);
+  }
+
+  function stopRunningText(): void {
+    runningSince = undefined;
+    if (runningTimer === undefined) return;
+    window.clearInterval(runningTimer);
+    runningTimer = undefined;
+  }
 
   function activate(view: RightSidebarView, target: HTMLElement, event: MouseEvent): void {
     const collapsing = panelState.enabled && panelState.open && panelState.view === view;
@@ -305,12 +331,11 @@ export function createTopNavigation(callbacks: TopNavigationCallbacks): TopNavig
       preset.title = "";
     }
 
-    const showState = Boolean(current) && current!.state !== "running";
-    stateBadge.hidden = !showState;
-    if (showState && current) {
-      stateBadge.textContent = stateLabel(current.state);
-      stateBadge.className = `top-navigation-state ${current.state}`;
-    }
+    // 只有运行中才显示状态文字，其他状态不显示任何状态元素。
+    const running = Boolean(current) && current!.state === "busy";
+    stateBadge.hidden = !running;
+    if (running) setRunningText(state.runStartedAt ?? Date.now());
+    else stopRunningText();
 
     const viewChanged = state.panel.view !== panelState.view;
     panelState = state.panel;

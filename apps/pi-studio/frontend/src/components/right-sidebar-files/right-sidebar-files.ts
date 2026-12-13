@@ -9,14 +9,38 @@ import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
-import { EditorView, keymap, lineNumbers } from "@codemirror/view";
+import {
+  Compartment,
+  EditorState,
+  RangeSet,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+  type Extension,
+  type Text,
+} from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  GutterMarker,
+  gutter,
+  keymap,
+  lineNumbers,
+} from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
 import { errorText } from "../../lib/errors";
 import { renderMarkdown } from "../../lib/markdown";
 import type { WorkspaceFileContent } from "../../models/right-sidebar";
 import { detectCodeLanguage, highlightCodeLines } from "../../state/code-highlight";
+import {
+  annotationQuotePreview,
+  annotationRefLabel,
+  rangeLines,
+  resolveAnnotationAnchor,
+  type FileAnnotation,
+} from "../../state/file-annotations";
 import { detectLineEnding, toDiskText, toDocumentText, type LineEnding } from "../../state/file-edit";
 import { buildFileTree, flattenFiles, type FileTreeNode, type FlatFile } from "../../state/file-tree";
 import { imageDataUrl, isSvgPath, svgDataUrl } from "../../state/image-view";
@@ -34,6 +58,8 @@ export type FileSelection = {
   to: number;
   text: string;
   unsaved: boolean;
+  /** What the user wrote about this selection. */
+  note?: string;
 };
 
 export type RightSidebarFilesCallbacks = {
@@ -49,7 +75,8 @@ export type RightSidebarFilesCallbacks = {
   onDirtyChange(path: string, dirty: boolean): void;
   /** Resolves to true when the file was written, false on a conflict. */
   onSaveFile(path: string, text: string, overwrite: boolean): Promise<boolean>;
-  onQuoteSelection(selection: FileSelection): void;
+  /** False when the composer refused the reference. */
+  onQuoteSelection(selection: FileSelection): boolean;
   resolvePath(relative: string): string;
 };
 
@@ -122,6 +149,158 @@ function languageExtension(path: string): Extension {
   return [];
 }
 
+/** Lines that carry a note, as 1-based line numbers. */
+const setAnnotatedLines = StateEffect.define<number[]>();
+
+const annotatedLine = Decoration.line({ class: "right-sidebar-files-annotated-line" });
+
+const annotatedLinesField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    let next = value.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (!effect.is(setAnnotatedLines)) continue;
+      const doc = transaction.state.doc;
+      const builder = new RangeSetBuilder<Decoration>();
+      const seen = new Set<number>();
+      for (const line of sortedLines(effect.value, doc)) {
+        if (seen.has(line)) continue;
+        seen.add(line);
+        const at = doc.line(line).from;
+        builder.add(at, at, annotatedLine);
+      }
+      next = builder.finish();
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+/** The dot a note puts next to its line number. */
+class AnnotationDotMarker extends GutterMarker {
+  eq(): boolean {
+    return true;
+  }
+
+  toDOM(): HTMLElement {
+    const dot = document.createElement("span");
+    dot.className = "right-sidebar-files-annotation-dot";
+    return dot;
+  }
+}
+
+const annotationDot = new AnnotationDotMarker();
+
+const setAnnotationDots = StateEffect.define<number[]>();
+
+const annotationDotsField = StateField.define<RangeSet<GutterMarker>>({
+  create: () => RangeSet.empty,
+  update(value, transaction) {
+    let next = value.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (!effect.is(setAnnotationDots)) continue;
+      const doc = transaction.state.doc;
+      const builder = new RangeSetBuilder<GutterMarker>();
+      const seen = new Set<number>();
+      for (const line of sortedLines(effect.value, doc)) {
+        if (seen.has(line)) continue;
+        seen.add(line);
+        const at = doc.line(line).from;
+        builder.add(at, at, annotationDot);
+      }
+      next = builder.finish();
+    }
+    return next;
+  },
+});
+
+const annotationGutter = gutter({
+  class: "right-sidebar-files-annotation-gutter",
+  markers: (view) => view.state.field(annotationDotsField),
+});
+
+/** Line numbers that exist in the document, ascending and without repeats. */
+function sortedLines(lines: readonly number[], doc: Text): number[] {
+  const kept = lines.filter((line) => Number.isInteger(line) && line >= 1 && line <= doc.lines);
+  return [...new Set(kept)].sort((a, b) => a - b);
+}
+
+/** The parts of one file that show its notes. */
+type AnnotationUi = {
+  pill: HTMLButtonElement;
+  input: HTMLElement;
+  range: HTMLElement;
+  text: HTMLTextAreaElement;
+  cancel: HTMLButtonElement;
+  add: HTMLButtonElement;
+  list: HTMLElement;
+  listBody: HTMLElement;
+  listCount: HTMLElement;
+  clear: HTMLButtonElement;
+  footHint: HTMLElement;
+};
+
+function createAnnotationUi(): AnnotationUi {
+  const pill = document.createElement("button");
+  pill.type = "button";
+  pill.className = "right-sidebar-files-annotation-pill";
+  pill.tabIndex = -1;
+  const pillText = document.createElement("span");
+  pillText.textContent = "添加注释";
+  pill.append(createIcon("message-square-text"), pillText);
+
+  const input = document.createElement("div");
+  input.className = "right-sidebar-files-annotation-input";
+  input.hidden = true;
+  const head = document.createElement("div");
+  head.className = "right-sidebar-files-annotation-input-head";
+  const range = document.createElement("span");
+  head.append(createIcon("message-square-text"), range);
+  const text = document.createElement("textarea");
+  text.className = "right-sidebar-files-annotation-input-text";
+  text.rows = 3;
+  text.placeholder = "写下要对这段代码说的话…";
+  const foot = document.createElement("div");
+  foot.className = "right-sidebar-files-annotation-input-foot";
+  const hint = document.createElement("span");
+  hint.className = "right-sidebar-files-annotation-input-hint";
+  hint.textContent = "会连同路径与行号加入会话";
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "right-sidebar-files-annotation-button";
+  cancel.textContent = "取消";
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "right-sidebar-files-annotation-button primary";
+  add.textContent = "添加";
+  foot.append(hint, cancel, add);
+  input.append(head, text, foot);
+
+  const list = document.createElement("div");
+  list.className = "right-sidebar-files-annotations";
+  list.hidden = true;
+  const listHead = document.createElement("div");
+  listHead.className = "right-sidebar-files-annotations-head";
+  const title = document.createElement("span");
+  title.textContent = "会话注释";
+  const listCount = document.createElement("span");
+  listCount.className = "right-sidebar-files-annotations-count";
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.className = "right-sidebar-files-annotations-clear";
+  clear.textContent = "全部清除";
+  listHead.append(createIcon("message-square-text"), title, listCount, clear);
+  const listBody = document.createElement("div");
+  listBody.className = "right-sidebar-files-annotations-body app-scrollbar-vertical";
+  const listFoot = document.createElement("div");
+  listFoot.className = "right-sidebar-files-annotations-foot";
+  const footHint = document.createElement("span");
+  listFoot.append(footHint);
+  list.append(listHead, listBody, listFoot);
+
+  return { pill, input, range, text, cancel, add, list, listBody, listCount, clear, footHint };
+}
+
 function createNote(text: string): HTMLElement {
   const note = document.createElement("div");
   note.className = "right-sidebar-files-note";
@@ -178,6 +357,18 @@ type FileEditor = {
   hasSelection: boolean;
   reportedDirty: boolean;
   headerKey: string;
+  /** Notes the user wrote in this file, in the order they were added. */
+  annotations: FileAnnotation[];
+  annotationUi: AnnotationUi;
+  annotationGutter: Compartment;
+  gutterOn: boolean;
+  annotationInputOpen: boolean;
+  /** True while the pill stays hidden until the selection changes again. */
+  annotationDismissed: boolean;
+  /** A message that replaces the list hint until the list changes. */
+  annotationNotice: string;
+  annotationSyncQueued: boolean;
+  destroyed: boolean;
 };
 
 /** One picture tab. Its viewer outlives renders, so a zoom or a pan survives a
@@ -234,6 +425,18 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
 
   const editors = new Map<string, FileEditor>();
   const imageFiles = new Map<string, ImageFile>();
+
+  // A press outside the editor drops the pill and closes the note card.
+  document.addEventListener("pointerdown", (event) => {
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    for (const editor of editors.values()) {
+      if (editor.host.contains(target)) continue;
+      editor.annotationDismissed = true;
+      closeAnnotationInput(editor);
+      hideAnnotationPill(editor);
+    }
+  });
 
   function treeFor(paths: string[]): FileTreeNode[] {
     if (treeSource !== paths) {
@@ -512,6 +715,266 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     return entry.wrapper;
   }
 
+  let annotationSeq = 0;
+
+  type ScreenRect = { left: number; right: number; top: number; bottom: number };
+
+  /** Where the selection sits on screen, or null when nothing is selected or
+   * the selection is scrolled out of the editor. */
+  function selectionRect(editor: FileEditor): ScreenRect | null {
+    const view = editor.view;
+    const selection = view.state.selection.main;
+    if (selection.from === selection.to) return null;
+    const from = view.coordsAtPos(selection.from);
+    const to = view.coordsAtPos(selection.to);
+    if (!from || !to) return null;
+    const host = editor.host.getBoundingClientRect();
+    const top = Math.min(from.top, to.top);
+    const bottom = Math.max(from.bottom, to.bottom);
+    if (bottom < host.top || top > host.bottom) return null;
+    const sameLine = Math.abs(from.top - to.top) < 2;
+    return { left: from.left, right: sameLine ? to.right : from.right, top, bottom };
+  }
+
+  function hideAnnotationPill(editor: FileEditor): void {
+    editor.annotationUi.pill.classList.remove("visible");
+  }
+
+  /** Puts the pill above the selection, kept inside the editor box. */
+  function placeAnnotationPill(editor: FileEditor): void {
+    const pill = editor.annotationUi.pill;
+    if (editor.host.hidden || editor.annotationInputOpen || editor.annotationDismissed) {
+      hideAnnotationPill(editor);
+      return;
+    }
+    const rect = selectionRect(editor);
+    if (!rect) {
+      hideAnnotationPill(editor);
+      return;
+    }
+    const host = editor.host.getBoundingClientRect();
+    pill.classList.add("visible");
+    const width = pill.offsetWidth || 96;
+    const edge = width / 2 + 8;
+    const center = (rect.left + rect.right) / 2 - host.left;
+    pill.style.left = `${Math.min(Math.max(center, edge), Math.max(host.width - edge, edge))}px`;
+    pill.style.top = `${rect.top - host.top}px`;
+    // Too little room above the selection: the pill drops below it instead.
+    pill.classList.toggle("below", rect.top - host.top < 44);
+  }
+
+  function openAnnotationInput(editor: FileEditor): void {
+    const ui = editor.annotationUi;
+    const rect = selectionRect(editor);
+    if (!rect) return;
+    const selection = editor.view.state.selection.main;
+    const from = Math.min(selection.from, selection.to);
+    const to = Math.max(selection.from, selection.to);
+    const { startLine, endLine } = rangeLines(editor.view.state.doc.toString(), from, to);
+    ui.range.textContent = annotationRefLabel(editor.path, startLine, endLine);
+    ui.text.value = "";
+    ui.input.hidden = false;
+    editor.annotationInputOpen = true;
+    hideAnnotationPill(editor);
+
+    const host = editor.host.getBoundingClientRect();
+    const box = ui.input.getBoundingClientRect();
+    const width = box.width || 268;
+    const height = box.height || 170;
+    const left = Math.min(Math.max(rect.left - host.left - 24, 10), Math.max(host.width - width - 10, 10));
+    let top = rect.bottom - host.top + 8;
+    // Near the bottom of the editor the card flips above the selection.
+    if (top + height > host.height - 8) top = Math.max(rect.top - host.top - height - 8, 8);
+    ui.input.style.left = `${left}px`;
+    ui.input.style.top = `${top}px`;
+    ui.text.focus();
+  }
+
+  function closeAnnotationInput(editor: FileEditor): void {
+    if (!editor.annotationInputOpen) return;
+    editor.annotationInputOpen = false;
+    editor.annotationUi.input.hidden = true;
+    placeAnnotationPill(editor);
+  }
+
+  function submitAnnotation(editor: FileEditor): void {
+    const note = editor.annotationUi.text.value.trim();
+    if (note.length === 0) {
+      editor.annotationUi.text.focus();
+      return;
+    }
+    addAnnotation(editor, note);
+  }
+
+  function addAnnotation(editor: FileEditor, note: string): void {
+    const selection = editor.view.state.selection.main;
+    const from = Math.min(selection.from, selection.to);
+    const to = Math.max(selection.from, selection.to);
+    const quote = to > from ? editor.view.state.doc.sliceString(from, to) : "";
+    if (quote.length === 0) {
+      closeAnnotationInput(editor);
+      return;
+    }
+    annotationSeq += 1;
+    editor.annotations = [
+      ...editor.annotations,
+      { id: `annotation-${annotationSeq}`, from, to, quote, note, added: false },
+    ];
+    editor.annotationNotice = "";
+    editor.annotationInputOpen = false;
+    editor.annotationUi.input.hidden = true;
+    // Dropping the selection takes the pill with it.
+    editor.view.dispatch({ selection: { anchor: to } });
+    drawAnnotations(editor);
+    syncAnnotationDecorations(editor);
+    placeAnnotationPill(editor);
+  }
+
+  function addAnnotationToSession(editor: FileEditor, annotation: FileAnnotation): void {
+    const text = editor.view.state.doc.toString();
+    const anchor = resolveAnnotationAnchor(text, annotation);
+    if (anchor.stale) return;
+    const added = callbacks.onQuoteSelection({
+      path: editor.path,
+      from: anchor.from,
+      to: anchor.to,
+      text,
+      unsaved: text !== editor.savedText,
+      note: annotation.note,
+    });
+    editor.annotationNotice = added ? "" : "引用内容太多，先发送或删除一部分引用。";
+    if (added) annotation.added = true;
+    drawAnnotations(editor);
+  }
+
+  function removeAnnotation(editor: FileEditor, id: string): void {
+    editor.annotations = editor.annotations.filter((annotation) => annotation.id !== id);
+    editor.annotationNotice = "";
+    drawAnnotations(editor);
+    syncAnnotationDecorations(editor);
+  }
+
+  function clearAnnotations(editor: FileEditor): void {
+    editor.annotations = [];
+    editor.annotationNotice = "";
+    drawAnnotations(editor);
+    syncAnnotationDecorations(editor);
+  }
+
+  function createAnnotationCard(
+    editor: FileEditor,
+    annotation: FileAnnotation,
+    number: number,
+    text: string,
+  ): HTMLElement {
+    const anchor = resolveAnnotationAnchor(text, annotation);
+    const card = document.createElement("div");
+    card.className = "right-sidebar-files-annotation-card";
+    if (annotation.added) card.classList.add("added");
+    if (anchor.stale) card.classList.add("stale");
+
+    const ref = document.createElement("div");
+    ref.className = "right-sidebar-files-annotation-card-ref";
+    const badge = document.createElement("span");
+    badge.className = "right-sidebar-files-annotation-card-number";
+    badge.textContent = String(number);
+    const refText = document.createElement("span");
+    refText.textContent = annotationRefLabel(editor.path, anchor.startLine, anchor.endLine);
+    ref.append(badge, refText);
+
+    const quote = document.createElement("div");
+    quote.className = "right-sidebar-files-annotation-card-quote";
+    quote.textContent = annotationQuotePreview(annotation.quote);
+
+    const note = document.createElement("div");
+    note.className = "right-sidebar-files-annotation-card-note";
+    note.textContent = annotation.note;
+
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "right-sidebar-files-annotation-card-add";
+    add.textContent = annotation.added ? "已加入" : "加入会话";
+    add.disabled = annotation.added || anchor.stale;
+    if (anchor.stale) add.title = "文件已改动，找不到这段内容";
+    add.addEventListener("click", () => addAnnotationToSession(editor, annotation));
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "right-sidebar-files-annotation-card-remove";
+    remove.setAttribute("aria-label", "移除这条注释");
+    remove.title = "移除这条注释";
+    remove.append(createIcon("x"));
+    remove.addEventListener("click", () => removeAnnotation(editor, annotation.id));
+
+    card.append(ref, quote, note, add, remove);
+    return card;
+  }
+
+  function drawAnnotations(editor: FileEditor): void {
+    const ui = editor.annotationUi;
+    const text = editor.view.state.doc.toString();
+    ui.list.hidden = editor.annotations.length === 0;
+    ui.listCount.textContent = `(${editor.annotations.length})`;
+    ui.footHint.textContent = editor.annotationNotice || "每条注释单独加入输入区，注释只留在本机";
+    ui.listBody.replaceChildren(
+      ...editor.annotations.map((annotation, index) =>
+        createAnnotationCard(editor, annotation, index + 1, text),
+      ),
+    );
+  }
+
+  /** Marks the lines that carry a note, in the text and next to the numbers. */
+  function syncAnnotationDecorations(editor: FileEditor): void {
+    const text = editor.view.state.doc.toString();
+    const lines = new Set<number>();
+    for (const annotation of editor.annotations) {
+      const anchor = resolveAnnotationAnchor(text, annotation);
+      for (let line = anchor.startLine; line <= anchor.endLine; line += 1) lines.add(line);
+    }
+    const list = [...lines].sort((a, b) => a - b);
+    const on = list.length > 0;
+    const effects: StateEffect<unknown>[] = [setAnnotatedLines.of(list), setAnnotationDots.of(list)];
+    if (on !== editor.gutterOn) {
+      editor.gutterOn = on;
+      effects.push(editor.annotationGutter.reconfigure(on ? [annotationGutter] : []));
+    }
+    editor.view.dispatch({ effects });
+  }
+
+  /** Line numbers move when the file changes, so the notes follow after the
+   * edit lands. */
+  function queueAnnotationSync(editor: FileEditor): void {
+    if (editor.annotationSyncQueued) return;
+    editor.annotationSyncQueued = true;
+    queueMicrotask(() => {
+      editor.annotationSyncQueued = false;
+      if (editor.destroyed) return;
+      drawAnnotations(editor);
+      syncAnnotationDecorations(editor);
+    });
+  }
+
+  function bindAnnotationUi(editor: FileEditor): void {
+    const ui = editor.annotationUi;
+    // Keeping the press away from the editor keeps the selection alive.
+    ui.pill.addEventListener("mousedown", (event) => event.preventDefault());
+    ui.pill.addEventListener("click", () => openAnnotationInput(editor));
+    ui.cancel.addEventListener("click", () => closeAnnotationInput(editor));
+    ui.add.addEventListener("click", () => submitAnnotation(editor));
+    ui.clear.addEventListener("click", () => clearAnnotations(editor));
+    ui.text.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeAnnotationInput(editor);
+        return;
+      }
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        submitAnnotation(editor);
+      }
+    });
+  }
+
   function createEditor(path: string, text: string, editable: boolean): FileEditor {
     const wrapper = document.createElement("div");
     wrapper.className = "right-sidebar-files-file";
@@ -526,7 +989,12 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     previewHost.hidden = true;
     wrapper.append(header, status, host, previewHost);
 
+    const annotationUi = createAnnotationUi();
+    host.append(annotationUi.pill, annotationUi.input);
+    wrapper.append(annotationUi.list);
+
     const editableCompartment = new Compartment();
+    const annotationGutterCompartment = new Compartment();
     const editor: FileEditor = {
       path,
       wrapper,
@@ -544,13 +1012,25 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
       hasSelection: false,
       reportedDirty: false,
       headerKey: "",
+      annotations: [],
+      annotationUi,
+      annotationGutter: annotationGutterCompartment,
+      gutterOn: false,
+      annotationInputOpen: false,
+      annotationDismissed: false,
+      annotationNotice: "",
+      annotationSyncQueued: false,
+      destroyed: false,
     };
 
     editor.view = new EditorView({
       state: EditorState.create({
         doc: editor.savedText,
         extensions: [
+          annotationGutterCompartment.of([]),
           lineNumbers(),
+          annotatedLinesField,
+          annotationDotsField,
           history(),
           keymap.of([
             ...defaultKeymap,
@@ -575,12 +1055,18 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
               editor.hasSelection = selection.from !== selection.to;
               const quote = header.querySelector<HTMLButtonElement>("[data-quote]");
               if (quote) quote.disabled = !editor.hasSelection || editor.previewHost.hidden === false;
+              if (update.selectionSet) editor.annotationDismissed = false;
+              placeAnnotationPill(editor);
+              if (update.docChanged && editor.annotations.length > 0) queueAnnotationSync(editor);
             }
           }),
         ],
       }),
       parent: host,
     });
+    editor.view.scrollDOM.addEventListener("scroll", () => placeAnnotationPill(editor), { passive: true });
+    bindAnnotationUi(editor);
+    drawAnnotations(editor);
     return editor;
   }
 
@@ -772,6 +1258,8 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     const previewOn = files.preview.includes(editor.path) && isMarkdownPath(editor.path) && !!file;
     editor.host.hidden = previewOn;
     editor.previewHost.hidden = !previewOn;
+    if (previewOn) closeAnnotationInput(editor);
+    placeAnnotationPill(editor);
     if (previewOn && file) {
       editor.previewHost.replaceChildren(
         renderMarkdown(file.text, { className: "right-sidebar-files-preview", copyButtons: false }),
@@ -804,6 +1292,7 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     const tabs = state.files.tabs;
     for (const [path, editor] of editors) {
       if (tabs.includes(path)) continue;
+      editor.destroyed = true;
       editor.view.destroy();
       editors.delete(path);
     }

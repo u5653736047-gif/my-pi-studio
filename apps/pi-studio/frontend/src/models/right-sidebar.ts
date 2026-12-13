@@ -1,4 +1,4 @@
-export type RightSidebarView = "changes" | "files" | "browser";
+export type RightSidebarView = "changes" | "files" | "browser" | "info";
 
 export type GitViewMode = "changes" | "history";
 

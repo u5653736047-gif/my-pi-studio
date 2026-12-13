@@ -100,3 +100,25 @@ assertEqual(lines[5], "（未保存的修改）", "marks unsaved text");
 assertEqual(lines[6], "（已截断，原选区 400 行）", "marks a clipped selection");
 assertEqual(lines[7], "备注：这里有 bug", "carries the note");
 assertEqual(referencePromptLines([]).length, 0, "makes no section without references");
+
+const plain = selectionToReference({
+  path: "D:\\repo\\src\\a.ts",
+  relativePath: "src/a.ts",
+  text,
+  from: 4,
+  to: 13,
+  language: "typescript",
+})!;
+assertEqual(plain.id, "d:\\repo\\src\\a.ts:2-3", "names a reference by file and lines");
+assertEqual(plain.note, undefined, "carries no note when none was written");
+
+const first = selectionToReference({ ...{ path: plain.path, relativePath: plain.relativePath, text, from: 4, to: 13, language: "typescript" }, note: "  这里要改  " })!;
+assertEqual(first.note, "这里要改", "carries the note the user wrote");
+assertTrue(first.id !== plain.id, "a note makes its own reference");
+
+const second = selectionToReference({ ...{ path: plain.path, relativePath: plain.relativePath, text, from: 4, to: 13, language: "typescript" }, note: "另一处" })!;
+assertTrue(second.id !== first.id, "two notes on one range stay two references");
+assertEqual(mergePromptReferences([first], [first, second]).length, 2, "merges both notes");
+
+const blank = selectionToReference({ ...{ path: plain.path, relativePath: plain.relativePath, text, from: 4, to: 13, language: "typescript" }, note: "   " })!;
+assertEqual(blank.id, plain.id, "an empty note leaves the reference as it was");

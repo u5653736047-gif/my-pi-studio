@@ -8,12 +8,13 @@ export const RIGHT_SIDEBAR_DEFAULT_WIDTH = 360;
 export const RIGHT_SIDEBAR_COLLAPSE_THRESHOLD = 140;
 export const RIGHT_SIDEBAR_MIN_WORKSPACE_RESERVE = 320;
 
-export const rightSidebarViews: readonly RightSidebarView[] = ["changes", "files", "browser"];
+export const rightSidebarViews: readonly RightSidebarView[] = ["changes", "files", "browser", "info"];
 
 export const rightSidebarViewTitles: Readonly<Record<RightSidebarView, string>> = {
   changes: "变更",
   files: "文件",
   browser: "浏览器",
+  info: "会话信息",
 };
 
 export type StoredRightSidebar = {
@@ -47,7 +48,7 @@ export function serializeStoredRightSidebar(value: StoredRightSidebar): string {
 }
 
 export function isRightSidebarView(value: unknown): value is RightSidebarView {
-  return value === "changes" || value === "files" || value === "browser";
+  return value === "changes" || value === "files" || value === "browser" || value === "info";
 }
 
 /**

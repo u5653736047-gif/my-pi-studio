@@ -18,6 +18,7 @@ import {
   type ResourceSettingsState,
 } from "./components/resource-settings/resource-settings";
 import { createSessionList } from "./components/session-list/session-list";
+import type { SessionProjectInfo } from "./components/session-row-popover/session-row-popover";
 import {
   createSettingsDialog,
   type SettingsSyncState,
@@ -60,6 +61,7 @@ import {
   rightSidebarStorageKey,
 } from "./state/right-sidebar";
 import { RightSidebarStore } from "./state/right-sidebar-store";
+import { RunClock } from "./state/run-clock";
 import { isActive, listWorkspaceOptions, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
 import { availableSlashCommands, type AppSlashCommandId, type SlashCommandSkill } from "./state/slash-commands";
 import {
@@ -112,6 +114,43 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   const store = new SessionStore();
   const attentionStore = new AttentionStore();
+  const runClock = new RunClock();
+  const projectInfoCache = new Map<string, { info: SessionProjectInfo; at: number }>();
+  const projectInfoRequests = new Map<string, Promise<void>>();
+  const projectInfoTtl = 30_000;
+
+  function resolveProjectInfo(projectPath: string): SessionProjectInfo | undefined {
+    return projectInfoCache.get(sessionWorkspaceKey(projectPath))?.info;
+  }
+
+  function requestProjectInfo(projectPath: string): void {
+    if (!projectPath) return;
+    const key = sessionWorkspaceKey(projectPath);
+    const cached = projectInfoCache.get(key);
+    if (cached && Date.now() - cached.at < projectInfoTtl) return;
+    if (projectInfoRequests.has(key)) return;
+    const request = studioApi
+      .gitStatus(projectPath)
+      .then((status) => {
+        projectInfoCache.set(key, {
+          at: Date.now(),
+          info: {
+            repository: status.repository,
+            branch: status.branch,
+            detached: status.detached,
+            changes: status.changes.length,
+          },
+        });
+        sessionList.refreshPopover();
+      })
+      .catch((cause) => {
+        console.warn("读取工作区 Git 状态失败", cause);
+      })
+      .finally(() => {
+        projectInfoRequests.delete(key);
+      });
+    projectInfoRequests.set(key, request);
+  }
   let modelProviders: ModelProvider[] = [];
   let modelProvidersLoading = false;
   let modelProvidersError = "";
@@ -299,13 +338,19 @@ export async function startApp(root: HTMLElement): Promise<void> {
       void pickWorkspace();
     },
   });
-  const contextIndicator = createContextIndicator();
+  const contextIndicator = createContextIndicator({
+    onOpenDetails() {
+      const panel = rightSidebarStore.snapshot();
+      if (!panel.open || panel.view !== "info") rightSidebarStore.toggleView("info");
+    },
+  });
   const composer = createPromptComposer({
     onSend: sendPrompt,
     onStop: stopSession,
     onPickFiles: pickPromptFiles,
     onPickFolders: pickPromptFolders,
     onCommand: runSlashCommand,
+    onOpenReference: (reference) => rightSidebarStore.revealFile(reference.relativePath || reference.path),
   }, {
     presetSelector: presetSelector.element,
     modelSelector: modelSelector.element,
@@ -353,6 +398,8 @@ export async function startApp(root: HTMLElement): Promise<void> {
       navigationRail.setSessionsExpanded(!collapsed);
       if (collapsed) topNavigation.focusSessions();
     },
+    resolveProjectInfo,
+    requestProjectInfo,
   });
   let navigationRail!: NavigationRailView;
   const rightSidebarStore = new RightSidebarStore(
@@ -492,13 +539,17 @@ export async function startApp(root: HTMLElement): Promise<void> {
     const sidebar = rightSidebarStore.snapshot();
     const panelEnabled = projectPath.length > 0;
     const changeCount = gitChangeCount(sidebar.git.status);
-    sessionList.render(store.list(), store.selectedId, (session) =>
-      attentionStore.attentionFor(session, session.id === store.selectedId),
+    sessionList.render(
+      store.list(),
+      store.selectedId,
+      (session) => attentionStore.attentionFor(session, session.id === store.selectedId),
+      { runElapsed: (sessionId) => runClock.elapsedFor(sessionId) },
     );
     setupBanner.element.hidden = !shouldShowSetupBanner(mode);
     topNavigation.render({
       session: selected,
       presetName: selected ? resolveSessionPresetName(selected, agentPresets) : "",
+      runStartedAt: selected?.state === "busy" ? runClock.startedFor(selected.id) : undefined,
       panel: {
         view: sidebar.view,
         open: sidebar.open && sidebar.fits,
@@ -523,6 +574,15 @@ export async function startApp(root: HTMLElement): Promise<void> {
     });
     contextIndicator.render({
       metrics: selected ? conversationStore.metrics(selected.id) : undefined,
+    });
+    rightSidebar.renderInfo({
+      model: selected?.model ?? "",
+      thinkingLevel: selected?.thinkingLevel ?? "",
+      terminal: terminalLabel(),
+      createdAt: selected?.createdAt ?? "",
+      agentsPath: workspaceAgentsPath(),
+      metrics: selected ? conversationStore.metrics(selected.id) : undefined,
+      entries: selected ? conversationStore.entries(selected.id) : [],
     });
     composer.render({
       placement: mode === "conversation" ? "bottom" : "center",
@@ -822,7 +882,19 @@ export async function startApp(root: HTMLElement): Promise<void> {
     rightSidebarStore.reloadFile(path, true);
   }
 
-  function quoteSelection(selection: FileSelection): void {
+  function terminalLabel(): string {
+    const tool = studioSettings.terminal.defaultTool;
+    if (tool === "bash") return "Bash";
+    if (tool === "powershell") return "PowerShell";
+    return "跟随 Pi 默认";
+  }
+
+  function workspaceAgentsPath(): string | null {
+    const paths = rightSidebarStore.snapshot().files.paths;
+    return paths.find((path) => path.toLowerCase() === "agents.md") ?? null;
+  }
+
+  function quoteSelection(selection: FileSelection): boolean {
     const reference = selectionToReference({
       path: rightSidebarStore.workspaceFilePath(selection.path),
       relativePath: selection.path,
@@ -831,9 +903,10 @@ export async function startApp(root: HTMLElement): Promise<void> {
       to: selection.to,
       language: detectCodeLanguage(selection.path),
       unsaved: selection.unsaved,
+      note: selection.note,
     });
-    if (!reference) return;
-    composer.addReferences([reference]);
+    if (!reference) return false;
+    return composer.addReferences([reference]);
   }
 
   async function sendPrompt(
@@ -1360,6 +1433,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   try {
     store.subscribe(() => {
       attentionStore.reconcile(store.list());
+      runClock.sync(store.list());
       scheduleRender();
     });
     attentionStore.subscribe(scheduleRender);

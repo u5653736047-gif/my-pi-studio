@@ -143,7 +143,8 @@ type ScrollMemory = {
 type CodemodeSectionKind = "script" | "calls" | "output";
 
 const stickToBottomDistance = 72;
-const showBottomButtonDistance = 160;
+const showBottomButtonDistance = 120;
+const hideBottomButtonDistance = 8;
 
 export function createConversationView(callbacks: ConversationViewCallbacks = {}): ConversationView {
   const element = document.createElement("section");
@@ -162,8 +163,8 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       <div class="conversation-view-scrollbar" aria-hidden="true">
         <div class="conversation-view-scrollbar-thumb"></div>
       </div>
+      <button class="conversation-view-bottom-button" type="button" aria-label="跳到最新" title="跳到最新" aria-hidden="true" inert></button>
     </div>
-    <button class="conversation-view-bottom-button" type="button" aria-label="回到底部" title="回到底部" hidden></button>
   `;
 
   const recovery = requiredElement<HTMLDivElement>(element, ".conversation-view-recovery");
@@ -190,6 +191,8 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   let currentState: ConversationViewState = { session: undefined, entries: [] };
   let currentSessionId = "";
   let stickToBottom = true;
+  let bottomButtonVisible = false;
+  let jumpingToBottom = false;
   let toolClockTimer: number | undefined;
   let pointerNearScrollbar = false;
   let draggingScrollbar = false;
@@ -206,9 +209,19 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   scroller.addEventListener("scroll", () => {
     stickToBottom = distanceToBottom() < stickToBottomDistance;
     if (currentSessionId && !currentState.loading) rememberScroll(currentSessionId);
-    if (stickToBottom && currentSessionId) unreadSessions.delete(currentSessionId);
+    if (currentSessionId && distanceToBottom() <= hideBottomButtonDistance) {
+      unreadSessions.delete(currentSessionId);
+    }
     updateBottomButton();
     updateScrollbar();
+  });
+
+  // 用户手动滚动后，放弃“跳到最新”的收尾状态。
+  scroller.addEventListener("wheel", () => {
+    jumpingToBottom = false;
+  }, { passive: true });
+  scroller.addEventListener("pointerdown", () => {
+    jumpingToBottom = false;
   });
 
   scrollArea.addEventListener("pointermove", (event) => {
@@ -251,8 +264,11 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
   bottomButton.addEventListener("click", () => {
     stickToBottom = true;
+    jumpingToBottom = true;
+    bottomButtonVisible = false;
     if (currentSessionId) unreadSessions.delete(currentSessionId);
-    scroller.scrollTop = scroller.scrollHeight;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: reduced ? "auto" : "smooth" });
     if (currentSessionId) rememberScroll(currentSessionId);
     updateBottomButton();
     updateScrollbar();
@@ -265,6 +281,8 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       clearEntryNodes();
       currentSessionId = nextSessionId;
       stickToBottom = scrollMemory.get(nextSessionId)?.stick ?? true;
+      bottomButtonVisible = false;
+      jumpingToBottom = false;
     }
     currentState = state;
 
@@ -379,13 +397,24 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   }
 
   function updateBottomButton(): void {
-    const distance = currentSessionId ? distanceToBottom() : 0;
-    const visible = distance > showBottomButtonDistance;
-    bottomButton.hidden = !visible;
-    if (!visible || !currentSessionId) return;
-    const unread = unreadSessions.has(currentSessionId);
-    bottomButton.title = unread ? "新内容，回到底部" : "回到底部";
-    bottomButton.classList.toggle("unread", unread);
+    if (!currentSessionId) {
+      bottomButtonVisible = false;
+      jumpingToBottom = false;
+    } else {
+      const distance = distanceToBottom();
+      if (jumpingToBottom && distance <= hideBottomButtonDistance) jumpingToBottom = false;
+      if (!jumpingToBottom) {
+        // 出现：离底部超过 120px，或者用户不在底部时来了新内容。
+        // 消失：回到离底部 8px 以内。
+        if (distance <= hideBottomButtonDistance) bottomButtonVisible = false;
+        else if (distance > showBottomButtonDistance || unreadSessions.has(currentSessionId)) {
+          bottomButtonVisible = true;
+        }
+      }
+    }
+    bottomButton.classList.toggle("visible", bottomButtonVisible);
+    bottomButton.toggleAttribute("inert", !bottomButtonVisible);
+    bottomButton.setAttribute("aria-hidden", String(!bottomButtonVisible));
   }
 
   function noteContentSignature(entries: readonly ConversationEntry[]): void {

@@ -4,7 +4,6 @@ import type { Session } from "../../models/session";
 import { requiredElement } from "../../lib/dom";
 import { createIcon, type IconName } from "../icon/icon";
 import {
-  formatRelativeTime,
   groupSessionsByWorkspace,
   sessionMatches,
   sessionWorkspaceKey,
@@ -12,6 +11,11 @@ import {
 } from "../../state/sessions";
 import type { SessionWorkspaceGroup } from "../../state/sessions";
 import type { SessionAttention } from "../../state/attention";
+import {
+  createSessionRowPopover,
+  type SessionProjectInfo,
+  type SessionRowPopoverData,
+} from "../session-row-popover/session-row-popover";
 import {
   clampSidebarWidth,
   defaultSidebarWidth,
@@ -36,7 +40,25 @@ export type SessionListCallbacks = {
   onFork(sessionId: string): void;
   onDelete(sessionId: string): void;
   onCollapseChange?(collapsed: boolean): void;
+  /** 浮层里显示的 Git 概要，没有缓存时返回 undefined。 */
+  resolveProjectInfo?(projectPath: string): SessionProjectInfo | undefined;
+  /** 浮层打开时请求一次工作区 Git 概要。 */
+  requestProjectInfo?(projectPath: string): void;
 };
+
+/** 渲染一帧列表需要的额外数据。 */
+export type SessionListContext = {
+  /** 运行中的会话返回本次运行已用毫秒数。 */
+  runElapsed?(sessionId: string): number | undefined;
+};
+
+/** 会话行只留一个 5px 圆点：运行中、未读、错误。空闲行什么都不画。 */
+function rowDotKind(info: Session, attention: SessionAttention): "running" | "unread" | "error" | "" {
+  if (info.state === "error" || attention === "error") return "error";
+  if (info.state === "busy") return "running";
+  if (attention === "unread") return "unread";
+  return "";
+}
 
 export type SessionListView = {
   element: HTMLElement;
@@ -44,7 +66,10 @@ export type SessionListView = {
     sessions: Session[],
     selectedSessionId: string | null,
     attention?: (session: Session) => SessionAttention,
+    context?: SessionListContext,
   ): void;
+  /** 工作区 Git 概要到达后重画打开中的浮层。 */
+  refreshPopover(): void;
   focusSearch(): void;
   toggleCollapsed(): void;
   isCollapsed(): boolean;
@@ -54,7 +79,7 @@ type WorkspaceGroupView = {
   section: HTMLElement;
   toggle: HTMLButtonElement;
   name: HTMLSpanElement;
-  attention: HTMLSpanElement;
+  count: HTMLSpanElement;
   addButton: HTMLButtonElement;
   drawer: HTMLDivElement;
   itemsInner: HTMLDivElement;
@@ -133,6 +158,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   let currentSessions: Session[] = [];
   let currentSelectedSessionId: string | null = null;
   let currentAttention: ((session: Session) => SessionAttention) | undefined;
+  let currentContext: SessionListContext | undefined;
   let collapsed = readCollapsed();
   let storedWidth = readStoredWidth();
   let resizing = false;
@@ -148,7 +174,10 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   search.addEventListener("input", draw);
   resizeHandle.addEventListener("pointerdown", handleResizePointerDown);
   resizeHandle.addEventListener("dblclick", resetWidth);
-  list.addEventListener("scroll", () => closeMenu());
+  list.addEventListener("scroll", () => {
+    closeMenu();
+    hidePopover();
+  });
   document.addEventListener("pointerdown", (event) => {
     if (!menuState) return;
     const target = event.target;
@@ -540,11 +569,13 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     sessions: Session[],
     selectedSessionId: string | null,
     attention?: (session: Session) => SessionAttention,
+    context?: SessionListContext,
   ): void {
     const selectionChanged = selectedSessionId !== currentSelectedSessionId;
     currentSessions = sessions;
     currentSelectedSessionId = selectedSessionId;
     currentAttention = attention;
+    currentContext = context;
     if (selectionChanged && selectedSessionId) {
       const selected = currentSessions.find((info) => info.id === selectedSessionId);
       if (selected && collapsedWorkspaceKeys.delete(sessionWorkspaceKey(selected.projectPath))) {
@@ -552,6 +583,99 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
       }
     }
     draw();
+  }
+
+  /* ---------- 会话行悬浮浮层 ---------- */
+  const popover = createSessionRowPopover();
+  document.body.append(popover.element);
+  let popoverSessionId: string | null = null;
+  let popoverAnchor: HTMLElement | null = null;
+  let showTimer: number | undefined;
+  let hideTimer: number | undefined;
+  let popoverPointerInside = false;
+
+  popover.element.addEventListener("pointerenter", () => {
+    popoverPointerInside = true;
+    window.clearTimeout(hideTimer);
+    hideTimer = undefined;
+  });
+  popover.element.addEventListener("pointerleave", () => {
+    popoverPointerInside = false;
+    scheduleHidePopover();
+  });
+  window.addEventListener("resize", hidePopover);
+
+  function popoverData(info: Session): SessionRowPopoverData {
+    return {
+      session: info,
+      projectInfo: callbacks.resolveProjectInfo?.(info.projectPath),
+      elapsedMs: currentContext?.runElapsed?.(info.id),
+      unread: attentionFor(info) === "unread",
+    };
+  }
+
+  function positionPopover(anchor: HTMLElement): void {
+    const rect = anchor.getBoundingClientRect();
+    const width = popover.element.offsetWidth;
+    const height = popover.element.offsetHeight;
+    const left = Math.max(8, Math.min(rect.right + 8, window.innerWidth - width - 8));
+    const top = Math.max(8, Math.min(rect.top + rect.height / 2 - height / 2, window.innerHeight - height - 8));
+    popover.element.style.left = `${left}px`;
+    popover.element.style.top = `${top}px`;
+  }
+
+  function showPopover(sessionId: string, anchor: HTMLElement): void {
+    window.clearTimeout(showTimer);
+    window.clearTimeout(hideTimer);
+    showTimer = undefined;
+    hideTimer = undefined;
+    const info = currentSessions.find((item) => item.id === sessionId);
+    if (!info || collapsed) {
+      hidePopover();
+      return;
+    }
+    popoverSessionId = sessionId;
+    popoverAnchor = anchor;
+    popover.render(popoverData(info));
+    popover.element.hidden = false;
+    positionPopover(anchor);
+    callbacks.requestProjectInfo?.(info.projectPath);
+  }
+
+  function schedulePopover(sessionId: string, anchor: HTMLElement): void {
+    window.clearTimeout(hideTimer);
+    hideTimer = undefined;
+    if (popoverSessionId === sessionId) return;
+    window.clearTimeout(showTimer);
+    showTimer = window.setTimeout(() => showPopover(sessionId, anchor), 240);
+  }
+
+  function scheduleHidePopover(): void {
+    window.clearTimeout(showTimer);
+    window.clearTimeout(hideTimer);
+    showTimer = undefined;
+    hideTimer = window.setTimeout(hidePopover, 120);
+  }
+
+  function hidePopover(): void {
+    window.clearTimeout(showTimer);
+    window.clearTimeout(hideTimer);
+    showTimer = undefined;
+    hideTimer = undefined;
+    popoverSessionId = null;
+    popoverAnchor = null;
+    popoverPointerInside = false;
+    popover.element.hidden = true;
+  }
+
+  function refreshPopover(): void {
+    const info = currentSessions.find((item) => item.id === popoverSessionId);
+    if (!info || !popoverAnchor || !popoverAnchor.isConnected) {
+      hidePopover();
+      return;
+    }
+    popover.render(popoverData(info));
+    positionPopover(popoverAnchor);
   }
 
   function draw(): void {
@@ -571,6 +695,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
       empty.className = "empty-sessions";
       empty.textContent = currentSessions.length === 0 ? "还没有会话。创建一个会话开始工作。" : "没有匹配的会话。";
       list.replaceChildren(empty);
+      hidePopover();
       return;
     }
 
@@ -584,6 +709,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
       if (!visibleKeys.has(key)) workspaceViews.delete(key);
     }
     syncSessionListOrder(sections);
+    refreshPopover();
   }
 
   function syncSessionListOrder(sections: HTMLElement[]): void {
@@ -638,14 +764,14 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     const name = document.createElement("span");
     name.className = "session-list-workspace-name";
 
-    const attention = document.createElement("span");
-    attention.hidden = true;
+    const count = document.createElement("span");
+    count.className = "session-list-workspace-count";
 
     const chevron = document.createElement("span");
     chevron.className = "session-list-workspace-chevron";
     chevron.append(createIcon("chevron-right"));
 
-    toggle.append(folder, name, attention, chevron);
+    toggle.append(folder, name, count, chevron);
 
     const addButton = document.createElement("button");
     addButton.type = "button";
@@ -670,7 +796,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
       section,
       toggle,
       name,
-      attention,
+      count,
       addButton,
       drawer,
       itemsInner,
@@ -695,9 +821,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
 
     view.name.textContent = group.name;
 
-    view.attention.hidden = attentionCount === 0;
-    view.attention.className = `session-list-workspace-attention${hasErrorAttention ? " attention-error" : ""}`;
-    view.attention.textContent = String(attentionCount);
+    view.count.textContent = String(group.sessions.length);
 
     view.addButton.setAttribute("aria-label", `在 ${group.name} 中新建会话`);
     view.addButton.title = `在 ${group.name} 中新建会话`;
@@ -740,40 +864,41 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
     const button = document.createElement("button");
     button.type = "button";
     button.className = `session-item${info.id === currentSelectedSessionId ? " active" : ""}`;
-    if (attention !== "none") button.classList.add(`attention-${attention}`);
     let attentionText = "";
     if (attention === "unread") attentionText = "，有新内容";
     if (attention === "error") attentionText = "，有新错误";
     button.setAttribute("aria-label", `${title}，${stateLabel(info.state)}${attentionText}`);
-    button.title = `${title}\n${info.projectPath}`;
     button.addEventListener("click", () => callbacks.onSelect(info.id));
 
-    const main = document.createElement("div");
-    main.className = "session-main";
+    // 圆点始终占位，空闲行保持透明，标题才能对齐。
+    const dot = document.createElement("span");
+    dot.className = `session-dot ${rowDotKind(info, attention)}`.trim();
+    dot.setAttribute("aria-hidden", "true");
+    button.append(dot);
 
     const titleElement = document.createElement("span");
     titleElement.className = "session-title";
     titleElement.textContent = title;
+    button.append(titleElement);
 
-    const timeElement = document.createElement("time");
-    timeElement.className = "session-list-item-time";
-    const rawTime = info.updatedAt || info.createdAt;
-    if (rawTime) timeElement.dateTime = rawTime;
-    timeElement.textContent = formatRelativeTime(rawTime) || stateLabel(info.state);
-
-    main.append(titleElement, timeElement);
-    if (info.state !== "running") {
-      const status = document.createElement("span");
-      status.className = `session-status ${info.state}`;
-      button.append(status);
-    }
-    button.append(main);
-    if (attention !== "none") {
-      const marker = document.createElement("span");
-      marker.className = `session-item-attention attention-${attention}`;
-      marker.setAttribute("aria-hidden", "true");
-      button.append(marker);
-    }
+    row.addEventListener("pointerenter", () => {
+      popoverPointerInside = true;
+      schedulePopover(info.id, row);
+    });
+    row.addEventListener("pointerleave", () => {
+      popoverPointerInside = false;
+      scheduleHidePopover();
+    });
+    // 只有键盘聚焦才出浮层，鼠标点击不会把它固定住。
+    row.addEventListener("focusin", (event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.matches(":focus-visible")) {
+        showPopover(info.id, row);
+      }
+    });
+    row.addEventListener("focusout", () => {
+      if (!popoverPointerInside) scheduleHidePopover();
+    });
 
     const menuTrigger = document.createElement("button");
     menuTrigger.type = "button";
@@ -804,6 +929,7 @@ export function createSessionList(callbacks: SessionListCallbacks): SessionListV
   return {
     element,
     render,
+    refreshPopover,
     toggleCollapsed,
     isCollapsed() {
       return collapsed;

@@ -18,7 +18,7 @@ function levelFor(available: number): number {
       level = next;
     },
     () => {
-      const buttons = level === 0 ? 3 : level === 1 ? 1 : 0;
+      const buttons = level === 0 ? 4 : level === 1 ? 1 : 0;
       const used = titleWidth + buttons * buttonWidth + (level > 0 ? overflowButtonWidth : 0);
       return used > available;
     },
@@ -27,12 +27,12 @@ function levelFor(available: number): number {
 
 assertEqual(viewOverflowMaxLevel, 2, "supports three levels");
 assertEqual(levelFor(500), 0, "keeps every button when they fit");
-assertEqual(levelFor(384), 0, "keeps every button at the exact width");
+assertEqual(levelFor(412), 0, "keeps every button at the exact width");
 assertEqual(levelFor(380), 1, "keeps only the active view when one button must go");
 assertEqual(levelFor(330), 2, "collapses every button when only the overflow button fits");
 assertEqual(levelFor(250), 2, "collapses every button on a very narrow window");
 
-assertEqual(visibleViews(0, "files").length, 3, "shows every view at level 0");
+assertEqual(visibleViews(0, "files").length, 4, "shows every view at level 0");
 assertEqual(visibleViews(1, "files").join(","), "files", "shows only the active view at level 1");
 assertEqual(visibleViews(2, "files").length, 0, "shows no view at level 2");
 

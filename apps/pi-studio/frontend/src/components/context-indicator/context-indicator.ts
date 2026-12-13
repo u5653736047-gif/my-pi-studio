@@ -7,6 +7,11 @@ export type ContextIndicatorState = {
   metrics?: SessionMetrics;
 };
 
+export type ContextIndicatorCallbacks = {
+  /** Opens the session information page. */
+  onOpenDetails?(): void;
+};
+
 export type ContextIndicatorView = {
   element: HTMLElement;
   render(state: ContextIndicatorState): void;
@@ -14,7 +19,7 @@ export type ContextIndicatorView = {
 
 const fullTokenFormat = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
 
-export function createContextIndicator(): ContextIndicatorView {
+export function createContextIndicator(callbacks: ContextIndicatorCallbacks = {}): ContextIndicatorView {
   const element = document.createElement("span");
   element.className = "context-indicator";
   element.hidden = true;
@@ -51,6 +56,15 @@ export function createContextIndicator(): ContextIndicatorView {
       </div>
     </div>
   `;
+
+  if (callbacks.onOpenDetails) {
+    const details = document.createElement("button");
+    details.type = "button";
+    details.className = "context-indicator-details";
+    details.textContent = "查看详细占用";
+    details.addEventListener("click", () => callbacks.onOpenDetails?.());
+    requiredElement(element, "[data-context-popover]").append(details);
+  }
 
   const trigger = requiredElement<HTMLButtonElement>(element, "[data-context-trigger]");
   const ringArc = requiredElement<SVGCircleElement>(element, ".context-indicator-ring-arc");

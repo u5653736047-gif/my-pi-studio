@@ -261,62 +261,168 @@
 }
 
 .prompt-composer-references {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.prompt-composer-references-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.prompt-composer-references-head strong {
+  color: var(--text-soft);
+  font-size: 11.5px;
+  font-weight: var(--weight-semibold);
+}
+
+.prompt-composer-references-clear {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.prompt-composer-references-clear:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+.prompt-composer-references-clear:disabled {
+  opacity: 0.45;
+}
+
+.prompt-composer-references-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 6px;
+  gap: 7px;
 }
 
-.prompt-composer-reference-chip {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  max-width: 340px;
-  min-height: 24px;
-  gap: 4px;
-  padding: 0 4px 0 8px;
+.prompt-composer-reference-card {
+  position: relative;
+  width: 68px;
+  height: 68px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  corner-shape: round;
-  background: var(--surface-muted);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface-muted) 78%, var(--surface));
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.prompt-composer-reference-card:hover {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.prompt-composer-reference-card-open {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  padding: 0 0 15px;
+  overflow: hidden;
+  place-items: center;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.prompt-composer-reference-card-icon {
+  display: grid;
+  place-items: center;
   color: var(--text-soft);
-  font-size: var(--text-xs);
-  line-height: var(--leading-ui);
 }
 
-.prompt-composer-reference-chip-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: var(--muted);
-}
-
-.prompt-composer-reference-chip-icon svg {
+.prompt-composer-reference-card-icon svg {
   display: block;
-  width: 12px;
-  height: 12px;
+  width: 26px;
+  height: 26px;
 }
 
-.prompt-composer-reference-chip-label {
-  flex: 0 0 auto;
+.prompt-composer-reference-card-name {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 0 5px 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.3;
+  text-align: center;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.prompt-composer-reference-note {
-  flex: 1 1 80px;
-  min-width: 60px;
-  max-width: 160px;
-  height: 20px;
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-small);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-xs);
+.prompt-composer-reference-card-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
 
-.prompt-composer-reference-note:disabled {
-  opacity: 0.45;
+.prompt-composer-reference-card:hover .prompt-composer-reference-card-remove,
+.prompt-composer-reference-card:focus-within .prompt-composer-reference-card-remove {
+  opacity: 1;
+}
+
+.prompt-composer-reference-card-remove:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+
+.prompt-composer-reference-card-remove svg {
+  display: block;
+  width: 9px;
+  height: 9px;
+}
+
+.prompt-composer-references-size {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.prompt-composer-references-size-bar {
+  flex: 0 0 132px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.prompt-composer-references-size-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+.prompt-composer-references-size.warn {
+  color: var(--warning);
+}
+
+.prompt-composer-references-size.warn .prompt-composer-references-size-fill {
+  background: var(--warning);
 }
 
 .prompt-composer-attachment-picker {

@@ -17,6 +17,8 @@ export type SelectionInput = {
   to: number;
   language: string;
   unsaved?: boolean;
+  /** What the user wrote about this selection. */
+  note?: string;
 };
 
 export type ClippedText = {
@@ -65,6 +67,17 @@ function normalizeReferencePath(path: string): string {
   return path.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
 }
 
+/** Two notes on the same range are two references, so the note takes part in
+ * the id. */
+function noteFingerprint(note: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < note.length; index += 1) {
+    hash ^= note.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 /** Turns a selection in a document into a reference. Returns null for an
  * empty selection. */
 export function selectionToReference(input: SelectionInput): PromptReference | null {
@@ -77,8 +90,10 @@ export function selectionToReference(input: SelectionInput): PromptReference | n
   const breaks = countLineBreaks(selected);
   const endLine = startLine + (selected.endsWith("\n") ? Math.max(breaks - 1, 0) : breaks);
   const clipped = clampReferenceText(selected);
+  const note = input.note?.trim() ?? "";
+  const baseId = `${normalizeReferencePath(input.path)}:${startLine}-${endLine}`;
   return {
-    id: `${normalizeReferencePath(input.path)}:${startLine}-${endLine}`,
+    id: note ? `${baseId}#${noteFingerprint(note)}` : baseId,
     path: input.path,
     relativePath: input.relativePath,
     startLine,
@@ -88,6 +103,7 @@ export function selectionToReference(input: SelectionInput): PromptReference | n
     originalLines: clipped.originalLines,
     language: input.language || "text",
     ...(input.unsaved ? { unsaved: true } : {}),
+    ...(note ? { note } : {}),
   };
 }
 
@@ -122,6 +138,11 @@ export function canAddReferences(
 function referenceBaseName(path: string): string {
   const parts = path.replaceAll("\\", "/").split("/").filter((part) => part.length > 0);
   return parts.at(-1) ?? path;
+}
+
+/** The file name of a reference, without the line range. */
+export function referenceFileName(reference: PromptReference): string {
+  return referenceBaseName(reference.relativePath || reference.path);
 }
 
 /** Short label for a chip, such as "a.ts:12-20". */

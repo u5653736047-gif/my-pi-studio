@@ -446,6 +446,12 @@ export class RightSidebarStore {
     void this.loadFile(path);
   }
 
+  /** Opens a file and makes sure the panel shows it, even when it was closed. */
+  revealFile(path: string): void {
+    if (!this.state.open) this.toggleView("files");
+    this.openFile(path);
+  }
+
   /** Switches a markdown file between the source and the rendered preview. */
   togglePreview(path: string): void {
     const preview = this.state.files.preview;
