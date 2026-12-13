@@ -38,6 +38,10 @@
 - `apps/pi-studio/frontend/src/models` 保存前端数据类型。
 - `apps/pi-studio/frontend/src/state` 保存不依赖 DOM 的状态逻辑。
 - `apps/pi-studio/frontend/src/components` 按组件保存代码和样式。
+- `apps/pi-studio/internal/studio/attachments.go` 保存粘贴图片的落盘与校验。
+- `apps/pi-studio/internal/studio/local_pages.go` 保存本地 HTML 的回环服务和令牌。
+- `apps/pi-studio/frontend/src/state/prompt-images.ts` 保存粘贴图片的纯逻辑。
+- `apps/pi-studio/frontend/src/lib/paste-image.ts` 保存粘贴图片的缩放与编码。
 - `apps/pi-studio/frontend/src/generated/mygo.ts` 是生成文件。
 - 不要手工修改 `apps/pi-studio/frontend/src/generated/mygo.ts`。
 - `apps/pi-studio/frontend/src/components/conversation-view` 保存会话内容区域。
@@ -50,7 +54,7 @@
 - `apps/pi-studio/frontend/src/components/right-sidebar` 保存右侧栏外壳。
 - `apps/pi-studio/frontend/src/components/right-sidebar-git` 保存右侧栏 Git 面板。
 - `apps/pi-studio/frontend/src/components/right-sidebar-files` 保存右侧栏文件面板。
-- `apps/pi-studio/frontend/src/components/right-sidebar-browser` 保存右侧栏浏览器面板。
+- `apps/pi-studio/frontend/src/components/right-sidebar-browser` 保存右侧栏浏览器面板，包括本地 HTML 页面。
 - 当前页面使用常驻图标导航栏、可折叠会话面板、输入区和右侧栏。
 - 右侧栏由顶部导航的标签按钮打开。再次点击同一个标签会关闭右侧栏。
 - 右侧栏宽度可以拖拽调整，可用宽度不足时自动收起。
@@ -72,6 +76,10 @@
 - Go 后端提供 `GitStatus`、`GitDiff`、`GitHistory` 和 `GitCommitFiles` 四个 Git 接口。
 - Go 后端提供 `ListWorkspaceFiles`、`ReadWorkspaceFile` 和 `WriteWorkspaceFile` 三个工作区文件接口。
 - Go 后端提供 `OpenExternalURL` 和 `ProbeBrowserPage`，用于系统浏览器和内嵌页面。
+- Go 后端提供 `ProbeLocalPage`，把工作区 HTML 文件映射成只绑定 `127.0.0.1` 的临时地址。
+- 本地 HTML 由浏览器面板渲染，每个工作区一条随机令牌，令牌外的工作区不可读。
+- 文件面板的 HTML 文件信息栏提供“在浏览器中打开”。应用不自动打开生成的 HTML。
+- 本地页面在 iframe 里运行，保留自己的回环源，去掉弹窗、模态和下载权限。
 - 输入区是唯一一层卡片。
 - 输入区底栏左侧是圆形的附件按钮，右侧是圆形的发送按钮。
 - 输入区聚焦和悬停都不改变描边，也不加光环。
@@ -185,6 +193,12 @@
 - 文件和文件夹都通过系统选择器选择。文件选择器支持多选。
 - 选中的附件在输入区上方显示为可删除的附件标记。
 - 附件只保存绝对路径。应用不复制文件，附件本身不注入文件内容。
+- 图片可以直接粘贴或拖进输入区。输入区按 68×68 缩略图显示，最多 6 张。
+- 粘贴的图片先在 `state/prompt-images.ts` 里校验，再由 `lib/paste-image.ts` 缩放编码。
+- 发送带图片的消息时，Go 后端把图片写进 `~/.pi-studio/sessions/<会话 ID>/attachments`。
+- 图片同时作为 `images` 传给 SDK 的 `session.prompt`，模型不需要先用工具读图。
+- 消息文本附带图片绝对路径，模型之后可以重新读取原图。
+- 会话消息里的粘贴图片由 `ReadExternalFile` 读回，路径存在 `prompt` 事件的 `images` 字段。
 - 用户显式选中的引用片段会连同路径、行号和备注内联进提示词。
 - 发送消息时，应用把附件绝对路径和引用片段放在用户消息前。Pi 使用文件工具按需读取路径。
 - 当前页面可以停止运行。
