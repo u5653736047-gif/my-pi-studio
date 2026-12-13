@@ -37,6 +37,8 @@ export type RightSidebarCallbacks = {
   onOpenFile(path: string): void;
   onFileQuery(query: string): void;
   onToggleFolder(path: string): void;
+  /** Reloads the workspace tree from disk. */
+  onRefreshTree(): void;
   onShowTree(): void;
   onShowFile(path: string): void;
   onCloseFileTab(path: string): void;
@@ -47,7 +49,6 @@ export type RightSidebarCallbacks = {
   onDirtyChange(path: string, dirty: boolean): void;
   onSaveFile(path: string, text: string, overwrite: boolean): Promise<boolean>;
   onQuoteSelection(selection: FileSelection): boolean;
-  onPickFile(): void;
   onNewPage(): void;
   onShowHome(): void;
   onShowPage(id: number): void;
@@ -244,6 +245,7 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
     onAttachFile: callbacks.onAttachFile,
     onFileQuery: callbacks.onFileQuery,
     onToggleFolder: callbacks.onToggleFolder,
+    onRefreshTree: callbacks.onRefreshTree,
     onReloadFile: callbacks.onReloadFile,
     onDiscardFile: callbacks.onDiscardFile,
     onTogglePreview: callbacks.onTogglePreview,
@@ -383,7 +385,7 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
       }
       tabs.push(tab);
     }
-    const add = createIconButton("plus", "打开文件", callbacks.onPickFile);
+    const add = createIconButton("plus", "打开目录树", callbacks.onShowTree);
     add.classList.add("right-sidebar-tab-new");
     tabs.push(add);
     fileTabs.replaceChildren(...tabs);

@@ -89,7 +89,32 @@
   text-wrap: pretty;
 }
 
+.right-sidebar-files-refresh-note {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.right-sidebar-files-refresh.spinning svg {
+  animation: right-sidebar-files-spin 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes right-sidebar-files-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .right-sidebar-files-file {
+  /* The code reader has its own density. The conversation view shares the
+     global --text-code and --leading-code tokens, so they stay untouched. */
+  --code-size: 14px;
+  --code-leading: 1.7;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -106,15 +131,51 @@
   border-bottom: 1px solid var(--line);
 }
 
-.right-sidebar-files-file-path {
+.right-sidebar-files-crumbs {
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
   overflow: hidden;
-  color: var(--text-soft);
+  color: var(--muted);
   font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
+}
+
+/* Only the parent folder and the file name fit in a narrow panel; a wider one
+   shows the whole path. The separator rides on its own crumb, so a hidden
+   crumb takes its arrow with it. */
+.right-sidebar-files-crumb {
+  display: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.right-sidebar-files-crumb.tail {
+  display: block;
+  min-width: 4ch;
+}
+
+.right-sidebar-files-crumb:not(.last)::after {
+  content: "›";
+  margin: 0 4px;
+  color: var(--line-strong);
+}
+
+.right-sidebar-files-crumb.last {
+  display: block;
+  flex: 0 0 auto;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+@container right-sidebar (min-width: 560px) {
+  .right-sidebar-files-crumb {
+    display: block;
+  }
 }
 
 .right-sidebar-files-code {
@@ -123,8 +184,8 @@
   padding: 6px 0 12px;
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: var(--text-code);
-  line-height: var(--leading-code);
+  font-size: var(--code-size);
+  line-height: var(--code-leading);
   text-autospace: no-autospace;
   text-spacing-trim: space-all;
 }
@@ -298,6 +359,33 @@
   background: var(--accent);
 }
 
+.right-sidebar-files-statusbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 14px;
+  height: 26px;
+  padding: 0 12px;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.right-sidebar-files-statusbar-grow {
+  flex: 1;
+}
+
+/* A narrow panel drops the encoding, the line ending and the file size; the
+   cursor position and the language stay. */
+@container right-sidebar (max-width: 440px) {
+  .right-sidebar-files-statusbar-detail {
+    display: none;
+  }
+}
+
 .right-sidebar-files-editor {
   position: relative;
   flex: 1;
@@ -310,7 +398,7 @@
   background: transparent;
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: var(--text-code);
+  font-size: var(--code-size);
 }
 
 .right-sidebar-files-editor .cm-editor.cm-focused {
@@ -319,7 +407,18 @@
 
 .right-sidebar-files-editor .cm-scroller {
   overflow: auto;
-  line-height: var(--leading-code);
+  line-height: var(--code-leading);
+}
+
+/* The editor does not load drawSelection, so CodeMirror shows the browser
+   caret and its base theme sets caret-color on .cm-content. The extra
+   .cm-editor class level wins over that runtime-injected rule. */
+.right-sidebar-files-editor .cm-editor .cm-content {
+  caret-color: var(--text);
+}
+
+.right-sidebar-files-editor .cm-editor .cm-line {
+  padding: 0 18px 0 10px;
 }
 
 .right-sidebar-files-editor .cm-gutters {
@@ -329,18 +428,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-.right-sidebar-files-editor .cm-activeLine,
-.right-sidebar-files-editor .cm-activeLineGutter {
+.right-sidebar-files-editor .cm-editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 52px;
+  padding: 0 14px 0 18px;
+}
+
+.right-sidebar-files-editor .cm-editor .cm-activeLine,
+.right-sidebar-files-editor .cm-editor .cm-activeLineGutter {
   background: color-mix(in srgb, var(--surface) 40%, transparent);
-}
-
-.right-sidebar-files-editor .cm-selectionBackground,
-.right-sidebar-files-editor .cm-editor.cm-focused .cm-selectionBackground {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
-.right-sidebar-files-editor .cm-cursor {
-  border-left-color: var(--text);
 }
 
 /* ---------- 注释：选区浮层按钮 ---------- */

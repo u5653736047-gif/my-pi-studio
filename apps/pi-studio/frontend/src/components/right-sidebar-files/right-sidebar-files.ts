@@ -25,6 +25,8 @@ import {
   EditorView,
   GutterMarker,
   gutter,
+  highlightActiveLine,
+  highlightActiveLineGutter,
   keymap,
   lineNumbers,
 } from "@codemirror/view";
@@ -67,6 +69,8 @@ export type RightSidebarFilesCallbacks = {
   onAttachFile(path: string): void;
   onFileQuery(query: string): void;
   onToggleFolder(path: string): void;
+  /** Reloads the workspace tree from disk. */
+  onRefreshTree(): void;
   onReloadFile(path: string): void;
   /** Reloads from disk and drops the unsaved buffer. */
   onDiscardFile(path: string): void;
@@ -154,6 +158,31 @@ function languageExtension(path: string): Extension {
   if (/\.(css|scss)$/.test(name)) return css();
   if (/\.(html|htm|xml|vue|svelte)$/.test(name)) return html();
   return [];
+}
+
+/** Names the status bar shows for the languages the code view detects. */
+const languageNames: Readonly<Record<string, string>> = {
+  typescript: "TypeScript",
+  javascript: "JavaScript",
+  json: "JSON",
+  markdown: "Markdown",
+  python: "Python",
+  go: "Go",
+  css: "CSS",
+  scss: "SCSS",
+  xml: "HTML",
+  yaml: "YAML",
+  toml: "TOML",
+  bash: "Bash",
+  powershell: "PowerShell",
+  dos: "Batch",
+  sql: "SQL",
+  rust: "Rust",
+};
+
+function languageLabel(path: string): string {
+  const language = detectCodeLanguage(path);
+  return languageNames[language] ?? (language === "plaintext" ? "纯文本" : language);
 }
 
 /** Lines that carry a note, as 1-based line numbers. */
@@ -352,11 +381,15 @@ type FileEditor = {
   wrapper: HTMLElement;
   header: HTMLElement;
   status: HTMLElement;
+  statusbar: HTMLElement;
   host: HTMLElement;
   previewHost: HTMLElement;
   view: EditorView;
   editable: Compartment;
   editableValue: boolean;
+  /** Wraps long lines while on. Local to the tab, not persisted. */
+  wrap: Compartment;
+  wrapOn: boolean;
   savedText: string;
   lineEnding: LineEnding;
   conflict: boolean;
@@ -412,7 +445,11 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
   input.autocomplete = "off";
   input.spellcheck = false;
   searchBox.append(searchIcon, input);
-  toolbar.append(searchBox);
+  const refreshNote = document.createElement("span");
+  refreshNote.className = "right-sidebar-files-refresh-note";
+  const refreshButton = createIconButton("rotate-cw", "刷新目录树", callbacks.onRefreshTree);
+  refreshButton.classList.add("right-sidebar-files-refresh");
+  toolbar.append(searchBox, refreshNote, refreshButton);
 
   const body = document.createElement("div");
   body.className = "right-sidebar-files-body";
@@ -420,7 +457,15 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
 
   input.addEventListener("input", () => callbacks.onFileQuery(input.value));
 
+  /** Local wall clock, zero padded, for the refresh note. */
+  function clockTime(): string {
+    const now = new Date();
+    const pad = (value: number): string => String(value).padStart(2, "0");
+    return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  }
+
   let lastFiles: RightSidebarState["files"] | null = null;
+  let wasLoadingFiles = false;
   let lastStatus: RightSidebarState["git"]["status"] | null = null;
   let lastProjectPath: string | null = null;
   let lastActiveFile: string | null = null;
@@ -593,14 +638,28 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     return code;
   }
 
+  /** Path breadcrumb. A narrow panel shows the parent folder and the file
+   * name; a wide one shows every segment. */
+  function createCrumbs(path: string): HTMLElement {
+    const crumbs = document.createElement("div");
+    crumbs.className = "right-sidebar-files-crumbs";
+    crumbs.title = callbacks.resolvePath(path);
+    const parts = path.split("/");
+    parts.forEach((part, index) => {
+      const last = index === parts.length - 1;
+      const tail = index === parts.length - 2;
+      const crumb = document.createElement("span");
+      crumb.className = `right-sidebar-files-crumb${tail ? " tail" : ""}${last ? " last" : ""}`;
+      crumb.textContent = part;
+      crumbs.append(crumb);
+    });
+    return crumbs;
+  }
+
   function createFileHeader(path: string): HTMLElement {
     const header = document.createElement("div");
     header.className = "right-sidebar-files-file-header";
-    const pathText = document.createElement("span");
-    pathText.className = "right-sidebar-files-file-path";
-    pathText.textContent = path;
-    pathText.title = callbacks.resolvePath(path);
-    header.append(pathText);
+    header.append(createCrumbs(path));
     return header;
   }
 
@@ -676,12 +735,7 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     entry.headerKey = key;
 
     const header = entry.header;
-    header.replaceChildren();
-    const pathText = document.createElement("span");
-    pathText.className = "right-sidebar-files-file-path";
-    pathText.textContent = entry.path;
-    pathText.title = callbacks.resolvePath(entry.path);
-    header.append(pathText);
+    header.replaceChildren(createCrumbs(entry.path));
     const badge = createStatusBadge(letter);
     if (badge) header.append(badge);
     // A picture tab exists only while the picture shows, so the toggle always
@@ -991,27 +1045,33 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     status.hidden = true;
     const host = document.createElement("div");
     host.className = "right-sidebar-files-editor";
+    const statusbar = document.createElement("div");
+    statusbar.className = "right-sidebar-files-statusbar";
     const previewHost = document.createElement("div");
     previewHost.className = "right-sidebar-scroll app-scrollbar-vertical";
     previewHost.hidden = true;
-    wrapper.append(header, status, host, previewHost);
+    wrapper.append(header, status, host, statusbar, previewHost);
 
     const annotationUi = createAnnotationUi();
     host.append(annotationUi.pill, annotationUi.input);
     wrapper.append(annotationUi.list);
 
     const editableCompartment = new Compartment();
+    const wrapCompartment = new Compartment();
     const annotationGutterCompartment = new Compartment();
     const editor: FileEditor = {
       path,
       wrapper,
       header,
       status,
+      statusbar,
       host,
       previewHost,
       view: null as unknown as EditorView,
       editable: editableCompartment,
       editableValue: editable,
+      wrap: wrapCompartment,
+      wrapOn: false,
       savedText: toDocumentText(text),
       lineEnding: detectLineEnding(text),
       conflict: false,
@@ -1036,6 +1096,9 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
         extensions: [
           annotationGutterCompartment.of([]),
           lineNumbers(),
+          highlightActiveLine(),
+          highlightActiveLineGutter(),
+          wrapCompartment.of([]),
           annotatedLinesField,
           annotationDotsField,
           history(),
@@ -1064,6 +1127,7 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
               if (quote) quote.disabled = !editor.hasSelection || editor.previewHost.hidden === false;
               if (update.selectionSet) editor.annotationDismissed = false;
               placeAnnotationPill(editor);
+              if (lastState) drawStatusbar(editor, lastState);
               if (update.docChanged && editor.annotations.length > 0) queueAnnotationSync(editor);
             }
           }),
@@ -1105,6 +1169,42 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
 
   let lastState: RightSidebarState | null = null;
 
+  /** Cursor position, selection size, language, line ending and file size,
+   * under the editor. */
+  function drawStatusbar(editor: FileEditor, state: RightSidebarState): void {
+    const doc = editor.view.state.doc;
+    const selection = editor.view.state.selection.main;
+    const line = doc.lineAt(selection.head);
+    const selected = Math.abs(selection.to - selection.from);
+    const bytes = state.files.contents[editor.path]?.content?.size ?? 0;
+    const text = (value: string, detail = false): HTMLElement => {
+      const span = document.createElement("span");
+      span.textContent = value;
+      if (detail) span.className = "right-sidebar-files-statusbar-detail";
+      return span;
+    };
+    const grow = document.createElement("span");
+    grow.className = "right-sidebar-files-statusbar-grow";
+    editor.statusbar.replaceChildren(
+      text(`行 ${line.number}，列 ${selection.head - line.from + 1}`),
+      text(selected > 0 ? `已选 ${selected} 字符` : `共 ${doc.lines} 行`),
+      grow,
+      text(languageLabel(editor.path)),
+      text("UTF-8", true),
+      text(editor.lineEnding === "crlf" ? "CRLF" : "LF", true),
+      text(bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`, true),
+    );
+  }
+
+  /** Wraps long lines instead of scrolling sideways. Local to the tab. */
+  function toggleWrap(editor: FileEditor): void {
+    editor.wrapOn = !editor.wrapOn;
+    editor.view.dispatch({
+      effects: editor.wrap.reconfigure(editor.wrapOn ? EditorView.lineWrapping : []),
+    });
+    if (lastState) drawHeader(editor, lastState);
+  }
+
   function drawHeader(editor: FileEditor, state: RightSidebarState): void {
     const files = state.files;
     const content = files.contents[editor.path];
@@ -1122,6 +1222,7 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
       locked ? "locked" : "",
       files.agentLocked ? "agent" : "",
       previewOn ? "preview" : "",
+      editor.wrapOn ? "wrap" : "",
       editor.conflict ? "conflict" : "",
       editor.error,
       editor.hasSelection ? "selection" : "",
@@ -1132,12 +1233,7 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     editor.headerKey = key;
 
     const header = editor.header;
-    header.replaceChildren();
-    const pathText = document.createElement("span");
-    pathText.className = "right-sidebar-files-file-path";
-    pathText.textContent = editor.path;
-    pathText.title = callbacks.resolvePath(editor.path);
-    header.append(pathText);
+    header.replaceChildren(createCrumbs(editor.path));
     if (dirty) {
       const dot = document.createElement("span");
       dot.className = "right-sidebar-files-dirty";
@@ -1147,6 +1243,11 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     }
     const badge = createStatusBadge(gitChangeLetters(state.git.status).get(editor.path) ?? "");
     if (badge) header.append(badge);
+
+    const wrap = createIconButton("wrap-text", editor.wrapOn ? "关闭自动换行" : "自动换行", () =>
+      toggleWrap(editor));
+    wrap.setAttribute("aria-pressed", String(editor.wrapOn));
+    header.append(wrap);
 
     if (file && !file.binary && (isMarkdownPath(editor.path) || isSvgPath(editor.path))) {
       const toggle = previewToggle(editor.path, previewOn);
@@ -1278,8 +1379,10 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
       );
     }
 
+    editor.statusbar.hidden = previewOn;
     drawHeader(editor, state);
     drawStatus(editor, state);
+    drawStatusbar(editor, state);
   }
 
   function buildFile(path: string, state: RightSidebarState): HTMLElement {
@@ -1329,6 +1432,12 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
 
     if (input.value !== files.query) input.value = files.query;
     toolbar.hidden = files.activeFile !== null;
+
+    // The tree reload speaks through the button: it spins while the store reads
+    // the workspace, and the note remembers when the last read landed.
+    refreshButton.classList.toggle("spinning", files.loading);
+    if (wasLoadingFiles && !files.loading) refreshNote.textContent = `已刷新 ${clockTime()}`;
+    wasLoadingFiles = files.loading;
 
     const previous = body.querySelector<HTMLElement>(".right-sidebar-scroll, .right-sidebar-files-code");
     const scrollTop = previous?.scrollTop ?? 0;

@@ -48,6 +48,7 @@ import sync from "kubai-icons/line/icons/sync";
 import terminal from "kubai-icons/line/icons/terminal";
 import textSearch from "kubai-icons/line/icons/text-search";
 import trash from "kubai-icons/line/icons/trash";
+import wrapText from "kubai-icons/line/icons/wrap-text";
 import x from "kubai-icons/line/icons/x";
 
 // Kubai's own wrench has a nearly closed head. The part below uses the
@@ -131,6 +132,7 @@ const icons = {
   terminal,
   "text-search": textSearch,
   trash,
+  "wrap-text": wrapText,
   wrench,
   x,
 } as const;
