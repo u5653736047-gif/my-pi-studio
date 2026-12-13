@@ -1,31 +1,20 @@
 .sidebar {
   position: relative;
+  z-index: 2;
   display: flex;
   flex: 0 0 var(--sidebar-width);
   width: var(--sidebar-width);
   min-height: 0;
-  overflow: hidden;
-  border-right: 1px solid var(--line);
-  background: var(--bg-soft);
-  transition:
-    flex-basis 160ms ease,
-    width 160ms ease,
-    border-color 160ms ease;
+  clip-path: inset(0 calc(-1 * var(--sidebar-width)) 0 0);
 }
 
-.sidebar.resizing {
+.sidebar.resizing .sidebar-content {
   transition: none;
 }
 
 .sidebar.collapse-preview {
   flex-basis: 0;
   width: 0;
-  border-right-width: 0;
-  border-color: transparent;
-  transition:
-    flex-basis 140ms ease,
-    width 140ms ease,
-    border-color 140ms ease;
 }
 
 .session-list-resize-handle {
@@ -68,12 +57,31 @@
 }
 
 .sidebar-content {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
-  flex: 0 0 var(--sidebar-width);
   flex-direction: column;
   width: var(--sidebar-width);
   height: 100%;
   min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  background: var(--bg-soft);
+  transition: transform 160ms ease, opacity 160ms ease;
+}
+
+.sidebar.collapsed .sidebar-content,
+.sidebar.collapse-preview .sidebar-content {
+  transform: translateX(-100%);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-content {
+    transition: none;
+  }
 }
 
 .session-list-header {
@@ -468,8 +476,6 @@
 .sidebar.collapsed {
   flex-basis: 0;
   width: 0;
-  border-right-width: 0;
-  border-color: transparent;
   pointer-events: none;
 }
 

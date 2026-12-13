@@ -137,6 +137,11 @@ type BlockNode =
       revision: string;
     };
 
+type ScrollAnchor = {
+  node: HTMLElement;
+  offset: number;
+};
+
 type ScrollMemory = {
   top: number;
   stick: boolean;
@@ -190,6 +195,9 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   const scrollMemory = new Map<string, ScrollMemory>();
   const contentSignatures = new Map<string, string>();
   const unreadSessions = new Set<string>();
+  const pendingMeasurements = new Set<HTMLElement>();
+  let measuredWidth = 0;
+  let scrollAnchor: ScrollAnchor | null = null;
   let currentState: ConversationViewState = { session: undefined, entries: [] };
   let currentSessionId = "";
   let stickToBottom = true;
@@ -209,6 +217,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
   };
 
   scroller.addEventListener("scroll", () => {
+    if (scroller.clientWidth !== measuredWidth) return;
     stickToBottom = distanceToBottom() < stickToBottomDistance;
     if (currentSessionId && !currentState.loading) rememberScroll(currentSessionId);
     if (currentSessionId && distanceToBottom() <= hideBottomButtonDistance) {
@@ -216,6 +225,7 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     }
     updateBottomButton();
     updateScrollbar();
+    rememberScrollAnchor();
   });
 
   // 用户手动滚动后，放弃“跳到最新”的收尾状态。
@@ -258,11 +268,21 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
   if (typeof ResizeObserver !== "undefined") {
     const resizeObserver = new ResizeObserver(() => {
+      const resized = measureEntries();
+      if (resized || (stickToBottom && !jumpingToBottom)) restoreScrollAnchor();
       updateScrollbar();
+      rememberScrollAnchor();
     });
     resizeObserver.observe(scroller);
     resizeObserver.observe(items);
   }
+
+  document.fonts?.addEventListener("loadingdone", () => {
+    measureEntries(true);
+    restoreScrollAnchor();
+    updateScrollbar();
+    rememberScrollAnchor();
+  });
 
   bottomButton.addEventListener("click", () => {
     stickToBottom = true;
@@ -290,10 +310,58 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
 
     renderRecoveryBanner(state.session);
     renderEntries(state.session, state.entries);
+    const resized = measureEntries();
     noteContentSignature(state.entries);
-    applyScrollPosition();
+    if (resized && scrollAnchor) restoreScrollAnchor();
+    else applyScrollPosition();
     updateScrollbar();
+    rememberScrollAnchor();
     ensureToolClock();
+  }
+
+  function measureEntries(force = false): boolean {
+    const width = scroller.clientWidth;
+    if (!width) return false;
+    const resized = width !== measuredWidth;
+    const nodes = resized || force
+      ? Array.from(items.children).filter((node): node is HTMLElement => node instanceof HTMLElement)
+      : [...pendingMeasurements].filter((node) => node.isConnected);
+    for (const node of nodes) node.classList.remove("conversation-view-entry-measured");
+    const heights = nodes.map((node) => node.getBoundingClientRect().height);
+    nodes.forEach((node, index) => {
+      node.style.setProperty("--conversation-view-entry-height", `${heights[index]}px`);
+      node.classList.add("conversation-view-entry-measured");
+    });
+    pendingMeasurements.clear();
+    measuredWidth = width;
+    return resized;
+  }
+
+  function rememberScrollAnchor(): void {
+    const top = scroller.getBoundingClientRect().top;
+    let start = 0;
+    let end = items.children.length;
+    while (start < end) {
+      const middle = Math.floor((start + end) / 2);
+      const node = items.children.item(middle);
+      if (node && node.getBoundingClientRect().bottom <= top) start = middle + 1;
+      else end = middle;
+    }
+    const node = items.children.item(start);
+    scrollAnchor = node instanceof HTMLElement
+      ? { node, offset: node.getBoundingClientRect().top - top }
+      : null;
+  }
+
+  function restoreScrollAnchor(): void {
+    if (stickToBottom) {
+      scroller.scrollTop = scroller.scrollHeight;
+    } else if (scrollAnchor?.node.isConnected) {
+      const offset = scrollAnchor.node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      scroller.scrollTop += offset - scrollAnchor.offset;
+    }
+    if (currentSessionId && !currentState.loading) rememberScroll(currentSessionId);
+    updateBottomButton();
   }
 
   function currentScrollbarMetrics(): ScrollbarMetrics {
@@ -374,6 +442,9 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     entryNodes.clear();
     runNodes.clear();
     blockNodes.clear();
+    pendingMeasurements.clear();
+    measuredWidth = 0;
+    scrollAnchor = null;
   }
 
   function distanceToBottom(): number {
@@ -502,11 +573,13 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
     if (!record) {
       record = { node: renderStandaloneEntry(entry), revision: entry.revision };
       entryNodes.set(entry.id, record);
+      pendingMeasurements.add(record.node);
     } else if (record.revision !== entry.revision) {
       const nextNode = renderStandaloneEntry(entry);
       record.node.replaceWith(nextNode);
       record.node = nextNode;
       record.revision = entry.revision;
+      pendingMeasurements.add(record.node);
     }
     return record.node;
   }
@@ -518,8 +591,10 @@ export function createConversationView(callbacks: ConversationViewCallbacks = {}
       record = createRunView(run);
       runNodes.set(run.key, record);
       updateRunView(record, run, revision);
+      pendingMeasurements.add(record.node);
     } else if (record.revision !== revision) {
       updateRunView(record, run, revision);
+      pendingMeasurements.add(record.node);
     } else {
       record.run = run;
     }

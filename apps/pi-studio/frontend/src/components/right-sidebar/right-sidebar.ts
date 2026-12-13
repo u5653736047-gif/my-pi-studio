@@ -340,6 +340,8 @@ export function createRightSidebar(callbacks: RightSidebarCallbacks, options: Ri
     if (active === fullscreen) return;
     fullscreen = active;
     if (active) {
+      leavingFullscreen = false;
+      window.clearTimeout(leaveTimer);
       element.classList.add("fullscreen");
       element.classList.remove("fullscreen-leave");
       if (!prefersReducedMotion()) {
