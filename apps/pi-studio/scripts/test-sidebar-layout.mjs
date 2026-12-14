@@ -171,6 +171,27 @@ try {
   assert.equal(await page.locator(".right-sidebar").evaluate((node) => node.inert), false);
   console.log("PASS drag widths and narrow window");
 
+  await page.evaluate(() => window.sidebarTest.store.toggleView("files"));
+  await page.waitForTimeout(350);
+  await page.evaluate(() => window.sidebarTest.store.close());
+  await page.waitForTimeout(350);
+  const collapsedLayout = await page.evaluate(() => {
+    document.body.scrollLeft = 0;
+    document.querySelector(".right-sidebar-tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    return {
+      scrollLeft: document.body.scrollLeft,
+      scrollWidth: document.body.scrollWidth,
+      innerWidth: window.innerWidth,
+      shellX: document.querySelector(".app-shell").getBoundingClientRect().x,
+    };
+  });
+  assert.equal(collapsedLayout.scrollWidth, collapsedLayout.innerWidth, "collapsed panel does not widen the page");
+  assert.equal(collapsedLayout.scrollLeft, 0, "collapsed panel stays put when its hidden tab is revealed");
+  assert.equal(collapsedLayout.shellX, 0, "collapsed panel does not shift the app shell");
+  console.log("PASS collapsed panel stays inside the page");
+  await page.evaluate(() => window.sidebarTest.toggle("right"));
+  await page.waitForTimeout(350);
+
   await page.evaluate(() => window.sidebarTest.store.openFile("example.ts"));
   await page.locator(".cm-content").waitFor();
   await page.locator(".cm-content").click();

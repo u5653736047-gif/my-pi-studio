@@ -12,6 +12,9 @@
   flex: 1;
   width: 100%;
   min-height: 0;
+  /* The collapsed right sidebar parks its content past the right edge. Clip
+     that overflow here so the page never becomes horizontally scrollable. */
+  overflow-x: clip;
 }
 
 .workspace {
