@@ -161,7 +161,20 @@ function bindTabStrip(strip: HTMLElement, onAction: (action: string, key: string
 }
 
 function revealActiveTab(strip: HTMLElement): void {
-  strip.querySelector(".right-sidebar-tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const active = strip.querySelector<HTMLElement>(".right-sidebar-tab.active");
+  // Scroll only this strip. A collapsed sidebar parks its content outside the
+  // window, and scrollIntoView would also scroll every ancestor, shifting the
+  // whole app sideways on startup.
+  if (!active || strip.hidden || strip.clientWidth === 0 || active.getBoundingClientRect().width === 0) return;
+  const stripRect = strip.getBoundingClientRect();
+  const activeRect = active.getBoundingClientRect();
+  const paddingLeft = Number.parseFloat(getComputedStyle(strip).scrollPaddingLeft) || 0;
+  const visibleLeft = stripRect.left + paddingLeft;
+  if (activeRect.left < visibleLeft) {
+    strip.scrollLeft -= visibleLeft - activeRect.left;
+  } else if (activeRect.right > stripRect.right) {
+    strip.scrollLeft += activeRect.right - stripRect.right;
+  }
 }
 
 export function createRightSidebar(callbacks: RightSidebarCallbacks, options: RightSidebarOptions): RightSidebarPanel {

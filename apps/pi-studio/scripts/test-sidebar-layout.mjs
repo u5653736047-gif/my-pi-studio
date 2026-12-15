@@ -180,6 +180,8 @@ try {
     document.querySelector(".right-sidebar-tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     return {
       scrollLeft: document.body.scrollLeft,
+      documentScrollLeft: document.documentElement.scrollLeft,
+      windowScrollX: window.scrollX,
       scrollWidth: document.body.scrollWidth,
       innerWidth: window.innerWidth,
       shellX: document.querySelector(".app-shell").getBoundingClientRect().x,
@@ -187,6 +189,8 @@ try {
   });
   assert.equal(collapsedLayout.scrollWidth, collapsedLayout.innerWidth, "collapsed panel does not widen the page");
   assert.equal(collapsedLayout.scrollLeft, 0, "collapsed panel stays put when its hidden tab is revealed");
+  assert.equal(collapsedLayout.documentScrollLeft, 0, "hidden tab reveal does not scroll the document");
+  assert.equal(collapsedLayout.windowScrollX, 0, "hidden tab reveal does not shift the window");
   assert.equal(collapsedLayout.shellX, 0, "collapsed panel does not shift the app shell");
   console.log("PASS collapsed panel stays inside the page");
   await page.evaluate(() => window.sidebarTest.toggle("right"));
