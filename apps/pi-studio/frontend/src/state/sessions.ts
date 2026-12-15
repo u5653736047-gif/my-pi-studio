@@ -87,7 +87,11 @@ export function sortedSessions(infos: Iterable<Session>): Session[] {
   return [...infos].sort((a, b) => sessionTime(b) - sessionTime(a));
 }
 
-/** Startup only brings in sessions updated recently; the rest stay on disk. */
+/**
+ * Sessions whose conversation content is loaded at startup: updated within the
+ * last 24 hours, capped at the 5 newest. Every session stays in the list; the
+ * inactive ones load when the user selects them.
+ */
 export const startupSessionWindowMs = 24 * 60 * 60 * 1000;
 export const startupSessionLimit = 5;
 

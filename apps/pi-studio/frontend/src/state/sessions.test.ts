@@ -164,4 +164,18 @@ assertEqual(
   "startup sessions keep every recent session when there are at most five",
 );
 
+const listStore = new SessionStore();
+listStore.replaceAll(startupInput);
+assertEqual(
+  listStore.list().map((session) => session.id).join(","),
+  "recent-6,recent-5,recent-4,recent-3,recent-2,recent-1,boundary,too-old,invalid-time",
+  "session list keeps every session in updated order even when only some are active",
+);
+const listGroups = groupSessionsByWorkspace(listStore.list());
+assertEqual(
+  listGroups[0]?.sessions.map((session) => session.id).join(","),
+  "recent-6,recent-5,recent-4,recent-3,recent-2,recent-1,boundary,too-old,invalid-time",
+  "workspace grouping keeps every session",
+);
+
 console.log("sessions state tests passed");

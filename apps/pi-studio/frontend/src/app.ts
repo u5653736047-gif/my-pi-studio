@@ -1486,8 +1486,13 @@ export async function startApp(root: HTMLElement): Promise<void> {
       settingsDialog.showLoginError(result.error || "配置失败");
     });
     const existingSessions = await studioApi.listSessions();
-    store.replaceAll(startupSessions(existingSessions));
-    selectSession(store.list()[0]?.id ?? null);
+    store.replaceAll(existingSessions);
+    const startupActive = startupSessions(existingSessions);
+    const initialSessionId = startupActive[0]?.id ?? null;
+    selectSession(initialSessionId);
+    for (const session of startupActive) {
+      if (session.id !== initialSessionId) void hydrateConversation(session.id);
+    }
     render();
     void ensureModelProviders();
     void ensureAgentPresets();
