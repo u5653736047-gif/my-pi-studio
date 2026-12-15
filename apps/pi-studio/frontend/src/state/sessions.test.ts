@@ -6,6 +6,7 @@ import {
   listWorkspaceOptions,
   newSessionWorkspacePath,
   sessionWorkspaceKey,
+  startupSessions,
   workspaceName,
 } from "./sessions";
 
@@ -124,5 +125,43 @@ removalStore.remove("remove-one");
 assertEqual(removalStore.list().map((session) => session.id).join(","), "remove-two", "SessionStore removes a session");
 removalStore.remove("missing");
 assertEqual(removalStore.list().length, 1, "SessionStore ignores a missing removal");
+
+const startupNow = Date.parse("2026-12-15T12:00:00.000Z");
+const startupInput = [
+  makeSession("too-old", "D:/CODE/startup", "2026-12-14T11:59:59.999Z"),
+  makeSession("boundary", "D:/CODE/startup", "2026-12-14T12:00:00.000Z"),
+  makeSession("recent-1", "D:/CODE/startup", "2026-12-15T08:00:00.000Z"),
+  makeSession("recent-2", "D:/CODE/startup", "2026-12-15T09:00:00.000Z"),
+  makeSession("recent-3", "D:/CODE/startup", "2026-12-15T10:00:00.000Z"),
+  makeSession("recent-4", "D:/CODE/startup", "2026-12-15T11:00:00.000Z"),
+  makeSession("recent-5", "D:/CODE/startup", "2026-12-15T11:30:00.000Z"),
+  makeSession("recent-6", "D:/CODE/startup", "2026-12-15T11:59:00.000Z"),
+  makeSession("invalid-time", "D:/CODE/startup", "not-a-date"),
+];
+const startupResult = startupSessions(startupInput, startupNow);
+assertEqual(
+  startupResult.map((session) => session.id).join(","),
+  "recent-6,recent-5,recent-4,recent-3,recent-2",
+  "startup sessions keep only the newest five from the last 24 hours",
+);
+assertEqual(startupInput[0]?.id, "too-old", "startup filter does not reorder the input");
+const startupBoundary = startupSessions(
+  [makeSession("boundary-only", "D:/CODE/startup", "2026-12-14T12:00:00.000Z")],
+  startupNow,
+);
+assertEqual(startupBoundary.length, 1, "startup sessions include a session updated exactly 24 hours ago");
+assertEqual(startupSessions([], startupNow).length, 0, "startup sessions handle an empty list");
+assertEqual(
+  startupSessions(
+    [
+      makeSession("old-enough", "D:/CODE/startup", "2026-12-01T00:00:00.000Z"),
+      makeSession("recent-k", "D:/CODE/startup", "2026-12-15T11:00:00.000Z"),
+      makeSession("recent-j", "D:/CODE/startup", "2026-12-15T10:00:00.000Z"),
+    ],
+    startupNow,
+  ).map((session) => session.id).join(","),
+  "recent-k,recent-j",
+  "startup sessions keep every recent session when there are at most five",
+);
 
 console.log("sessions state tests passed");

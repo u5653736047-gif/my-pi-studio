@@ -87,6 +87,17 @@ export function sortedSessions(infos: Iterable<Session>): Session[] {
   return [...infos].sort((a, b) => sessionTime(b) - sessionTime(a));
 }
 
+/** Startup only brings in sessions updated recently; the rest stay on disk. */
+export const startupSessionWindowMs = 24 * 60 * 60 * 1000;
+export const startupSessionLimit = 5;
+
+export function startupSessions(infos: Iterable<Session>, now = Date.now()): Session[] {
+  const cutoff = now - startupSessionWindowMs;
+  return sortedSessions(infos)
+    .filter((info) => sessionTime(info) >= cutoff)
+    .slice(0, startupSessionLimit);
+}
+
 export function newSessionWorkspacePath(infos: Iterable<Session>, selected: Session | undefined): string {
   if (selected?.projectPath) return selected.projectPath;
   return sortedSessions(infos)[0]?.projectPath ?? "";

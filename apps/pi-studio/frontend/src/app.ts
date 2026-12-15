@@ -64,7 +64,7 @@ import {
 } from "./state/right-sidebar";
 import { RightSidebarStore } from "./state/right-sidebar-store";
 import { RunClock } from "./state/run-clock";
-import { isActive, listWorkspaceOptions, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey } from "./state/sessions";
+import { isActive, listWorkspaceOptions, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey, startupSessions } from "./state/sessions";
 import { availableSlashCommands, type AppSlashCommandId, type SlashCommandSkill } from "./state/slash-commands";
 import {
   effectiveToolDisplaySettings,
@@ -1486,7 +1486,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
       settingsDialog.showLoginError(result.error || "配置失败");
     });
     const existingSessions = await studioApi.listSessions();
-    store.replaceAll(existingSessions);
+    store.replaceAll(startupSessions(existingSessions));
     selectSession(store.list()[0]?.id ?? null);
     render();
     void ensureModelProviders();
