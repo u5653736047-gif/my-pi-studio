@@ -50,6 +50,7 @@ import { gitChangeLetters, isAbsoluteFileKey, workspaceFileIcon } from "../../st
 import type { FileContentState, RightSidebarState } from "../../state/right-sidebar-store";
 import { createFileImageView, type FileImageView } from "../file-image-view/file-image-view";
 import { createIcon, type IconName } from "../icon/icon";
+import { createActionSpin } from "../loading/loading";
 import { createEmptyState, createIconButton, createStatusBadge } from "../right-sidebar/right-sidebar-parts";
 
 /** A selection the user wants to send to the session. Offsets index the
@@ -447,7 +448,11 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
   searchBox.append(searchIcon, input);
   const refreshNote = document.createElement("span");
   refreshNote.className = "right-sidebar-files-refresh-note";
-  const refreshButton = createIconButton("rotate-cw", "刷新目录树", callbacks.onRefreshTree);
+  let loadingFiles = false;
+  const refreshSpin = createActionSpin();
+  const refreshButton = createIconButton("rotate-cw", "刷新目录树", () => {
+    if (!loadingFiles) callbacks.onRefreshTree();
+  });
   refreshButton.classList.add("right-sidebar-files-refresh");
   toolbar.append(searchBox, refreshNote, refreshButton);
 
@@ -1433,9 +1438,9 @@ export function createRightSidebarFiles(callbacks: RightSidebarFilesCallbacks): 
     if (input.value !== files.query) input.value = files.query;
     toolbar.hidden = files.activeFile !== null;
 
-    // The tree reload speaks through the button: it spins while the store reads
-    // the workspace, and the note remembers when the last read landed.
-    refreshButton.classList.toggle("spinning", files.loading);
+    // 目录树刷新时刷新图标转完整圈，完成后在工具栏记下刷新时间。
+    loadingFiles = files.loading;
+    refreshSpin.setActive(files.loading, refreshButton.querySelector("svg"));
     if (wasLoadingFiles && !files.loading) refreshNote.textContent = `已刷新 ${clockTime()}`;
     wasLoadingFiles = files.loading;
 

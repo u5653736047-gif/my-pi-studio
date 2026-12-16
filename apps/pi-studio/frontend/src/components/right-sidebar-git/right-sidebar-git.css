@@ -255,6 +255,10 @@
   color: var(--muted);
 }
 
+.right-sidebar-git-error {
+  padding: 4px 4px 8px;
+}
+
 .right-sidebar-git-note {
   padding: 6px 10px;
   color: var(--muted);

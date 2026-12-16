@@ -96,19 +96,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.right-sidebar-files-refresh.spinning svg {
-  animation: right-sidebar-files-spin 520ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes right-sidebar-files-spin {
-  from {
-    transform: rotate(0deg);
-  }
-
-  to {
-    transform: rotate(360deg);
-  }
-}
 
 .right-sidebar-files-file {
   /* The code reader has its own density. The conversation view shares the

@@ -22,6 +22,7 @@ import {
 } from "../../state/right-sidebar";
 import type { CommitFilesState, DiffState, RightSidebarState } from "../../state/right-sidebar-store";
 import { createIcon } from "../icon/icon";
+import { createActionSpin, createInlineError } from "../loading/loading";
 import {
   createEmptyState,
   createIconButton,
@@ -96,6 +97,15 @@ export function createRightSidebarGit(callbacks: RightSidebarGitCallbacks): Righ
   let lastHistory: RightSidebarState["history"] | null = null;
   let lastMode: GitViewMode | null = null;
   let lastProjectPath: string | null = null;
+  let refreshing = false;
+  const refreshSpin = createActionSpin();
+
+  function createErrorBanner(message: string): HTMLElement {
+    const wrapper = document.createElement("div");
+    wrapper.className = "right-sidebar-git-error";
+    wrapper.append(createInlineError({ message, onRetry: callbacks.onRefresh }));
+    return wrapper;
+  }
 
   function createGraph(row: CommitGraphRow, width: number, options: { head?: boolean; working?: boolean }): SVGSVGElement {
     const svg = svgElement("svg");
@@ -428,8 +438,8 @@ export function createRightSidebarGit(callbacks: RightSidebarGitCallbacks): Righ
       nodes.push(createWorkingRow(headLane, width, gitChangeCount(status), status));
     }
     if (history.error) {
-      nodes.push(createEmptyState("git-branch", "读取提交历史失败", history.error));
-      return nodes;
+      nodes.push(createErrorBanner(`读取提交历史失败：${history.error}`));
+      if (history.commits.length === 0) return nodes;
     }
     if (history.commits.length === 0) {
       if (history.loading || !history.loaded) {
@@ -496,7 +506,11 @@ export function createRightSidebarGit(callbacks: RightSidebarGitCallbacks): Righ
       }
     }
 
-    toolbar.append(createIconButton("sync", "刷新", callbacks.onRefresh));
+    const refreshButton = createIconButton("sync", "刷新", () => {
+      if (!refreshing) callbacks.onRefresh();
+    });
+    refreshButton.dataset.gitRefresh = "true";
+    toolbar.append(refreshButton);
     return toolbar;
   }
 
@@ -525,8 +539,12 @@ export function createRightSidebarGit(callbacks: RightSidebarGitCallbacks): Righ
     const nodes: HTMLElement[] = [createToolbar(state)];
 
     if (!status?.repository) {
-      const title = state.git.error ? "读取 git 状态失败" : state.git.loading ? "正在读取 git 状态" : "此工作区不是 git 仓库";
-      const hint = state.git.error ?? (state.git.loading ? "…" : "初始化 git 仓库后，这里会显示更改和提交历史。");
+      if (state.git.error) {
+        nodes.push(createScroll(createErrorBanner(`读取 git 状态失败：${state.git.error}`)));
+        return nodes;
+      }
+      const title = state.git.loading ? "正在读取 git 状态" : "此工作区不是 git 仓库";
+      const hint = state.git.loading ? "…" : "初始化 git 仓库后，这里会显示更改和提交历史。";
       nodes.push(createScroll(createEmptyState("git-branch", title, hint)));
       return nodes;
     }
@@ -536,7 +554,11 @@ export function createRightSidebarGit(callbacks: RightSidebarGitCallbacks): Righ
       return nodes;
     }
 
-    nodes.push(createScroll(...createChanges(state)));
+    const changeNodes = createChanges(state);
+    if (state.git.error) {
+      changeNodes.unshift(createErrorBanner(`刷新 git 状态失败：${state.git.error}`));
+    }
+    nodes.push(createScroll(...changeNodes));
     if (gitChangeCount(status) > 0) nodes.push(createFooter());
     return nodes;
   }
@@ -556,6 +578,8 @@ export function createRightSidebarGit(callbacks: RightSidebarGitCallbacks): Righ
     const scrollLeft = previous?.scrollLeft ?? 0;
 
     element.replaceChildren(...build(state));
+    refreshing = state.git.loading || state.history.loading;
+    refreshSpin.setActive(refreshing, element.querySelector("[data-git-refresh] svg"));
 
     if (!modeChanged) {
       const next = element.querySelector<HTMLElement>(".right-sidebar-scroll");
