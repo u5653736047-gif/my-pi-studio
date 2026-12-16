@@ -1,6 +1,7 @@
 import "./resource-settings.css";
 
 import { requiredElement } from "../../lib/dom";
+import { createInlineError, setRegionBusy } from "../loading/loading";
 import type {
   ProjectTrustInfo,
   ResourceSettings,
@@ -86,7 +87,7 @@ export function createResourceSettings(
       </div>
     </section>
     <div class="settings-dialog-message hidden" data-resources-loading>正在加载技能与文档…</div>
-    <div class="settings-dialog-error hidden" data-resources-error role="alert"></div>
+    <div class="settings-dialog-error" data-resources-error hidden></div>
     <section class="resource-settings-section">
       <div class="resource-settings-section-head">
         <span class="resource-settings-section-title">技能</span>
@@ -133,6 +134,8 @@ export function createResourceSettings(
     disabledSkills: [],
     skillPaths: [],
   });
+  let lastFailedSettings: ResourceSettings | null = null;
+  let lastTrustAction: boolean | null = null;
 
   refreshButton.addEventListener("click", () => {
     void callbacks.onRefresh();
@@ -144,30 +147,57 @@ export function createResourceSettings(
     void saveSettings({ ...state.settings, agentsFilesEnabled: agentsToggle.checked });
   });
   trustYes.addEventListener("click", () => {
+    lastTrustAction = true;
+    lastFailedSettings = null;
     void callbacks.onTrustChange(true);
   });
   trustNo.addEventListener("click", () => {
+    lastTrustAction = false;
+    lastFailedSettings = null;
     void callbacks.onTrustChange(false);
   });
 
   async function saveSettings(settings: ResourceSettings): Promise<void> {
+    const previous = state.settings;
+    lastFailedSettings = null;
+    lastTrustAction = null;
     state = { ...state, settings, busy: true, error: "" };
     renderState();
     try {
       await callbacks.onSaveSettings(settings);
     } catch (cause) {
-      state = { ...state, busy: false, error: errorMessage(cause) };
+      state = { ...state, settings: previous, busy: false, error: errorMessage(cause) };
+      lastFailedSettings = settings;
       renderState();
     }
   }
 
+  function retryTrust(): void {
+    if (lastTrustAction === null) return;
+    lastFailedSettings = null;
+    void callbacks.onTrustChange(lastTrustAction);
+  }
+
   function renderState(): void {
+    const disabled = state.busy || state.loading;
+    setRegionBusy(element, disabled);
     loading.classList.toggle("hidden", !state.loading);
-    error.classList.toggle("hidden", !state.error);
-    error.textContent = state.error;
-    refreshButton.disabled = state.busy || state.loading;
-    skillsToggle.disabled = state.busy || state.loading;
-    agentsToggle.disabled = state.busy || state.loading;
+    error.hidden = state.error.length === 0;
+    error.replaceChildren();
+    if (state.error) {
+      const failedSettings = lastFailedSettings;
+      const retry = failedSettings
+        ? () => void saveSettings(failedSettings)
+        : lastTrustAction !== null
+          ? retryTrust
+          : undefined;
+      error.append(createInlineError({ message: state.error, onRetry: retry }));
+    }
+    refreshButton.disabled = disabled;
+    skillsToggle.disabled = disabled;
+    agentsToggle.disabled = disabled;
+    trustYes.disabled = disabled;
+    trustNo.disabled = disabled;
     skillsToggle.checked = state.settings.skillsEnabled;
     agentsToggle.checked = state.settings.agentsFilesEnabled;
     projectLabel.textContent = state.projectPath || "未选择工作区，仅显示全局资源";
@@ -257,11 +287,17 @@ export function createResourceSettings(
 
   function render(next: ResourceSettingsState): void {
     state = next;
+    if (!next.loading && !next.busy && !next.error) {
+      lastFailedSettings = null;
+      lastTrustAction = null;
+    }
     renderState();
   }
 
   function resetView(): void {
     state = { ...state, error: "", busy: false };
+    lastFailedSettings = null;
+    lastTrustAction = null;
     renderState();
   }
 
