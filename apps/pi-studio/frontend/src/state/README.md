@@ -7,12 +7,16 @@
 ```text
 state/
 ├── README.md  # 当前目录说明
+├── action-spin.test.ts  # 动作图标整圈旋转测试
+├── action-spin.ts  # 动作图标整圈旋转纯逻辑
 ├── attention.test.ts  # 会话提醒状态测试
 ├── attention.ts  # 会话提醒状态逻辑
 ├── conversation-run.test.ts  # 会话运行分组测试
 ├── conversation-run.ts  # 会话运行分组和输出拆分
 ├── conversation.test.ts  # 会话事件聚合测试
 ├── conversation.ts  # 会话事件流式聚合逻辑
+├── loading.test.ts  # 延迟显示和最短显示测试
+├── loading.ts  # 延迟显示和最短显示控制器
 ├── presets.test.ts  # Agent 预设状态测试
 ├── presets.ts  # Agent 预设状态逻辑
 ├── prompt-attachments.test.ts  # 输入区附件状态测试

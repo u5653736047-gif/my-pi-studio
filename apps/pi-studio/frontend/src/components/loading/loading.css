@@ -1,0 +1,123 @@
+.loading-spinner {
+  display: inline-block;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  border: 1.5px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: loading-spin 900ms linear infinite;
+}
+
+@keyframes loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.loading-skeleton {
+  --loading-skeleton-fill: rgb(240 240 242);
+  --loading-skeleton-band: rgb(255 255 255 / 75%);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+}
+
+:root[data-theme="dark"] .loading-skeleton {
+  --loading-skeleton-fill: rgb(255 255 255 / 8%);
+  --loading-skeleton-band: rgb(255 255 255 / 10%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .loading-skeleton {
+    --loading-skeleton-fill: rgb(255 255 255 / 8%);
+    --loading-skeleton-band: rgb(255 255 255 / 10%);
+  }
+}
+
+.loading-skeleton-shape {
+  display: block;
+  flex: 0 0 auto;
+  border-radius: 6px;
+  background: var(--loading-skeleton-fill);
+}
+
+.loading-skeleton-shape.circle {
+  border-radius: 50%;
+}
+
+.loading-skeleton-shape.pill {
+  border-radius: var(--radius-pill);
+}
+
+.loading-skeleton-band {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.loading-skeleton-band::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -320px;
+  width: 320px;
+  background: linear-gradient(90deg, transparent, var(--loading-skeleton-band), transparent);
+  animation: loading-skeleton-band 1200ms linear infinite;
+}
+
+@keyframes loading-skeleton-band {
+  from {
+    left: -320px;
+  }
+
+  to {
+    left: 100%;
+  }
+}
+
+.loading-inline-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  color: var(--danger);
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+}
+
+.loading-inline-error-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.loading-inline-error-retry {
+  flex: 0 0 auto;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--danger);
+  cursor: pointer;
+  font-size: var(--text-xs);
+}
+
+.loading-inline-error-retry:hover {
+  border-color: var(--danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner {
+    animation: none;
+  }
+
+  .loading-skeleton-band {
+    display: none;
+  }
+}

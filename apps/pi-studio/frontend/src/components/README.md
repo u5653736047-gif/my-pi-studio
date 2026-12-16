@@ -10,6 +10,7 @@ components/
 ├── confirm-dialog/  # 确认对话框组件
 ├── context-indicator/  # 上下文占用圆环和浮层组件
 ├── conversation-view/  # 会话内容组件
+├── loading/  # 加载态共用基元组件
 ├── create-session-dialog/  # 新建会话对话框组件
 ├── model-selector/  # 级联模型选择器组件
 ├── navigation-rail/  # 常驻图标导航栏组件
@@ -26,6 +27,7 @@ components/
 - [`context-indicator/`](context-indicator/README.md)：上下文占用圆环和浮层组件。
 - [`conversation-view/`](conversation-view/README.md)：会话内容组件。
 - [`create-session-dialog/`](create-session-dialog/README.md)：新建会话对话框组件。
+- [`loading/`](loading/README.md)：加载态共用基元组件。
 - [`model-selector/`](model-selector/README.md)：级联模型选择器组件。
 - [`navigation-rail/`](navigation-rail/README.md)：常驻图标导航栏组件。
 - [`prompt-composer/`](prompt-composer/README.md)：输入区组件。
