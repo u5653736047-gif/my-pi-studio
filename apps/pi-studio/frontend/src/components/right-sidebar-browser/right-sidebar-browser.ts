@@ -192,19 +192,45 @@ export function createRightSidebarBrowser(callbacks: RightSidebarBrowserCallback
     return state;
   }
 
+  function createFailureActions(url: string): HTMLElement {
+    const actions = document.createElement("div");
+    actions.className = "right-sidebar-browser-actions";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "button subtle";
+    retry.textContent = "重试";
+    retry.addEventListener("click", () => callbacks.onReloadPage());
+    actions.append(retry);
+    if (!isLocalPageUrl(url)) {
+      const external = document.createElement("button");
+      external.type = "button";
+      external.className = "button subtle";
+      external.textContent = "在系统浏览器中打开";
+      external.addEventListener("click", () => callbacks.onOpenExternal(url));
+      actions.append(external);
+    }
+    return actions;
+  }
+
   function createBlocked(url: string, reason: string): HTMLElement {
     const state = document.createElement("div");
     state.className = "right-sidebar-browser-state";
-    const card = createEmptyState("lock", "这个页面不允许嵌入", reason || "页面设置了禁止嵌入的响应头。");
-    const actions = document.createElement("div");
-    actions.className = "right-sidebar-browser-actions";
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "button subtle";
-    button.textContent = "在系统浏览器中打开";
-    button.addEventListener("click", () => callbacks.onOpenExternal(url));
-    actions.append(button);
-    card.append(actions);
+    const local = isLocalPageUrl(url);
+    const card = createEmptyState(
+      local ? "file-text" : "lock",
+      local ? "无法打开本地页面" : "这个页面不允许嵌入",
+      reason || (local ? "页面无法加载。" : "页面设置了禁止嵌入的响应头。"),
+    );
+    card.append(createFailureActions(url));
+    state.append(card);
+    return state;
+  }
+
+  function createConnectFailed(url: string, reason: string): HTMLElement {
+    const state = document.createElement("div");
+    state.className = "right-sidebar-browser-state";
+    const card = createEmptyState("globe", "无法连接这个页面", reason);
+    card.append(createFailureActions(url));
     state.append(card);
     return state;
   }
@@ -246,7 +272,7 @@ export function createRightSidebarBrowser(callbacks: RightSidebarBrowserCallback
     for (const item of browser.pages) {
       const itemUrl = browserPageUrl(item);
       const probe = itemUrl ? browser.probes[itemUrl] : undefined;
-      const frameable = Boolean(itemUrl) && Boolean(probe) && probe?.loading === false && probe?.frameable === true;
+      const frameable = Boolean(itemUrl) && Boolean(probe) && probe?.loading === false && probe?.frameable === true && !probe?.reason;
       if (!frameable) continue;
       const src = probe?.src && isLocalPageUrl(itemUrl) ? probe.src : itemUrl;
       liveIds.add(item.id);
@@ -268,6 +294,7 @@ export function createRightSidebarBrowser(callbacks: RightSidebarBrowserCallback
       if (!probe || probe.loading) content = createLoading();
       else if (probe.missing) content = createMissing(url);
       else if (!probe.frameable) content = createBlocked(url, probe.reason);
+      else if (probe.reason) content = createConnectFailed(url, probe.reason);
     }
     if (content) overlay.replaceChildren(content);
     overlay.hidden = content === null;

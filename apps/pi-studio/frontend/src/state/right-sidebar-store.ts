@@ -632,8 +632,11 @@ export class RightSidebarStore {
     const page = this.activePage();
     const url = browserPageUrl(page);
     this.patchBrowser({ reloadToken: this.state.browser.reloadToken + 1 });
-    // A workspace file may have changed on disk, so the probe runs again.
-    if (url && isLocalPageUrl(url)) this.ensureProbe(url);
+    if (!url) return;
+    // A workspace file may have changed on disk, and a failed connection may
+    // work on retry, so both probe again.
+    const probe = this.state.browser.probes[url];
+    if (isLocalPageUrl(url) || (probe && !probe.loading && probe.reason)) this.ensureProbe(url);
   }
 
   /** Opens a URL in the active page, or in a new page when no page is active. */
