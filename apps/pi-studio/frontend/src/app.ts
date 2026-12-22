@@ -1,5 +1,6 @@
 import { onAuthLoginResult, onAuthPrompt, onSessionChanged, onSessionEvent, onUpdateChanged, studioApi } from "./api/studio";
 import { createAgentPresetSettings } from "./components/agent-preset-settings/agent-preset-settings";
+import { createBotList } from "./components/bot-list/bot-list";
 import { createConfirmDialog } from "./components/confirm-dialog/confirm-dialog";
 import { createContextIndicator } from "./components/context-indicator/context-indicator";
 import { createConversationView } from "./components/conversation-view/conversation-view";
@@ -10,15 +11,11 @@ import {
 import { createModelSelector } from "./components/model-selector/model-selector";
 import { createPresetSelector } from "./components/preset-selector/preset-selector";
 import { createPromptComposer } from "./components/prompt-composer/prompt-composer";
-import { createRightSidebar } from "./components/right-sidebar/right-sidebar";
-import type { FileSelection } from "./components/right-sidebar-files/right-sidebar-files";
 import {
   createResourceSettings,
   resourceSettingsState,
   type ResourceSettingsState,
 } from "./components/resource-settings/resource-settings";
-import { createSessionList } from "./components/session-list/session-list";
-import type { SessionProjectInfo } from "./components/session-row-popover/session-row-popover";
 import {
   createSettingsDialog,
   type SettingsSyncState,
@@ -30,7 +27,6 @@ import {
   createTopNavigation,
   type TopNavigationView,
 } from "./components/top-navigation/top-navigation";
-import { createWorkspaceSelector } from "./components/workspace-selector/workspace-selector";
 import { errorText } from "./lib/errors";
 import type { AuthProvider } from "./models/auth";
 import type { ModelProvider, ModelSelection } from "./models/model";
@@ -39,32 +35,21 @@ import type { PromptAttachment, PromptAttachmentKind } from "./models/prompt-att
 import type { PromptImage } from "./models/prompt-image";
 import type { PromptReference } from "./models/prompt-reference";
 import type { ResourceSnapshot, ProjectTrustInfo } from "./models/resources";
-import type { ForkSessionTarget } from "./models/session";
 import type { StudioSettings } from "./models/studio-settings";
 import type { TerminalSettings } from "./models/terminal";
 import type { UpdateSettings, UpdateStatus } from "./models/update";
 import { AttentionStore } from "./state/attention";
+import { buildBotRoster, draftBotIdentity } from "./state/bots";
 import { ConversationStore } from "./state/conversation";
 import {
   agentPresetStorageKey,
   defaultPresetLabel,
   resolveSelectedPresetId,
-  resolveSessionPresetName,
 } from "./state/presets";
-import { detectCodeLanguage } from "./state/code-highlight";
-import { workspaceWriteLocked } from "./state/file-edit";
 import { composePromptMessage, createPromptAttachment } from "./state/prompt-attachments";
 import { promptImagePayload } from "./state/prompt-images";
-import { referenceLabel, selectionToReference } from "./state/prompt-references";
-import {
-  gitChangeCount,
-  parseStoredRightSidebar,
-  rightSidebarAvailableWidth,
-  rightSidebarStorageKey,
-} from "./state/right-sidebar";
-import { RightSidebarStore } from "./state/right-sidebar-store";
-import { RunClock } from "./state/run-clock";
-import { isActive, listWorkspaceOptions, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey, startupSessions } from "./state/sessions";
+import { referenceLabel } from "./state/prompt-references";
+import { isActive, newSessionWorkspacePath, SessionStore, sessionWorkspaceKey, startupSessions } from "./state/sessions";
 import { availableSlashCommands, type AppSlashCommandId, type SlashCommandSkill } from "./state/slash-commands";
 import {
   effectiveToolDisplaySettings,
@@ -116,43 +101,6 @@ export async function startApp(root: HTMLElement): Promise<void> {
 
   const store = new SessionStore();
   const attentionStore = new AttentionStore();
-  const runClock = new RunClock();
-  const projectInfoCache = new Map<string, { info: SessionProjectInfo; at: number }>();
-  const projectInfoRequests = new Map<string, Promise<void>>();
-  const projectInfoTtl = 30_000;
-
-  function resolveProjectInfo(projectPath: string): SessionProjectInfo | undefined {
-    return projectInfoCache.get(sessionWorkspaceKey(projectPath))?.info;
-  }
-
-  function requestProjectInfo(projectPath: string): void {
-    if (!projectPath) return;
-    const key = sessionWorkspaceKey(projectPath);
-    const cached = projectInfoCache.get(key);
-    if (cached && Date.now() - cached.at < projectInfoTtl) return;
-    if (projectInfoRequests.has(key)) return;
-    const request = studioApi
-      .gitStatus(projectPath)
-      .then((status) => {
-        projectInfoCache.set(key, {
-          at: Date.now(),
-          info: {
-            repository: status.repository,
-            branch: status.branch,
-            detached: status.detached,
-            changes: status.changes.length,
-          },
-        });
-        sessionList.refreshPopover();
-      })
-      .catch((cause) => {
-        console.warn("读取工作区 Git 状态失败", cause);
-      })
-      .finally(() => {
-        projectInfoRequests.delete(key);
-      });
-    projectInfoRequests.set(key, request);
-  }
   let modelProviders: ModelProvider[] = [];
   let modelProvidersLoading = false;
   let modelProvidersError = "";
@@ -334,37 +282,22 @@ export async function startApp(root: HTMLElement): Promise<void> {
       openSettings("models");
     },
   });
-  const workspaceSelector = createWorkspaceSelector({
-    onSelectWorkspace: createSessionInWorkspace,
-    onPickWorkspace() {
-      void pickWorkspace();
-    },
-  });
-  const contextIndicator = createContextIndicator({
-    onOpenDetails() {
-      const panel = rightSidebarStore.snapshot();
-      if (!panel.open || panel.view !== "info") rightSidebarStore.toggleView("info");
-    },
-  });
+  const contextIndicator = createContextIndicator({});
   const composer = createPromptComposer({
     onSend: sendPrompt,
     onStop: stopSession,
     onPickFiles: pickPromptFiles,
     onPickFolders: pickPromptFolders,
     onCommand: runSlashCommand,
-    onOpenReference: (reference) => rightSidebarStore.revealFile(reference.relativePath || reference.path),
+    onOpenReference: () => {},
   }, {
     presetSelector: presetSelector.element,
     modelSelector: modelSelector.element,
     contextIndicator: contextIndicator.element,
-    workspaceSelector: workspaceSelector.element,
   });
   const conversationView = createConversationView({
     onRetry(sessionId) {
       void hydrateConversation(sessionId);
-    },
-    onFork(sessionId, target) {
-      void forkSession(sessionId, target);
     },
     onLoadImage: loadPastedImage,
   });
@@ -380,47 +313,27 @@ export async function startApp(root: HTMLElement): Promise<void> {
     },
   });
   let topNavigation!: TopNavigationView;
-  const sessionList = createSessionList({
+  const botList = createBotList({
     onCreate: createDefaultSession,
-    onCreateInWorkspace: createSessionInWorkspace,
-    onPickWorkspace: () => {
-      void pickWorkspace();
-    },
-    onSelect: selectSession,
-    onRename(sessionId, name) {
-      void renameSession(sessionId, name);
-    },
-    onFork(sessionId) {
-      void forkSession(sessionId);
-    },
-    onDelete(sessionId) {
-      void deleteSession(sessionId);
-    },
+    onSelect: (sessionId) => selectSession(sessionId),
     onCollapseChange(collapsed) {
-      topNavigation.setSessionsExpanded(!collapsed);
-      navigationRail.setSessionsExpanded(!collapsed);
-      if (collapsed) topNavigation.focusSessions();
+      topNavigation.setBotsExpanded(!collapsed);
+      navigationRail.setBotsExpanded(!collapsed);
+      if (collapsed) topNavigation.focusBots();
     },
-    resolveProjectInfo,
-    requestProjectInfo,
   });
   let navigationRail!: NavigationRailView;
-  const rightSidebarStore = new RightSidebarStore(
-    studioApi,
-    parseStoredRightSidebar(readStorageValue(rightSidebarStorageKey)),
-  );
   topNavigation = createTopNavigation({
-    onToggleSessions: () => sessionList.toggleCollapsed(),
-    onTogglePanelView: (view) => rightSidebarStore.toggleView(view),
+    onToggleBots: () => botList.toggleCollapsed(),
   });
-  topNavigation.setSessionsExpanded(!sessionList.isCollapsed());
+  topNavigation.setBotsExpanded(!botList.isCollapsed());
   navigationRail = createNavigationRail({
-    onToggleSessions: () => {
-      if (sessionList.isCollapsed()) sessionList.toggleCollapsed();
+    onToggleBots: () => {
+      if (botList.isCollapsed()) botList.toggleCollapsed();
     },
     onOpenSettings: () => openSettings("appearance"),
   });
-  navigationRail.setSessionsExpanded(!sessionList.isCollapsed());
+  navigationRail.setBotsExpanded(!botList.isCollapsed());
 
   const shell = document.createElement("div");
   shell.className = "app-shell";
@@ -429,88 +342,7 @@ export async function startApp(root: HTMLElement): Promise<void> {
   const workspace = document.createElement("main");
   workspace.className = "workspace";
   workspace.append(conversationView.element, setupBanner.element, composer.element);
-  body.append(navigationRail.element, sessionList.element, workspace);
-
-  const rightSidebar = createRightSidebar({
-    onGitMode: (mode) => rightSidebarStore.setGitMode(mode),
-    onToggleGroup: (group) => rightSidebarStore.toggleGroup(group),
-    onToggleChange: (id) => rightSidebarStore.toggleChange(id),
-    onToggleCommit: (hash) => rightSidebarStore.toggleCommit(hash),
-    onRefresh: () => refreshRightSidebar(),
-    onAskPiCommit: () => composer.setMessage("提交这些变更"),
-    onAttachFile: (path) => attachWorkspaceFile(path),
-    onOpenFile: (path) => rightSidebarStore.openFile(path),
-    onFileQuery: (query) => rightSidebarStore.setFileQuery(query),
-    onToggleFolder: (path) => rightSidebarStore.toggleFolder(path),
-    onRefreshTree: () => void rightSidebarStore.refreshFiles(),
-    onShowTree: () => rightSidebarStore.showTree(),
-    onShowFile: (path) => rightSidebarStore.showFile(path),
-    onCloseFileTab: (path) => void closeFileTabWithConfirm(path),
-    onReloadFile: (path) => void reloadFileWithConfirm(path),
-    onDiscardFile: (path) => {
-      rightSidebarStore.setDirty(path, false);
-      rightSidebarStore.reloadFile(path, true);
-    },
-    onTogglePreview: (path) => rightSidebarStore.togglePreview(path),
-    onToggleLock: (path) => rightSidebarStore.toggleLock(path),
-    onDirtyChange: (path, dirty) => rightSidebarStore.setDirty(path, dirty),
-    onSaveFile: async (path, text, overwrite) => {
-      const result = overwrite
-        ? await rightSidebarStore.overwriteFile(path, text)
-        : await rightSidebarStore.saveFile(path, text);
-      return !result.conflict;
-    },
-    onQuoteSelection: (selection) => quoteSelection(selection),
-    onOpenInBrowser: (path) => rightSidebarStore.openLocalFile(path),
-    onNewPage: () => rightSidebarStore.newPage(),
-    onShowHome: () => rightSidebarStore.showHome(),
-    onShowPage: (id) => rightSidebarStore.showPage(id),
-    onClosePage: (id) => rightSidebarStore.closePage(id),
-    onStepPage: (delta) => rightSidebarStore.stepPage(delta),
-    onReloadPage: () => rightSidebarStore.reloadPage(),
-    onNavigate: (address) => {
-      rightSidebarStore.navigate(address);
-    },
-    onOpenUrl: (url) => rightSidebarStore.openUrl(url),
-    onPageLoaded: (id, href) => rightSidebarStore.reportPageLoaded(id, href),
-    onOpenExternal: (url) => {
-      void studioApi.openExternalURL(url).catch((cause) => {
-        console.warn("在系统浏览器中打开失败", cause);
-      });
-    },
-    onWidth: (width) => rightSidebarStore.setWidth(width),
-    onCollapse: () => rightSidebarStore.close(),
-    onFullscreenChange: (fullscreen) => rightSidebarStore.setFullscreen(fullscreen),
-    resolvePath: (relative) => rightSidebarStore.workspaceFilePath(relative),
-  }, {
-    width: () => rightSidebarStore.displayedWidth(),
-    measureAvailable: () => rightSidebarAvailableWidth(workspace.clientWidth, rightSidebar.element.offsetWidth),
-  });
-  body.append(rightSidebar.element);
-  rightSidebarStore.subscribe(() => {
-    rightSidebar.render(rightSidebarStore.snapshot());
-    scheduleRender();
-  });
-  const rightSidebarObserver = new ResizeObserver(() => {
-    rightSidebarStore.setAvailableWidth(
-      rightSidebarAvailableWidth(workspace.clientWidth, rightSidebar.element.offsetWidth),
-    );
-  });
-  rightSidebarObserver.observe(workspace);
-
-  function refreshRightSidebar(): void {
-    rightSidebarStore.refresh();
-    for (const path of rightSidebarStore.snapshot().files.tabs) rightSidebarStore.reloadFile(path);
-  }
-
-  function attachWorkspaceFile(relative: string): void {
-    const attachment = createPromptAttachment("file", rightSidebarStore.workspaceFilePath(relative));
-    if (!attachment) {
-      composer.showError("无法把这个文件添加到输入区");
-      return;
-    }
-    composer.addPathAttachments([attachment]);
-  }
+  body.append(navigationRail.element, botList.element, workspace);
 
   shell.append(topNavigation.element, body);
   root.append(shell, settingsDialog.element, confirmDialog.element);
@@ -537,56 +369,28 @@ export async function startApp(root: HTMLElement): Promise<void> {
     const selected = store.selected;
     const mode: WorkspaceMode = draft ? "draft" : selected ? "conversation" : "no-session";
     workspace.dataset.mode = mode;
-    const projectPath = draft?.projectPath ?? selected?.projectPath ?? "";
-    rightSidebarStore.setProjectPath(projectPath);
-    rightSidebarStore.setAgentLocked(workspaceWriteLocked(store.list(), projectPath));
-    const sidebar = rightSidebarStore.snapshot();
-    const panelEnabled = projectPath.length > 0;
-    const changeCount = gitChangeCount(sidebar.git.status);
-    sessionList.render(
+    const roster = buildBotRoster(
       store.list(),
-      store.selectedId,
+      agentPresets,
       (session) => attentionStore.attentionFor(session, session.id === store.selectedId),
-      { runElapsed: (sessionId) => runClock.elapsedFor(sessionId) },
     );
+    const selectedBot = selected ? roster.bots.find((bot) => bot.id === selected.id) : undefined;
+    const draftRole = currentAgentPreset()?.name ?? defaultPresetLabel;
+    const draftIdentity = draft ? draftBotIdentity(draft.projectPath, draftRole) : undefined;
+    botList.render(roster, store.selectedId);
     setupBanner.element.hidden = !shouldShowSetupBanner(mode);
-    topNavigation.render({
-      session: selected,
-      presetName: selected ? resolveSessionPresetName(selected, agentPresets) : "",
-      runStartedAt: selected?.state === "busy" ? runClock.startedFor(selected.id) : undefined,
-      panel: {
-        view: sidebar.view,
-        open: sidebar.open && sidebar.fits,
-        enabled: panelEnabled,
-        disabledReason: panelEnabled ? "" : "选择工作区后才能打开面板",
-        changeCount,
-        hasChanges: changeCount > 0,
-      },
-    });
+    topNavigation.render({ bot: selectedBot ?? draftIdentity });
     conversationView.render({
       session: selected,
       entries: selected ? conversationStore.entries(selected.id) : [],
       loading: selected ? hydratingConversations.has(selected.id) : false,
       error: selected ? conversationErrors.get(selected.id) ?? "" : "",
-      toolDisplay: toolDisplaySettings,
-    });
-    workspaceSelector.render({
-      options: listWorkspaceOptions(store.list(), draft?.projectPath ?? ""),
-      currentPath: draft?.projectPath ?? "",
-      visible: mode === "draft",
-      enabled: !creatingSession,
+      bot: selectedBot
+        ? { name: selectedBot.name, tone: selectedBot.tone, icon: selectedBot.icon }
+        : undefined,
     });
     contextIndicator.render({
       metrics: selected ? conversationStore.metrics(selected.id) : undefined,
-    });
-    rightSidebar.renderInfo({
-      model: selected?.model ?? "",
-      thinkingLevel: selected?.thinkingLevel ?? "",
-      terminal: terminalLabel(),
-      createdAt: selected?.createdAt ?? "",
-      agentsPath: workspaceAgentsPath(),
-      metrics: selected ? conversationStore.metrics(selected.id) : undefined,
-      entries: selected ? conversationStore.entries(selected.id) : [],
     });
     composer.render({
       placement: mode === "conversation" ? "bottom" : "center",
@@ -595,6 +399,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
       canStop: selected?.state === "busy",
       draftKey: draft ? `draft:${sessionWorkspaceKey(draft.projectPath)}` : selected ? `session:${selected.id}` : "welcome",
       error: "",
+      placeholder: selectedBot
+        ? `给${selectedBot.name}发消息`
+        : draftIdentity
+          ? `给${draftIdentity.name}发消息`
+          : "给 Bot 发消息",
       slashCommands: availableSlashCommands({
         hasReadySession: !!selected?.hasUserMessages && (selected.state === "running" || selected.state === "error"),
         hasBusySession: selected?.state === "busy",
@@ -716,19 +525,16 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }
 
   function selectSession(sessionId: string | null): void {
-    const targetPath = store.list().find((item) => item.id === sessionId)?.projectPath ?? "";
-    guardUnsaved(targetPath, () => {
-      composer.clearError();
-      if (sessionId) draft = null;
-      store.select(sessionId);
-      if (sessionId) {
-        attentionStore.markViewed(sessionId);
-        void hydrateConversation(sessionId);
-      }
-      const projectPath = store.selected?.projectPath ?? "";
-      if (projectPath) void ensureWorkspaceTrust(projectPath);
-      void refreshResourceSettings();
-    });
+    composer.clearError();
+    if (sessionId) draft = null;
+    store.select(sessionId);
+    if (sessionId) {
+      attentionStore.markViewed(sessionId);
+      void hydrateConversation(sessionId);
+    }
+    const projectPath = store.selected?.projectPath ?? "";
+    if (projectPath) void ensureWorkspaceTrust(projectPath);
+    void refreshResourceSettings();
   }
 
   function shouldShowSetupBanner(mode: WorkspaceMode): boolean {
@@ -770,11 +576,11 @@ export async function startApp(root: HTMLElement): Promise<void> {
     }
     if (key === "k") {
       event.preventDefault();
-      sessionList.focusSearch();
+      botList.focusSearch();
     }
     if (key === "b") {
       event.preventDefault();
-      sessionList.toggleCollapsed();
+      botList.toggleCollapsed();
     }
     if (key === "l" && (!store.selected || store.selected.state === "running" || store.selected.state === "error")) {
       event.preventDefault();
@@ -824,93 +630,13 @@ export async function startApp(root: HTMLElement): Promise<void> {
   }
 
   function startDraft(projectPath: string): void {
-    guardUnsaved(projectPath, () => {
-      draft = { projectPath };
-      store.select(null);
-      composer.clearError();
-      render();
-      composer.focusInput();
-      void ensureWorkspaceTrust(projectPath);
-      void refreshResourceSettings();
-    });
-  }
-
-  /** Asks before an action that drops unsaved edits of another workspace. */
-  function guardUnsaved(targetPath: string, proceed: () => void): void {
-    const current = rightSidebarStore.snapshot().projectPath;
-    if (
-      !rightSidebarStore.hasDirtyFiles()
-      || sessionWorkspaceKey(targetPath) === sessionWorkspaceKey(current)
-    ) {
-      proceed();
-      return;
-    }
-    void confirmDiscardUnsaved().then((confirmed) => {
-      if (confirmed) proceed();
-    });
-  }
-
-  async function confirmDiscardUnsaved(): Promise<boolean> {
-    return confirmDialog.confirm({
-      title: "放弃未保存的修改？",
-      body: "右侧栏有未保存的文件修改。继续操作会丢弃这些修改。",
-      confirmText: "放弃修改",
-      danger: true,
-    });
-  }
-
-  async function closeFileTabWithConfirm(path: string): Promise<void> {
-    if (rightSidebarStore.snapshot().files.dirty.includes(path)) {
-      const confirmed = await confirmDialog.confirm({
-        title: "关闭未保存的文件？",
-        body: `${path} 有未保存的修改，关闭后这些修改会丢失。`,
-        confirmText: "放弃修改",
-        danger: true,
-      });
-      if (!confirmed) return;
-    }
-    rightSidebarStore.closeFileTab(path);
-  }
-
-  async function reloadFileWithConfirm(path: string): Promise<void> {
-    if (rightSidebarStore.snapshot().files.dirty.includes(path)) {
-      const confirmed = await confirmDialog.confirm({
-        title: "重新读取未保存的文件？",
-        body: `${path} 有未保存的修改，重新读取会丢弃这些修改。`,
-        confirmText: "放弃修改",
-        danger: true,
-      });
-      if (!confirmed) return;
-      rightSidebarStore.setDirty(path, false);
-    }
-    rightSidebarStore.reloadFile(path, true);
-  }
-
-  function terminalLabel(): string {
-    const tool = studioSettings.terminal.defaultTool;
-    if (tool === "bash") return "Bash";
-    if (tool === "powershell") return "PowerShell";
-    return "跟随 Pi 默认";
-  }
-
-  function workspaceAgentsPath(): string | null {
-    const paths = rightSidebarStore.snapshot().files.paths;
-    return paths.find((path) => path.toLowerCase() === "agents.md") ?? null;
-  }
-
-  function quoteSelection(selection: FileSelection): boolean {
-    const reference = selectionToReference({
-      path: rightSidebarStore.workspaceFilePath(selection.path),
-      relativePath: selection.path,
-      text: selection.text,
-      from: selection.from,
-      to: selection.to,
-      language: detectCodeLanguage(selection.path),
-      unsaved: selection.unsaved,
-      note: selection.note,
-    });
-    if (!reference) return false;
-    return composer.addReferences([reference]);
+    draft = { projectPath };
+    store.select(null);
+    composer.clearError();
+    render();
+    composer.focusInput();
+    void ensureWorkspaceTrust(projectPath);
+    void refreshResourceSettings();
   }
 
   async function sendPrompt(
@@ -1013,47 +739,6 @@ export async function startApp(root: HTMLElement): Promise<void> {
     const sessionId = store.selectedId;
     if (!sessionId) return;
     await studioApi.compactSession(sessionId);
-  }
-
-  async function renameSession(sessionId: string, name: string): Promise<void> {
-    try {
-      await studioApi.renameSession(sessionId, name);
-    } catch (cause) {
-      composer.showError(errorText(cause));
-    }
-  }
-
-  async function forkSession(sessionId: string, target: ForkSessionTarget = {}): Promise<void> {
-    try {
-      const fork = await studioApi.forkSession(sessionId, target);
-      draft = null;
-      store.upsert(fork);
-      selectSession(fork.id);
-    } catch (cause) {
-      composer.showError(errorText(cause));
-    }
-  }
-
-  async function deleteSession(sessionId: string): Promise<void> {
-    const session = store.list().find((item) => item.id === sessionId);
-    if (!session) return;
-    const confirmed = await confirmDialog.confirm({
-      title: `删除会话 ${session.name || "未命名会话"}`,
-      body: "删除后会永久移除本机保存的会话记录、运行过程和 Pi 会话文件。此操作不会影响工作区文件，且无法撤销。",
-      confirmText: "删除",
-      danger: true,
-    });
-    if (!confirmed) return;
-    try {
-      await studioApi.deleteSession(sessionId);
-      const wasSelected = store.selectedId === sessionId;
-      store.remove(sessionId);
-      hydratedConversations.delete(sessionId);
-      conversationErrors.delete(sessionId);
-      if (wasSelected) selectSession(store.list()[0]?.id ?? null);
-    } catch (cause) {
-      composer.showError(errorText(cause));
-    }
   }
 
   function selectedSessionModel(): ModelSelection | null {
@@ -1454,19 +1139,13 @@ export async function startApp(root: HTMLElement): Promise<void> {
   try {
     store.subscribe(() => {
       attentionStore.reconcile(store.list());
-      runClock.sync(store.list());
       scheduleRender();
     });
     attentionStore.subscribe(scheduleRender);
     conversationStore.subscribe(scheduleRender);
     onSessionChanged((info) => {
-      const previous = store.list().find((item) => item.id === info.id);
       store.upsert(info);
       if (info.id === store.selectedId) attentionStore.markViewed(info.id);
-      // Pi may have changed the workspace while it was running.
-      if (info.id === store.selectedId && previous && isActive(previous.state) && !isActive(info.state)) {
-        refreshRightSidebar();
-      }
     });
     onSessionEvent((event) => conversationStore.ingest(event));
     onAuthPrompt((prompt) => {

@@ -1,0 +1,105 @@
+.bot-avatar {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--av-bg, var(--surface-muted));
+  color: var(--av-fg, var(--text-soft));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-fg, var(--text-soft)) 14%, transparent);
+  transition: box-shadow 140ms ease;
+}
+
+.bot-avatar svg {
+  display: block;
+  width: 54%;
+  height: 54%;
+}
+
+.bot-avatar--lg {
+  width: 38px;
+  height: 38px;
+}
+
+.bot-avatar--md {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.bot-avatar--sm {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+
+.bot-avatar[data-tone="blue"] {
+  --av-bg: #e7efff;
+  --av-fg: #2a5bc9;
+  --av-ring: rgb(42 91 201 / 20%);
+}
+
+.bot-avatar[data-tone="violet"] {
+  --av-bg: #efe9ff;
+  --av-fg: #6642c9;
+  --av-ring: rgb(102 66 201 / 20%);
+}
+
+.bot-avatar[data-tone="green"] {
+  --av-bg: #e3f4ed;
+  --av-fg: #1f7a5a;
+  --av-ring: rgb(31 122 90 / 20%);
+}
+
+.bot-avatar[data-tone="amber"] {
+  --av-bg: #fbf0dc;
+  --av-fg: #a15c07;
+  --av-ring: rgb(161 92 7 / 20%);
+}
+
+.bot-avatar[data-tone="rose"] {
+  --av-bg: #fce9ea;
+  --av-fg: #b23a48;
+  --av-ring: rgb(178 58 72 / 20%);
+}
+
+.bot-avatar[data-tone="cyan"] {
+  --av-bg: #e3f3f7;
+  --av-fg: #1f6f86;
+  --av-ring: rgb(31 111 134 / 20%);
+}
+
+:root[data-theme="dark"] .bot-avatar[data-tone="blue"] {
+  --av-bg: #1c2b46;
+  --av-fg: #8cb4ff;
+  --av-ring: rgb(140 180 255 / 22%);
+}
+
+:root[data-theme="dark"] .bot-avatar[data-tone="violet"] {
+  --av-bg: #2a2344;
+  --av-fg: #b9a2ff;
+  --av-ring: rgb(185 162 255 / 22%);
+}
+
+:root[data-theme="dark"] .bot-avatar[data-tone="green"] {
+  --av-bg: #1b352d;
+  --av-fg: #6fd1ab;
+  --av-ring: rgb(111 209 171 / 22%);
+}
+
+:root[data-theme="dark"] .bot-avatar[data-tone="amber"] {
+  --av-bg: #3a2e1c;
+  --av-fg: #e6b35a;
+  --av-ring: rgb(230 179 90 / 22%);
+}
+
+:root[data-theme="dark"] .bot-avatar[data-tone="rose"] {
+  --av-bg: #3d2328;
+  --av-fg: #f3919c;
+  --av-ring: rgb(243 145 156 / 22%);
+}
+
+:root[data-theme="dark"] .bot-avatar[data-tone="cyan"] {
+  --av-bg: #1b323a;
+  --av-fg: #6ec6de;
+  --av-ring: rgb(110 198 222 / 22%);
+}

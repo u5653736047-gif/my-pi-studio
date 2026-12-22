@@ -40,6 +40,8 @@ export type PromptComposerState = {
   error: string;
   placement: "center" | "bottom";
   slashCommands: readonly SlashCommand[];
+  /** 输入框为空时的提示文案；未提供时沿用默认提示。 */
+  placeholder?: string;
 };
 
 export type PromptComposerCallbacks = {
@@ -704,7 +706,8 @@ export function createPromptComposer(
     element.classList.toggle("composer-centered", state.placement === "center");
     workspace.hidden = state.placement !== "center";
     input.disabled = !state.canEdit;
-    input.placeholder = state.canEdit && !state.canSend ? "运行完成后才能发送" : "给 Pi 分配一个任务";
+    const idlePlaceholder = state.placeholder?.trim() || "给 Pi 分配一个任务";
+    input.placeholder = state.canEdit && !state.canSend ? "运行完成后才能发送" : idlePlaceholder;
     attachmentTrigger.disabled = !state.canEdit;
     if (!state.canEdit) closeAttachmentMenu();
     updateSendButton();
